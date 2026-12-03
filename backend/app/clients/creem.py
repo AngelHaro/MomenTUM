@@ -24,7 +24,10 @@ class CreemClient:
     def __init__(self, settings: Settings, http_client: httpx.AsyncClient | None = None) -> None:
         self._settings = settings
         self._owns_client = http_client is None
-        self._http = http_client or httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=8.0))
+        self._http = http_client or httpx.AsyncClient(
+            timeout=httpx.Timeout(15.0, connect=8.0),
+            headers={"User-Agent": f"{settings.app_name}/0.1"},
+        )
 
     async def aclose(self) -> None:
         if self._owns_client:
@@ -41,17 +44,55 @@ class CreemClient:
         return {
             "x-api-key": key,
             "Content-Type": "application/json",
+            "User-Agent": f"{self._settings.app_name}/0.1",
         }
 
     async def create_keyless_sandbox(self) -> dict[str, Any]:
         """Provision a CREEM test sandbox without needing an existing API key."""
         resp = await self._http.post(
             "https://test-api.creem.io/v1/sandboxes",
-            headers={"Content-Type": "application/json"},
+            headers={
+                "Content-Type": "application/json",
+                "User-Agent": f"{self._settings.app_name}/0.1",
+            },
             json={},
         )
         if resp.status_code >= 400:
-            raise CreemError(f"CREEM sandbox creation failed ({resp.status_code}): {resp.text[:300]}", status_code=resp.status_code)
+            raise CreemError(
+                f"CREEM sandbox creation failed ({resp.status_code}): {resp.text[:300]}",
+                status_code=resp.status_code,
+            )
+        return resp.json()
+
+    async def create_product(
+        self,
+        *,
+        name: str,
+        price: int,
+        currency: str = "USD",
+        billing_type: str = "onetime",
+        description: str | None = None,
+        tax_mode: str = "exclusive",
+        tax_category: str = "saas",
+    ) -> dict[str, Any]:
+        """Create a product (e.g. verification credit pack or subscription) in CREEM."""
+        url = f"{self._settings.creem_base_url}/v1/products"
+        payload: dict[str, Any] = {
+            "name": name,
+            "price": price,
+            "currency": currency,
+            "billing_type": billing_type,
+            "tax_mode": tax_mode,
+            "tax_category": tax_category,
+        }
+        if description:
+            payload["description"] = description
+        resp = await self._http.post(url, headers=self._headers(), json=payload)
+        if resp.status_code >= 400:
+            raise CreemError(
+                f"CREEM create_product failed ({resp.status_code}): {resp.text[:300]}",
+                status_code=resp.status_code,
+            )
         return resp.json()
 
     async def create_credit_account(
