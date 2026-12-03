@@ -254,6 +254,7 @@ class CuratedSource(BaseModel):
 
 
 class HFDatasetRef(BaseModel):
+    license: str | None = None
     dataset_id: str
     downloads: int = 0
     likes: int = 0
@@ -262,6 +263,7 @@ class HFDatasetRef(BaseModel):
 
 
 class DatasetSample(BaseModel):
+    license: str | None = None
     id: str
     system: str
     user: str
@@ -289,6 +291,8 @@ class DataProvenance(BaseModel):
 
 
 class DatasetSummary(BaseModel):
+    rejected_rows: dict[str, int] = Field(default_factory=dict)
+    source_failures: list[str] = Field(default_factory=list)
     total_samples: int
     train_count: int
     val_count: int
@@ -304,6 +308,13 @@ class DatasetSummary(BaseModel):
 
 
 class ProgressUpdate(BaseModel):
+    run_id: str = ""
+    revision: int = 0
+    state: str = "queued"
+    stage_number: int = 1
+    stage_count: int = 6
+    heartbeat: str = Field(default_factory=utc_now_iso)
+    error: str | None = None
     stage: Literal["data_curation", "gpu_provisioning", "training", "evaluating", "packaging", "completed", "failed"]
     status_text: str
     progress_pct: float = Field(ge=0.0, le=100.0)
@@ -312,6 +323,7 @@ class ProgressUpdate(BaseModel):
 
 
 class LiveTelemetryPayload(BaseModel):
+    base_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{40}$")
     step: int = Field(ge=0)
     total_steps: int = Field(ge=1)
     epoch: float = Field(ge=0.0)
@@ -393,7 +405,11 @@ class VerdaDeployment(BaseModel):
     customer_endpoint_url: str
     chat_completions_url: str
     api_key: str
-    verda_console_url: str
+    verda_console_url: str | None = None
+    error: str | None = None
+    usage_billing_enabled: bool = False
+    billing_unit: str = "replica-minute"
+    verified_rate_usd: float | None = None
     verda_container_payload: dict[str, Any] = Field(default_factory=dict)
     created_at: str = Field(default_factory=utc_now_iso)
 
@@ -424,7 +440,18 @@ class BillingLedgerEntry(BaseModel):
     created_at: str = Field(default_factory=utc_now_iso)
 
 
+class MacExport(BaseModel):
+    state: Literal["unsupported", "available", "queued", "exporting", "ready", "failed"] = "unsupported"
+    compatibility: str = "Apple Silicon"
+    size_bytes: int | None = None
+    sha256: str | None = None
+    url: str | None = None
+    failure_reason: str | None = "No signed and notarized release approved for this model revision."
+
+
 class FineTuneRun(BaseModel):
+    base_revision: str | None = None
+    mac_export: MacExport = Field(default_factory=MacExport)
     run_id: str
     session_id: str
     worker_token: str

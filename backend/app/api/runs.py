@@ -11,6 +11,7 @@ from fastapi import (
     APIRouter,
     Depends,
     File,
+    Form,
     Header,
     HTTPException,
     Query,
@@ -18,13 +19,16 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.responses import FileResponse, StreamingResponse
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import get_orchestrator, get_store
+from app.pipeline.mac_export import export_state
 from app.pipeline.orchestrator import VerdaForgeOrchestrator
 from app.schemas import (
     EarlyStopDirective,
     FineTuneRun,
     LiveTelemetryPayload,
+    MacExport,
     RunListItem,
 )
 from app.storage import RunStore
@@ -49,7 +53,7 @@ def _public_origin(request: Request) -> str:
     return f"{proto}://{host}".rstrip("/")
 
 
-@router.post("/api/v1/sessions/{session_id}/start", response_model=FineTuneRun)
+@router.post("/api/v1/sessions/{session_id}/start", response_model=FineTuneRun, response_model_exclude={"worker_token"})
 async def start_paid_training_run(
     session_id: str,
     request: Request,
@@ -103,15 +107,43 @@ async def list_runs(
     return await store.list_runs(limit=limit)
 
 
-@router.get("/api/v1/runs/{run_id}", response_model=FineTuneRun)
+@router.get("/api/v1/runs/{run_id}", response_model=FineTuneRun, response_model_exclude={"worker_token"})
 async def get_run(
     run_id: str,
+    request: Request,
+    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
     store: RunStore = Depends(get_store),
 ) -> FineTuneRun:
     run = await store.get_run(run_id)
     if run is None:
         raise HTTPException(status_code=404, detail=f"Run {run_id!r} not found.")
+    run.mac_export, _ = await run_in_threadpool(export_state, run, orchestrator.packager, request.app.state.settings.mac_release_policy)
     return run
+
+
+@router.post("/api/v1/runs/{run_id}/mac-export", response_model=MacExport)
+@router.get("/api/v1/runs/{run_id}/mac-export", response_model=MacExport)
+async def mac_export_status(run_id: str, request: Request, store: RunStore = Depends(get_store),
+                            orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator)) -> MacExport:
+    run = await store.get_run(run_id)
+    if not run:
+        raise HTTPException(404, "Run not found.")
+    state, _ = await run_in_threadpool(export_state, run, orchestrator.packager,
+                                       request.app.state.settings.mac_release_policy, submit=request.method == "POST")
+    return state
+
+
+@router.get("/api/v1/runs/{run_id}/mac-export/download")
+async def download_mac_export(run_id: str, request: Request, store: RunStore = Depends(get_store),
+                              orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator)) -> FileResponse:
+    run = await store.get_run(run_id)
+    if not run:
+        raise HTTPException(404, "Run not found.")
+    state, path = await run_in_threadpool(export_state, run, orchestrator.packager,
+                                          request.app.state.settings.mac_release_policy)
+    if state.state != "ready" or path is None:
+        raise HTTPException(409, state.failure_reason or state.state)
+    return FileResponse(path, filename=f"{run.task_spec.slug}.dmg", media_type="application/x-apple-diskimage")
 
 
 @router.delete("/api/v1/runs/{run_id}")
@@ -173,19 +205,26 @@ async def worker_post_telemetry(
 async def worker_upload_artifacts(
     run_id: str,
     file: UploadFile = File(...),
+    completion: str | None = Form(None),
+    store: RunStore = Depends(get_store),
     authorization: str | None = Header(default=None),
     orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
 ) -> dict[str, Any]:
     """Receive the real LoRA adapter weights ZIP uploaded from the Verda GPU VM."""
-    raw = await file.read()
+    stored = await store.get_run(run_id)
+    if stored is None:
+        raise HTTPException(404, "Run not found.")
+    if _extract_bearer(authorization) != stored.worker_token:
+        raise HTTPException(401, "Invalid worker token.")
     try:
         return await orchestrator.process_worker_artifact_upload(
             run_id=run_id,
             worker_token=_extract_bearer(authorization),
-            raw_zip_bytes=raw,
+            raw_zip_bytes=file.file,
+            completion=LiveTelemetryPayload.model_validate_json(completion) if completion else None,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except PermissionError as exc:
         raise HTTPException(status_code=401, detail=str(exc)) from exc
 
@@ -205,7 +244,7 @@ async def download_model_weights(
     if run is None:
         raise HTTPException(status_code=404, detail=f"Run {run_id!r} not found.")
     zip_path = orchestrator.packager.get_zip_path(run)
-    if zip_path is None:
+    if not run.artifact_ready or zip_path is None:
         raise HTTPException(status_code=404, detail="Model weights bundle not yet uploaded by Verda GPU.")
     return FileResponse(
         path=zip_path,

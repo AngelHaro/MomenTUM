@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import io
 import json
 import zipfile
@@ -14,11 +15,13 @@ import respx
 
 from app.config import Settings
 from app.main import create_app
+from app.pipeline.hosting_usage import InvoiceLine, reconcile
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("scenario", ["success", "failed_evaluation", "provider_failure", "budget", "missing_provider", "stalled_upload"])
 @respx.mock
-async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path) -> None:
+async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path, scenario: str) -> None:
     # Mock Verda Cloud OAuth, availability, balance, VM lifecycle, Container deploy & live inference
     respx.post("https://api.verda.com/v1/oauth2/token").mock(
         return_value=httpx.Response(200, json={"access_token": "tok_live", "expires_in": 3600})
@@ -41,6 +44,7 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path) -> None:
             ],
         )
     )
+    respx.delete(url__regex=r"https://api.verda.com/v1/scripts/.+").respond(200)
     respx.post("https://api.verda.com/v1/scripts").mock(
         return_value=httpx.Response(200, json={"id": "scr_live_1"})
     )
@@ -101,6 +105,7 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path) -> None:
     )
 
     cfg = Settings(
+        creem_webhook_secret="fixture-secret",
         database_path=str(tmp_path / "verdaforge.db"),
         runs_dir=str(tmp_path / "runs"),
         llm_provider="heuristic",
@@ -126,7 +131,7 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path) -> None:
                 json.dumps(
                     {
                         "user": f"Support ticket #{i}: billing invoice issue #{100 + i}",
-                        "assistant": json.dumps({"category": "billing", "priority": "normal"}),
+                        "assistant": json.dumps({"category": ["billing","security"][i % 2], "priority": "normal"}),
                     }
                 )
                 for i in range(55)
@@ -168,22 +173,30 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path) -> None:
             assert chk_resp.status_code == 200
             assert chk_resp.json()["checkout_id"] == "chk_vf_999"
 
-            wh_resp = await client.post(
-                "/api/v1/billing/webhook",
-                json={
-                    "eventType": "checkout.completed",
-                    "object": {"id": "chk_vf_999", "metadata": {"session_id": sid}},
-                },
-            )
+            body = json.dumps({"eventType":"checkout.completed","object":{"id":"chk_vf_999","metadata":{"session_id":sid}}}).encode()
+            signature = hmac.digest(b"fixture-secret", body, "sha256").hex()
+            wh_resp = await client.post("/api/v1/billing/webhook", content=body, headers={"creem-signature":signature})
             assert wh_resp.status_code == 200
             assert wh_resp.json()["status"] == "paid"
 
             # 5. Start paid live Verda training run
+            if scenario == "budget":
+                session = await app.state.store.get_session(sid)
+                selected = next(opt for opt in session.options if opt.option_id == session.selected_option_id)
+                selected.pricing.verda_training_usd = 61
+                await app.state.store.save_session(session)
+            elif scenario == "missing_provider":
+                cfg.verda_client_id = ""
             start_resp = await client.post(f"/api/v1/sessions/{sid}/start")
+            if scenario in {"budget", "missing_provider"}:
+                assert start_resp.status_code == 428
+                assert not respx.calls.last.request.url.path.endswith("/instances")
+                return
             assert start_resp.status_code == 200
             run = start_resp.json()
             run_id = run["run_id"]
-            w_tok = run["worker_token"]
+            assert "worker_token" not in run
+            w_tok = (await app.state.store.get_run(run_id)).worker_token
 
             # Wait briefly for curation + Verda VM provisioning
             for _ in range(40):
@@ -205,6 +218,20 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path) -> None:
             with zipfile.ZipFile(buf, "w") as zf:
                 zf.writestr("adapter/adapter_config.json", '{"peft_type":"LORA","r":32}')
                 zf.writestr("adapter/adapter_model.safetensors", b"ST_REAL_WEIGHTS")
+            if scenario == "stalled_upload":
+                cfg.verda_upload_timeout_seconds = .05
+                await client.post(f"/api/v1/runs/{run_id}/worker/telemetry",
+                                  headers={"Authorization": f"Bearer {w_tok}"},
+                                  json={"step":60, "total_steps":60, "epoch":1, "total_epochs":1, "train_loss":.1,
+                                        "elapsed_gpu_seconds":1, "accrued_verda_usd":0, "eta_seconds":0})
+                for _ in range(60):
+                    failed = (await client.get(f"/api/v1/runs/{run_id}")).json()
+                    if failed["status"] == "failed":
+                        break
+                    await asyncio.sleep(.05)
+                assert failed["status"] == "failed" and "packaging heartbeat" in failed["error_message"]
+                assert failed["progress"]["progress_pct"] < 100 and del_vm_route.called
+                return
             up_resp = await client.post(
                 f"/api/v1/runs/{run_id}/worker/artifacts",
                 headers={"Authorization": f"Bearer {w_tok}"},
@@ -212,6 +239,10 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path) -> None:
             )
             assert up_resp.status_code == 200
 
+            invalid = await client.post(f"/api/v1/runs/{run_id}/worker/artifacts",
+                                        headers={"Authorization": f"Bearer {w_tok}"},
+                                        files={"file": ("weights.zip", b"broken", "application/zip")})
+            assert invalid.status_code == 422
             # Post mid-training eval reaching target_accuracy -> triggers Kimi stop_early_success!
             tel_resp = await client.post(
                 f"/api/v1/runs/{run_id}/worker/telemetry",
@@ -238,21 +269,40 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path) -> None:
             assert not del_vm_route.called
             completion = json.loads(tel_resp.request.content)
             completion["status"] = "completed"
+            completion["base_revision"] = "a" * 40
+            completion["message"] = "[sfs_synced]"
+            if scenario == "failed_evaluation":
+                completion["eval_accuracy"] = 0.1
             done = await client.post(
-                f"/api/v1/runs/{run_id}/worker/telemetry",
+                f"/api/v1/runs/{run_id}/worker/artifacts",
                 headers={"Authorization": f"Bearer {w_tok}"},
-                json=completion,
+                files={"file": ("weights.zip", buf.getvalue(), "application/zip")},
+                data={"completion": json.dumps(completion)},
             )
             assert done.status_code == 200
 
             # Wait for background run teardown & completion
             for _ in range(40):
                 final_run = (await client.get(f"/api/v1/runs/{run_id}")).json()
-                if final_run["status"] == "completed":
+                if final_run["status"] in {"completed","failed"}:
                     break
                 await asyncio.sleep(0.05)
 
+            if scenario == "failed_evaluation":
+                assert final_run["status"] == "failed"
+                assert final_run["progress"]["progress_pct"] < 100
+                assert "evaluation" in final_run["error_message"]
+                assert "event: run_failed" in (await client.get(f"/api/v1/runs/{run_id}/stream")).text
+                return
             assert final_run["status"] == "completed"
+            snapshot = final_run["progress"]
+            assert snapshot["state"] == "completed" and snapshot["stage_number"] == 6
+            assert snapshot["revision"] > run["progress"]["revision"]
+            replay = await client.post(f"/api/v1/runs/{run_id}/worker/telemetry",
+                                      headers={"Authorization":f"Bearer {w_tok}"}, json=completion)
+            assert replay.status_code == 200
+            assert (await client.get(f"/api/v1/runs/{run_id}")).json()["progress"] == snapshot
+            assert (await client.post(f"/api/v1/runs/{run_id}/mac-export")).json()["state"] == "unsupported"
             assert del_vm_route.called
             assert final_run["early_stop_savings_usd"] > 0.0
 
@@ -269,6 +319,14 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path) -> None:
                 assert any(n.endswith("adapter_model.safetensors") for n in zf.namelist())
 
             # 9. Managed One-Click Deploy to Verda + Bearer-authenticated Live Container Forwarding
+            if scenario == "provider_failure":
+                create = respx.post("https://api.verda.com/v1/container-deployments").respond(503)
+                failed = await client.post(f"/api/v1/runs/{run_id}/deploy", json={})
+                assert failed.status_code == 503
+                again = await client.post(f"/api/v1/runs/{run_id}/deploy", json={})
+                assert again.json()["status"] == "error" and again.json()["error"]
+                assert create.call_count == 1
+                return
             dep_resp = await client.post(
                 f"/api/v1/runs/{run_id}/deploy",
                 json={"min_replicas": 0, "max_replicas": 2, "is_spot": False},
@@ -277,7 +335,19 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path) -> None:
             dep = dep_resp.json()
             assert dep["api_key"].startswith("vrd_vf_")
             dep_id = dep["deployment_id"]
+            repeat = await client.post(f"/api/v1/runs/{run_id}/deploy", json={})
+            assert repeat.json()["deployment_id"] == dep_id
+            assert not dep["usage_billing_enabled"]
+            assert (await client.get(f"/api/v1/runs/{run_id}")).json()["deployment"]["deployment_id"] == dep_id
 
+            usage_path = f"/api/v1/deployments/{dep_id}/usage"
+            assert (await client.get(usage_path)).json()["verified_usage_usd"] == 0
+            line = InvoiceLine(provider_line_id="invoice-1#line-1", deployment_id=dep_id, replica_minutes=5,
+                               usd_per_replica_minute="0.04", invoice_usd="0.20")
+            assert await reconcile(cfg.database_path, line)
+            assert not await reconcile(cfg.database_path, line)
+            usage = (await client.get(usage_path)).json()
+            assert usage["verified_usage_usd"] == 0.20 and usage["customer_charged_usd"] == 0
             unauth = await client.post(
                 f"/api/v1/deployments/{dep_id}/v1/chat/completions",
                 json={"messages": [{"role": "user", "content": "Unauthorized token alert"}]},

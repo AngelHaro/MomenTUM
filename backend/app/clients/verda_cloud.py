@@ -230,6 +230,7 @@ def build_vllm_deployment_payload(
     sfs_mount_path: str = "/mnt/one",
     lora_module_spec: str | None = None,
     hf_token_secret: str | None = None,
+    base_revision: str | None = None,
 ) -> dict[str, Any]:
     """Build an official Verda Serverless Containers /v1/container-deployments payload."""
     cmd = [
@@ -244,6 +245,8 @@ def build_vllm_deployment_payload(
         "--model-loader-extra-config",
         '{"enable_multithread_load": true}',
     ]
+    if base_revision:
+        cmd.extend(["--revision", base_revision])
     if lora_module_spec:
         cmd.extend(["--enable-lora", "--lora-modules", lora_module_spec])
 
@@ -558,6 +561,9 @@ class VerdaCloudClient:
         except Exception as exc:
             logger.warning("Could not auto-register automation SSH key: %s", exc)
         return None
+
+    async def delete_startup_script(self, script_id: str) -> None:
+        await self._request("DELETE", f"/scripts/{script_id}")
 
     async def create_startup_script(self, *, name: str, script: str) -> str:
         """POST /v1/scripts — upload a training startup script to Verda."""

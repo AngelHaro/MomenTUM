@@ -12,6 +12,7 @@ from app.schemas import (
     PlanningSession,
     RunListItem,
     VerdaDeployment,
+    utc_now_iso,
 )
 
 
@@ -88,6 +89,9 @@ class RunStore:
             await db.execute(
                 "CREATE INDEX IF NOT EXISTS idx_runs_created ON runs (created_at DESC)"
             )
+            await db.execute("""CREATE TABLE IF NOT EXISTS hosting_usage (
+                provider_line_id TEXT PRIMARY KEY, deployment_id TEXT NOT NULL, replica_minutes INTEGER NOT NULL,
+                invoice_cents INTEGER NOT NULL, payload_json TEXT NOT NULL)""")
             await db.commit()
 
     # ------------------------------------------------------------------
@@ -161,6 +165,21 @@ class RunStore:
     async def save_run(self, run: FineTuneRun) -> None:
         deployed = 1 if run.deployment is not None else 0
         async with aiosqlite.connect(self._db_path) as db:
+            await db.execute("BEGIN IMMEDIATE")
+            async with db.execute("SELECT payload_json FROM runs WHERE run_id=?", (run.run_id,)) as cur:
+                row = await cur.fetchone()
+            previous = FineTuneRun.model_validate_json(row[0]) if row else None
+            progress = run.progress
+            if previous and previous.status in {"completed", "failed"} and previous.status != run.status:
+                raise ValueError(f"Run {run.run_id} is already {previous.status}.")
+            progress.revision = previous.progress.revision + 1 if previous else 1
+            floor = previous.progress.progress_pct if previous else 0
+            progress.progress_pct = 100 if run.status == "completed" else min(99, max(progress.progress_pct, floor))
+            progress.stage_number = 1 + sum(progress.progress_pct >= edge for edge in (5, 25, 35, 45, 95))
+            progress.heartbeat = utc_now_iso()
+            progress.error = run.error_message
+            progress.state = run.status
+            progress.run_id = run.run_id
             await db.execute(
                 """
                 INSERT INTO runs (
@@ -196,7 +215,13 @@ class RunStore:
             db.execute("SELECT payload_json FROM runs WHERE run_id = ?", (run_id,)) as cur,
         ):
             row = await cur.fetchone()
-            return FineTuneRun.model_validate_json(row[0]) if row else None
+            if not row:
+                return None
+            run = FineTuneRun.model_validate_json(row[0])
+            async with db.execute("SELECT payload_json FROM deployments WHERE run_id=? ORDER BY created_at DESC LIMIT 1", (run_id,)) as deployments:
+                current = await deployments.fetchone()
+            run.deployment = VerdaDeployment.model_validate_json(current[0]) if current else None
+            return run
 
     async def list_runs(self, *, limit: int = 30) -> list[RunListItem]:
         async with (
@@ -263,6 +288,20 @@ class RunStore:
             )
             await db.commit()
 
+    async def reserve_deployment(self, dep: VerdaDeployment) -> tuple[VerdaDeployment, bool]:
+        """Serialize activation, including provider POSTs with an uncertain outcome."""
+        async with aiosqlite.connect(self._db_path) as db:
+            await db.execute("BEGIN IMMEDIATE")
+            async with db.execute("SELECT payload_json FROM deployments WHERE run_id=? ORDER BY created_at DESC LIMIT 1", (dep.run_id,)) as cur:
+                row = await cur.fetchone()
+            if row:
+                return VerdaDeployment.model_validate_json(row[0]), False
+            await db.execute("INSERT INTO deployments VALUES (?,?,?,?,?,?,?)", (
+                dep.deployment_id, dep.run_id, dep.deployment_name, dep.api_key, dep.status,
+                dep.created_at, dep.model_dump_json()))
+            await db.commit()
+            return dep, True
+
     async def get_deployment(self, deployment_id: str) -> VerdaDeployment | None:
         async with (
             aiosqlite.connect(self._db_path) as db,
@@ -273,6 +312,16 @@ class RunStore:
         ):
             row = await cur.fetchone()
             return VerdaDeployment.model_validate_json(row[0]) if row else None
+
+    async def hosting_usage(self, dep_id: str) -> dict:
+        async with aiosqlite.connect(self._db_path) as db:
+            async with db.execute("SELECT SUM(replica_minutes), SUM(invoice_cents), COUNT(*) FROM hosting_usage WHERE deployment_id=?", (dep_id,)) as cur:
+                minutes, cents, count = await cur.fetchone()
+            async with db.execute("SELECT DISTINCT json_extract(payload_json,'$.usd_per_replica_minute') FROM hosting_usage WHERE deployment_id=?", (dep_id,)) as cur:
+                rates = [float(row[0]) for row in await cur.fetchall()]
+        return {"replica_minutes": minutes or 0, "verified_usage_usd": (cents or 0) / 100,
+                "verified_rates_usd_per_minute": sorted(set(rates)), "invoice_lines": count,
+                "customer_charged_usd": 0.0}
 
     async def list_deployments(self, *, limit: int = 30) -> list[VerdaDeployment]:
         async with (

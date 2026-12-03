@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import re
+import time
 from typing import Any
 
 import httpx
@@ -23,6 +26,8 @@ class HuggingFaceClient:
             follow_redirects=True,
         )
         self._token = token
+        self._requests = asyncio.Semaphore(4)
+        self._cache: dict[str, tuple[float, httpx.Response]] = {}
 
     async def aclose(self) -> None:
         if self._owns_client:
@@ -33,6 +38,22 @@ class HuggingFaceClient:
         if self._token:
             headers["Authorization"] = f"Bearer {self._token}"
         return headers
+
+    async def _get(self, url: str, *, params: dict) -> httpx.Response:
+        key = str(httpx.URL(url, params=params))
+        entry = self._cache.get(key)
+        if entry and time.monotonic() < entry[0]:
+            return entry[1]
+        async with self._requests:
+            response = await self._http.get(url, params=params, headers=self._headers())
+        directives = {item.strip().lower() for item in response.headers.get("cache-control", "").split(",")}
+        ttl = next((int(item[8:]) for item in directives if re.fullmatch(r"max-age=\d+", item)), 0)
+        if (not self._token and response.status_code == 200 and "public" in directives
+                and not directives.intersection({"no-store", "no-cache", "private"}) and ttl > 0):
+            if len(self._cache) >= 64:
+                self._cache.pop(next(iter(self._cache)))
+            self._cache[key] = (time.monotonic() + min(ttl, 300), response)
+        return response
 
     async def search_datasets(self, query: str, *, limit: int = 4) -> list[HFDatasetRef]:
         cleaned = query.strip()
@@ -45,10 +66,9 @@ class HuggingFaceClient:
             "limit": max(1, min(limit, 10)),
         }
         try:
-            resp = await self._http.get(
+            resp = await self._get(
                 "https://huggingface.co/api/datasets",
                 params=params,
-                headers=self._headers(),
             )
             if resp.status_code != 200:
                 return []
@@ -73,6 +93,7 @@ class HuggingFaceClient:
             refs.append(
                 HFDatasetRef(
                     dataset_id=ds_id,
+                    license=next((tag[8:] for tag in raw_tags if isinstance(tag,str) and tag.startswith("license:")), None),
                     downloads=int(item.get("downloads") or 0),
                     likes=int(item.get("likes") or 0),
                     tags=clean_tags,
@@ -86,10 +107,9 @@ class HuggingFaceClient:
     ) -> list[tuple[str, str]]:
         """Pull real (input, output) pairs from Hugging Face Datasets Server API."""
         try:
-            splits_resp = await self._http.get(
+            splits_resp = await self._get(
                 "https://datasets-server.huggingface.co/splits",
                 params={"dataset": dataset_id},
-                headers=self._headers(),
             )
             if splits_resp.status_code != 200:
                 return []
@@ -100,7 +120,7 @@ class HuggingFaceClient:
             config = chosen.get("config", "default")
             split = chosen.get("split", "train")
 
-            rows_resp = await self._http.get(
+            rows_resp = await self._get(
                 "https://datasets-server.huggingface.co/rows",
                 params={
                     "dataset": dataset_id,
@@ -109,7 +129,6 @@ class HuggingFaceClient:
                     "offset": 0,
                     "length": max(1, min(limit, 50)),
                 },
-                headers=self._headers(),
             )
             if rows_resp.status_code != 200:
                 return []

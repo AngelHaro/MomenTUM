@@ -119,7 +119,7 @@ async def creem_webhook(
         }:
             await orchestrator.mark_subscription_active(session, subscription_id=sub_id or checkout_id or None)
             return {"received": True, "session_id": session.session_id, "status": "subscription_active"}
-        if event_type in {"checkout.completed", "payment.succeeded", "order.paid"}:
+        if event_type in {"checkout.completed", "payment.succeeded", "order.paid"} and session.checkout_id and checkout_id == session.checkout_id:
             await orchestrator.mark_session_paid(session)
             return {"received": True, "session_id": session.session_id, "status": "paid"}
 

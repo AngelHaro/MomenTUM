@@ -414,7 +414,7 @@ class CreemClient:
     def verify_webhook_signature(self, raw_body: bytes, signature: str | None) -> bool:
         secret = self._settings.creem_webhook_secret
         if not secret:
-            return True
+            return False
         if not signature:
             return False
         expected = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()

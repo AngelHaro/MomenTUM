@@ -46,7 +46,7 @@ async def test_sufficient_user_seed_data_skips_keenable_completely() -> None:
         json.dumps(
             {
                 "user": f"Customer ticket #{i}: billing inquiry regarding workspace invoice {1000 + i}",
-                "assistant": json.dumps({"category": "billing", "priority": "normal"}),
+                "assistant": json.dumps({"category": ["billing","security"][i % 2], "priority": "normal"}),
             }
         )
         for i in range(55)
@@ -153,9 +153,33 @@ async def test_small_seed_enriches_with_real_keenable_and_hf_rows() -> None:
         assert summary.provenance.skipped_keenable is False
         assert summary.provenance.user_seed_count == 1
         assert summary.provenance.hf_real_count >= 10
-        assert summary.provenance.keenable_real_count >= 1
+        assert summary.provenance.keenable_real_count == 0  # No model extracted grounded web labels.
         assert summary.provenance.external_real_pct > 50.0
     finally:
         await keenable.aclose()
         await hf.aclose()
         await llm.aclose()
+
+
+def test_invalid_or_unbalanced_seed_does_not_skip_search():
+    seed = "\n".join(json.dumps({"user":f"Example {i}", "assistant":'{"category":"single"}'}) for i in range(50))
+    rows, fmt = parse_seed_dataset(seed)
+    assert not audit_seed_data(rows, detected_format=fmt, expect_json=True).is_sufficient
+    rows[0].assistant = "{invalid"
+    audit = audit_seed_data(rows, detected_format=fmt, expect_json=True)
+    assert audit.clean_rows == 49
+
+
+@pytest.mark.asyncio
+async def test_empty_sources_fail_before_gpu_allocation(tmp_path):
+    from unittest.mock import AsyncMock
+    cfg = Settings(llm_provider="heuristic")
+    curator = DataCurator(keenable=AsyncMock(), hf=AsyncMock(), llm=LLMClient(cfg), max_queries=0, max_pages=0)
+    curator._hf.search_datasets.return_value = []
+    curator._keenable.fetch.return_value = []
+    spec = _fallback_task_spec("Extract JSON", UsageProfile())
+    try:
+        with pytest.raises(ValueError, match="Insufficient real source"):
+            await curator.curate_strict_real(task_spec=spec, confirmed_io=_fallback_sample_io(spec))
+    finally:
+        await curator._llm.aclose()

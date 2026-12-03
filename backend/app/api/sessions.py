@@ -129,19 +129,7 @@ async def create_monthly_subscription_checkout(
     request: Request,
     orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
 ) -> PlanningSession:
-    """Create a recurring monthly CREEM subscription checkout (auto-split across Verda, Boat, and VerdaForge)."""
-    try:
-        return await orchestrator.create_session_subscription_checkout(
-            session_id=session_id,
-            public_origin=_public_origin(request),
-            option_id=payload.option_id,
-            customer_email=payload.customer_email,
-            use_test_sandbox=payload.use_test_sandbox,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except CreemError as exc:
-        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+    raise HTTPException(status_code=410, detail="Monthly hosting checkout retired. Activate hosting on the completed run.")
 
 
 @router.get("/{session_id}/subscribe/status", response_model=PlanningSession)
@@ -174,13 +162,11 @@ async def confirm_test_sandbox_payment(
             status_code=403,
             detail="Sandbox confirmation is only permitted when creem_mode is 'test_sandbox'.",
         )
-    if kind == "subscription":
-        if not session.subscription_checkout_id:
-            raise HTTPException(status_code=400, detail="No subscription checkout created yet.")
-        return await orchestrator.mark_subscription_active(
-            session, subscription_id=f"sub_sandbox_{session.session_id[-8:]}"
-        )
-    if not session.checkout_id:
-        raise HTTPException(status_code=400, detail="No training checkout created yet.")
-    return await orchestrator.mark_session_paid(session)
-
+    try:
+        if kind == "subscription":
+            return await orchestrator.verify_subscription_and_mark_active(session_id)
+        return await orchestrator.verify_checkout_and_mark_paid(session_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except CreemError as exc:
+        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc

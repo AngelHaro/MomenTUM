@@ -102,6 +102,7 @@ async def test_same_gpu_warm_worker_reused_across_retrain_and_consecutive_runs(t
             {"instance_type": "1A100.40S.22V", "supported_os": ["24.04.cuda12.9.docker"]},
         ],
     )
+    respx.delete(url__regex=r"https://api.verda.com/v1/scripts/.+").respond(200)
     respx.post("https://api.verda.com/v1/scripts").respond(200, json={"id": "88888888-4444-4444-4444-121212121212"})
     create_vm_route = respx.post("https://api.verda.com/v1/instances").respond(200, json={"id": "vm_warm_singleton"})
     respx.get("https://api.verda.com/v1/instances/vm_warm_singleton").respond(
@@ -116,6 +117,7 @@ async def test_same_gpu_warm_worker_reused_across_retrain_and_consecutive_runs(t
         200, json={"id": "chk_1", "checkout_url": "https://creem.io/test/chk_1", "status": "pending"}
     )
 
+    respx.get("https://test-api.creem.io/v1/checkouts", params={"checkout_id":"chk_1"}).respond(200,json={"status":"completed"})
     cfg = Settings(
         database_path=str(tmp_path / "vf.db"),
         runs_dir=str(tmp_path / "runs"),
@@ -129,9 +131,8 @@ async def test_same_gpu_warm_worker_reused_across_retrain_and_consecutive_runs(t
     )
     app = create_app(settings=cfg)
 
-    seed = "\n".join(
-        f'{{"user":"Ticket #{i}: refund request","assistant":"{{\\"intent\\":\\"refund\\"}}"}}' for i in range(55)
-    )
+    import json
+    seed = "\n".join(json.dumps({"user":f"Ticket {i}: refund request","assistant":json.dumps({"intent":["refund","exchange"][i%2]})}) for i in range(55))
 
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
@@ -202,6 +203,7 @@ async def test_same_gpu_warm_worker_reused_across_retrain_and_consecutive_runs(t
             # Finish Attempt 1 -> orchestrator queues Attempt 2 onto the SAME GPU VM!
             buf = io.BytesIO()
             with zipfile.ZipFile(buf, "w") as zf:
+                zf.writestr("adapter/adapter_config.json", '{"peft_type":"LORA"}')
                 zf.writestr("adapter/adapter_model.safetensors", b"WEIGHTS_A1")
             await client.post(
                 f"/api/v1/runs/{run1_id}/worker/artifacts",
@@ -246,6 +248,8 @@ async def test_same_gpu_warm_worker_reused_across_retrain_and_consecutive_runs(t
             assert poll2["command"] == "run_attempt"
             assert poll2["job"]["attempt_number"] == 2
 
+            upload = await client.post(f"/api/v1/runs/{run1_id}/worker/artifacts", headers={"Authorization":f"Bearer {w_tok1}"}, files={"file":("weights.zip",buf.getvalue(),"application/zip")})
+            assert upload.status_code == 200
             # Complete Attempt 2
             await client.post(
                 f"/api/v1/runs/{run1_id}/worker/telemetry",
@@ -410,57 +414,12 @@ async def test_creem_three_account_splits_and_monthly_recurring_subscription(tmp
             assert mo_split["verda_pct"] + mo_split["boat_pct"] + mo_split["us_pct"] == 100
             assert opt["pricing"]["monthly_subscription_price_usd"] >= 5.0
 
-            # Checkout upfront + bundled monthly recurring subscription
-            chk = (
-                await client.post(
-                    f"/api/v1/sessions/{sid}/checkout",
-                    json={
-                        "option_id": opt["option_id"],
-                        "use_test_sandbox": True,
-                        "include_monthly_subscription": True,
-                    },
-                )
-            ).json()
-            assert chk["creem_split_id"] == "split_onetime_vbu"
-            assert chk["subscription_split_id"] == "split_monthly_vbu"
-            assert chk["subscription_checkout_id"] == "chk_sub_1"
-            assert prod_route.call_count == 2
-            assert split_route.call_count == 2
-
-            # Verify second product was created with billing_type="recurring" and billing_period="every-month"
-            import json as _json
-
-            sub_prod_req = _json.loads(prod_route.calls[1].request.content)
-            assert sub_prod_req["billing_type"] == "recurring"
-            assert sub_prod_req["billing_period"] == "every-month"
-
-            split_req = _json.loads(split_route.calls[0].request.content)
-            recipients = {r["recipient_reference"]: r["amount"] for r in split_req["recipients"]}
-            assert "settlements@verda.com" in recipients
-            assert "settlements@boat.dev" in recipients
-
-            # Settle both upfront payment and monthly recurring webhook
-            await client.post(
-                "/api/v1/billing/webhook",
-                json={"eventType": "checkout.completed", "object": {"id": "chk_one_1", "metadata": {"session_id": sid}}},
-            )
-            sub_wh = await client.post(
-                "/api/v1/billing/webhook",
-                json={
-                    "eventType": "subscription.paid",
-                    "object": {
-                        "id": "chk_sub_1",
-                        "subscription_id": "sub_live_77",
-                        "metadata": {"session_id": sid, "billing_kind": "monthly_hosting"},
-                    },
-                },
-            )
-            assert sub_wh.json()["status"] == "subscription_active"
-
-            ledger = (await client.get("/api/v1/billing/ledger")).json()["summary"]
-            assert ledger["onetime_jobs_count"] == 1
-            assert ledger["active_subscriptions_count"] == 1
-            assert ledger["monthly_mrr_usd"] > 0.0
-            assert ledger["payout_verda_account_usd"] > 0.0
-            assert ledger["payout_boat_account_usd"] > 0.0
-            assert ledger["payout_us_account_usd"] > 0.0
+            bundled = await client.post(f"/api/v1/sessions/{sid}/checkout", json={"option_id":opt["option_id"],"include_monthly_subscription":True})
+            assert bundled.status_code == 400
+            assert not prod_route.called and not split_route.called
+            monthly = await client.post(f"/api/v1/sessions/{sid}/subscribe", json={})
+            assert monthly.status_code == 410
+            checkout = await client.post(f"/api/v1/sessions/{sid}/checkout", json={"option_id":opt["option_id"], "use_test_sandbox":True})
+            assert checkout.json()["creem_split_id"] == "split_onetime_vbu"
+            assert checkout.json()["subscription_checkout_id"] is None
+            assert prod_route.call_count == split_route.call_count == 1

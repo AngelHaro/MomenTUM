@@ -10,7 +10,9 @@ import time
 import uuid
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
-from typing import Any
+from datetime import UTC, datetime
+from typing import Any, BinaryIO
+from weakref import WeakValueDictionary
 
 from app.clients.creem import CreemClient, CreemError
 from app.clients.huggingface import HuggingFaceClient
@@ -126,6 +128,8 @@ class VerdaForgeOrchestrator:
         # Persistent Warm Verda GPU Worker state (reused across retrains & runs without reinstalling CUDA/PyTorch)
         self._warm_worker: WarmWorkerState | None = None
         self._worker_lock = asyncio.Lock()
+        self._start_lock = asyncio.Lock()
+        self._callback_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
         self._reaper_task: asyncio.Task[None] | None = None
 
     def start_background_reaper(self) -> None:
@@ -176,16 +180,23 @@ class VerdaForgeOrchestrator:
     async def release_warm_worker(self) -> bool:
         async with self._worker_lock:
             w = self._warm_worker
-            self._warm_worker = None
             if w is None:
                 return False
-            w.should_shutdown = True
-            if w.instance_id:
-                try:
-                    await self._verda.delete_instance(w.instance_id)
-                except VerdaCloudError as exc:
-                    logger.warning("Cleanup warning deleting warm Verda VM %s: %s", w.instance_id, exc)
+            await self._delete_worker_resources(w)
+            self._warm_worker = None
             return True
+
+    async def _delete_worker_resources(self, worker: WarmWorkerState) -> None:
+        worker.should_shutdown = True
+        worker.status = "dead"
+        for resource_id, delete in ((worker.instance_id, self._verda.delete_instance),
+                                    (worker.script_id, self._verda.delete_startup_script)):
+            if resource_id:
+                try:
+                    await delete(resource_id)
+                except VerdaCloudError as exc:
+                    if exc.status_code != 404:
+                        raise
 
     async def handle_worker_poll(
         self,
@@ -273,16 +284,15 @@ class VerdaForgeOrchestrator:
 
     async def stream_run_events(self, run_id: str) -> AsyncGenerator[tuple[str, dict[str, Any]], None]:
         """Yield current snapshot + all subsequent live SSE events until run completes or fails."""
-        run = await self._store.get_run(run_id)
-        if run is None:
-            yield ("error", {"code": "not_found", "message": f"Run {run_id} not found."})
-            return
-
         q = self.subscribe(run_id)
         try:
-            yield ("run_snapshot", run.model_dump())
+            run = await self._store.get_run(run_id)
+            if run is None:
+                yield ("error", {"code": "not_found", "message": f"Run {run_id} not found."})
+                return
+            yield ("run_snapshot", run.model_dump(exclude={"worker_token"}))
             if run.status in {"completed", "failed"}:
-                yield ("run_complete", run.model_dump())
+                yield ("run_complete" if run.status == "completed" else "run_failed", run.model_dump(exclude={"worker_token"}))
                 return
 
             while True:
@@ -292,10 +302,11 @@ class VerdaForgeOrchestrator:
                     if event_name in {"run_complete", "run_failed"}:
                         break
                 except TimeoutError:
-                    yield ("heartbeat", {"run_id": run_id, "ts": utc_now_iso()})
                     latest = await self._store.get_run(run_id)
+                    if latest:
+                        yield ("heartbeat", latest.progress.model_dump())
                     if latest and latest.status in {"completed", "failed"}:
-                        yield ("run_complete", latest.model_dump())
+                        yield ("run_complete" if latest.status == "completed" else "run_failed", latest.model_dump(exclude={"worker_token"}))
                         break
         finally:
             self.unsubscribe(run_id, q)
@@ -336,6 +347,8 @@ class VerdaForgeOrchestrator:
         if option is None:
             raise ValueError("Selected option not found. Confirm sample I/O first to generate the 3 options.")
 
+        if include_monthly_subscription:
+            raise ValueError("Monthly hosting checkout retired. Select training only and activate hosting after training.")
         split_cfg = option.pricing.upfront_split
         verda_pct = split_cfg.verda_pct if split_cfg else 50
         boat_pct = split_cfg.boat_pct if split_cfg else 8
@@ -369,75 +382,6 @@ class VerdaForgeOrchestrator:
         session.updated_at = utc_now_iso()
         await self._store.save_session(session)
 
-        if include_monthly_subscription:
-            session = await self.create_session_subscription_checkout(
-                session_id=session.session_id,
-                public_origin=public_origin,
-                option_id=option.option_id,
-                customer_email=customer_email,
-                use_test_sandbox=use_test_sandbox,
-            )
-        return session
-
-    async def create_session_subscription_checkout(
-        self,
-        *,
-        session_id: str,
-        public_origin: str,
-        option_id: str | None = None,
-        customer_email: str | None = None,
-        use_test_sandbox: bool = False,
-    ) -> PlanningSession:
-        """Create a recurring monthly CREEM subscription checkout (Boat + Verda + Us split) for managed hosting."""
-        session = await self._store.get_session(session_id)
-        if session is None:
-            raise ValueError(f"Session {session_id} not found.")
-        target_opt_id = option_id or session.selected_option_id
-        option = next((o for o in session.options if o.option_id == target_opt_id), None) or (
-            session.options[0] if session.options else None
-        )
-        if option is None:
-            raise ValueError("Confirm sample I/O first to generate monthly hosting options.")
-
-        monthly_usd = option.pricing.monthly_subscription_price_usd or max(
-            5.0, round(option.pricing.estimated_monthly_inference_usd * 1.45, 2)
-        )
-        msplit = option.pricing.monthly_split
-        verda_pct = msplit.verda_pct if msplit else 55
-        boat_pct = msplit.boat_pct if msplit else 12
-
-        success_url = f"{public_origin.rstrip('/')}/?session_id={session.session_id}&sub_paid=1"
-        sub_chk = await self._creem.create_monthly_subscription_checkout(
-            title=f"VerdaForge Hosting: {session.task_spec.title} ({option.label})",
-            description=(
-                f"Monthly managed vLLM Serverless Container on Verda ({option.serving_gpu}) + Boat API gateway. "
-                f"Auto-split to Verda, Boat, and VerdaForge."
-            ),
-            monthly_amount_usd=monthly_usd,
-            success_url=success_url,
-            customer_email=customer_email,
-            metadata={
-                "session_id": session.session_id,
-                "option_id": option.option_id,
-                "billing_kind": "monthly_hosting",
-            },
-            use_test_sandbox=use_test_sandbox,
-            verda_split_pct=verda_pct,
-            boat_split_pct=boat_pct,
-        )
-
-        session.subscription_checkout_id = sub_chk["checkout_id"]
-        session.subscription_checkout_url = sub_chk["checkout_url"]
-        session.subscription_product_id = sub_chk["product_id"]
-        session.subscription_status = "pending"
-        session.subscription_monthly_usd = sub_chk["monthly_amount_usd"]
-        session.subscription_split_id = sub_chk.get("split_id")
-        if not session.creem_mode:
-            session.creem_mode = sub_chk["creem_mode"]
-        if msplit and sub_chk.get("split_id"):
-            msplit.creem_split_id = sub_chk["split_id"]
-        session.updated_at = utc_now_iso()
-        await self._store.save_session(session)
         return session
 
     async def verify_checkout_and_mark_paid(self, session_id: str) -> PlanningSession:
@@ -502,7 +446,7 @@ class VerdaForgeOrchestrator:
         if option is not None:
             sp = option.pricing.upfront_split
             ledger = BillingLedgerEntry(
-                ledger_id=f"ldg_{uuid.uuid4().hex[:10]}",
+                ledger_id=f"ldg_{session.session_id}",
                 session_id=session.session_id,
                 option_label=f"{option.label} ({option.model_id})",
                 billing_type="onetime",
@@ -578,6 +522,10 @@ class VerdaForgeOrchestrator:
     # ------------------------------------------------------------------
 
     async def start_paid_run(self, *, session_id: str, public_origin: str) -> FineTuneRun:
+        async with self._start_lock:
+            return await self._start_paid_run(session_id=session_id, public_origin=public_origin)
+
+    async def _start_paid_run(self, *, session_id: str, public_origin: str) -> FineTuneRun:
         session = await self._store.get_session(session_id)
         if session is None:
             raise ValueError(f"Session {session_id} not found.")
@@ -592,13 +540,16 @@ class VerdaForgeOrchestrator:
 
         if session.run_id:
             existing = await self._store.get_run(session.run_id)
-            if existing is not None and existing.status != "failed":
+            if existing is not None:
                 return existing
 
         option = next((o for o in session.options if o.option_id == session.selected_option_id), None)
         if option is None:
             raise ValueError("No selected option found on this session.")
 
+        tier_limit = {"lean": 20, "balanced": 60, "max_accuracy": 120}[option.option_id]
+        if option.pricing.verda_training_usd > min(tier_limit, session.request.budget_usd):
+            raise RuntimeError("Verda training estimate exceeds the approved plan or session budget.")
         if not self._verda.configured:
             raise RuntimeError(
                 "VERDA_CLIENT_ID and VERDA_CLIENT_SECRET are required to launch live Verda Cloud GPU training."
@@ -662,10 +613,12 @@ class VerdaForgeOrchestrator:
         option = run.selected_option
         gpu = VERDA_GPU_CATALOG.get(option.training_gpu) or VERDA_GPU_CATALOG["A100_40GB"]
         verda_budget_cap = option.pricing.verda_training_usd
+        terminal_saved = False
 
         try:
             # --- Stage 2: Strict Real-Data Curation (User Seed -> Keenable + HF -> Last-Resort Synthetic) ---
             async def _on_cur_progress(update: ProgressUpdate) -> None:
+                update.progress_pct = 5 + 0.20 * update.progress_pct
                 update.elapsed_seconds = int(time.monotonic() - start_wall)
                 run.progress = update
                 await self._store.save_run(run)
@@ -686,7 +639,7 @@ class VerdaForgeOrchestrator:
             run.progress = ProgressUpdate(
                 stage="gpu_provisioning",
                 status_text=f"Dataset ready ({ds_summary.total_samples} rows). Provisioning live Verda {gpu.display_name} in {session.request.location_code}...",
-                progress_pct=15.0,
+                progress_pct=25.0,
                 eta_seconds=option.estimated_duration_minutes * 60,
                 elapsed_seconds=int(time.monotonic() - start_wall),
             )
@@ -703,13 +656,14 @@ class VerdaForgeOrchestrator:
                 run.progress = ProgressUpdate(
                     stage="gpu_provisioning",
                     status_text=msg,
-                    progress_pct=max(run.progress.progress_pct, 18.0),
+                    progress_pct=max(run.progress.progress_pct, 25.0),
                     eta_seconds=option.estimated_duration_minutes * 60,
                     elapsed_seconds=int(time.monotonic() - start_wall),
                 )
                 await self._store.save_run(run)
                 await self._broadcast(run_id, "progress", run.progress.model_dump())
 
+            provision_start = time.monotonic()
             worker, reused_warm = await self._acquire_or_provision_worker(
                 preferred_gpu=gpu,
                 preferred_spot=preferred_spot,
@@ -719,6 +673,7 @@ class VerdaForgeOrchestrator:
                 run_id=run_id,
                 on_status=_on_prov_status,
             )
+            logger.info("run=%s provisioning_seconds=%.3f reused=%s", run_id, time.monotonic() - provision_start, reused_warm)
             self.start_background_reaper()
             gpu = worker.gpu
             use_spot = worker.is_spot
@@ -765,6 +720,11 @@ class VerdaForgeOrchestrator:
                         hyperparams=current_hp.model_copy(deep=True),
                         status="running" if worker.env_ready else "provisioning",
                     )
+                    run.artifact_ready = False
+                    run.sfs_synced = False
+                    run.base_revision = None
+                    run.artifact_files = []
+                    run.artifact_size_bytes = 0
                     run.attempts.append(attempt)
                     run.status = "training"
                     warm_note = (
@@ -801,30 +761,35 @@ class VerdaForgeOrchestrator:
 
                     attempt_start = time.monotonic()
                     max_wait_sec = self._settings.verda_max_training_minutes * 60
+                    max_wait_sec = min(max_wait_sec, 3600 * remaining_verda_budget / hourly_rate)
                     while not done_evt.is_set():
+                        latest = await self._store.get_run(run_id)
+                        if latest is None:
+                            raise RuntimeError("Run was deleted during training.")
+                        run = latest
+                        attempt = run.attempts[-1]
+                        if attempt.status in {"completed", "failed"}:
+                            break
+                        age = (datetime.now(UTC) - datetime.fromisoformat(run.progress.heartbeat)).total_seconds()
+                        limit = (self._settings.verda_upload_timeout_seconds if run.progress.stage == "packaging"
+                                 else self._settings.verda_heartbeat_timeout_seconds)
+                        if age > limit:
+                            worker.status = "dead"
+                            raise RuntimeError(f"No {run.progress.stage} heartbeat for {limit} seconds.")
                         elapsed_att = time.monotonic() - attempt_start
                         if elapsed_att > max_wait_sec:
-                            attempt.status = "stopped_early"
-                            attempt.stop_reason = "wall_clock_timeout"
-                            break
+                            worker.status = "dead"
+                            raise RuntimeError("Training deadline or quoted GPU budget exhausted.")
 
                         if inst_id:
                             try:
                                 vm_info = await self._verda.get_instance(inst_id)
                                 vm_status = str(vm_info.get("status") or "").lower()
-                                if vm_status in {"running", "online"} and attempt.status == "provisioning":
-                                    attempt.status = "running"
-                                    run.progress.status_text = (
-                                        f"Verda GPU {gpu.instance_type} online — preparing CUDA & PyTorch environment..."
-                                    )
-                                    run.progress.progress_pct = max(run.progress.progress_pct, 30.0)
-                                    await self._store.save_run(run)
-                                    await self._broadcast(run_id, "progress", run.progress.model_dump())
-                                elif vm_status in {"error", "deleted", "offline", "discontinued"} and not done_evt.is_set():
+                                if vm_status in {"error", "deleted", "offline", "discontinued"} and not done_evt.is_set():
                                     attempt.status = "failed"
                                     attempt.stop_reason = f"verda_vm_{vm_status}"
                                     worker.status = "dead"
-                                    break
+                                    raise RuntimeError(attempt.stop_reason)
                             except VerdaCloudError:
                                 pass
 
@@ -872,15 +837,19 @@ class VerdaForgeOrchestrator:
             run.early_stop_savings_usd = round(
                 max(0.0, verda_budget_cap - run.total_accrued_verda_usd), 2
             )
-            has_success = any(a.status in {"completed", "stopped_early"} for a in run.attempts) or run.artifact_ready
-            last_failed = bool(run.attempts and run.attempts[-1].status == "failed" and not run.artifact_ready)
-            run.status = "completed" if (has_success and not last_failed) else "failed"
+            last = run.attempts[-1]
+            success = (
+                last.status == "completed" and run.artifact_ready and self.packager.get_zip_path(run)
+                and run.final_accuracy is not None and run.final_accuracy >= run.task_spec.target_accuracy
+            )
+            run.status = "completed" if success else "failed"
             if run.status == "failed":
-                run.error_message = (
-                    run.attempts[-1].stop_reason
-                    if run.attempts and run.attempts[-1].stop_reason
-                    else "Training failed."
-                )
+                if last.status == "failed":
+                    run.error_message = last.stop_reason or "Worker failed."
+                elif not run.artifact_ready or not self.packager.get_zip_path(run):
+                    run.error_message = "Final adapter upload is missing or unreadable."
+                else:
+                    run.error_message = f"Final evaluation {run.final_accuracy} missed target {run.task_spec.target_accuracy}."
             else:
                 run.error_message = None
             run.completed_at = utc_now_iso()
@@ -891,12 +860,13 @@ class VerdaForgeOrchestrator:
                     if run.status == "completed"
                     else f"Training stopped with error: {run.error_message}"
                 ),
-                progress_pct=100.0,
+                progress_pct=100.0 if run.status == "completed" else run.progress.progress_pct,
                 eta_seconds=0,
                 elapsed_seconds=int(time.monotonic() - start_wall),
             )
             await self._store.save_run(run)
 
+            terminal_saved = True
             sess_latest = await self._store.get_session(session.session_id)
             if sess_latest is not None:
                 sess_latest.status = "completed" if run.status == "completed" else "training"
@@ -924,27 +894,32 @@ class VerdaForgeOrchestrator:
             await self._broadcast(
                 run_id,
                 "run_complete" if run.status == "completed" else "run_failed",
-                run.model_dump(),
+                run.model_dump(exclude={"worker_token"}),
             )
 
         except Exception as exc:
             logger.exception("Live Verda pipeline error on run %s", run_id)
+            if terminal_saved:
+                await self._broadcast(run_id, "run_complete" if run.status == "completed" else "run_failed", run.model_dump(exclude={"worker_token"}))
+                return
             run.status = "failed"
             run.error_message = str(exc)
             run.completed_at = utc_now_iso()
             run.progress = ProgressUpdate(
                 stage="failed",
                 status_text=f"Pipeline failed: {exc}",
-                progress_pct=100.0,
+                progress_pct=100.0 if run.status == "completed" else run.progress.progress_pct,
                 eta_seconds=0,
                 elapsed_seconds=int(time.monotonic() - start_wall),
             )
             await self._store.save_run(run)
             await self._broadcast(run_id, "progress", run.progress.model_dump())
-            await self._broadcast(run_id, "run_failed", run.model_dump())
+            await self._broadcast(run_id, "run_failed", run.model_dump(exclude={"worker_token"}))
         finally:
             self._attempt_done_events.pop(run_id, None)
             self._active_tasks.pop(run_id, None)
+            self._last_train_scripts.pop(run_id, None)
+            self._attempt_retrain_hps.pop(run_id, None)
 
     async def _acquire_or_provision_worker(
         self,
@@ -960,6 +935,8 @@ class VerdaForgeOrchestrator:
         """Return an existing warm Verda GPU worker if compatible & healthy, otherwise provision one with retries."""
         async with self._worker_lock:
             existing = self._warm_worker
+            if existing and existing.active_run_id and existing.active_run_id != run_id:
+                raise RuntimeError("Verda worker is busy with another training run.")
             if existing is not None and existing.status != "dead" and existing.gpu.vram_gb >= min_vram_gb:
                 alive = True
                 if existing.instance_id:
@@ -977,22 +954,11 @@ class VerdaForgeOrchestrator:
                         existing.gpu.instance_type,
                         run_id,
                     )
+                    existing.active_run_id = run_id
                     return existing, True
-                # Dead VM cleanup
+            if existing is not None:
+                await self._delete_worker_resources(existing)
                 self._warm_worker = None
-                if existing.instance_id:
-                    try:
-                        await self._verda.delete_instance(existing.instance_id)
-                    except VerdaCloudError:
-                        pass
-            elif existing is not None:
-                # Existing warm GPU has insufficient VRAM for this larger model; replace cleanly
-                self._warm_worker = None
-                if existing.instance_id:
-                    try:
-                        await self._verda.delete_instance(existing.instance_id)
-                    except VerdaCloudError:
-                        pass
 
             worker_id = f"wrk_{uuid.uuid4().hex[:10]}"
             worker_secret = f"vws_{secrets.token_urlsafe(24)}"
@@ -1010,17 +976,21 @@ class VerdaForgeOrchestrator:
                 name=f"vf-{worker_id}",
                 script=bootstrap,
             )
-            inst, chosen_gpu, chosen_spot = await self._verda.provision_training_instance_with_fallback(
-                hostname=f"vf-{worker_id}".replace("_", "-"),
-                description=f"VerdaForge Warm GPU Worker ({worker_id})",
-                preferred_gpu=preferred_gpu,
-                preferred_spot=preferred_spot,
-                min_vram_gb=min_vram_gb,
-                startup_script_id=script_id,
-                location_code=location_code,
-                sfs_volume_id=self._settings.verda_sfs_volume_id or None,
-                on_status=on_status,
-            )
+            try:
+                inst, chosen_gpu, chosen_spot = await self._verda.provision_training_instance_with_fallback(
+                    hostname=f"vf-{worker_id}".replace("_", "-"),
+                    description=f"VerdaForge Warm GPU Worker ({worker_id})",
+                    preferred_gpu=preferred_gpu,
+                    preferred_spot=preferred_spot,
+                    min_vram_gb=min_vram_gb,
+                    startup_script_id=script_id,
+                    location_code=location_code,
+                    sfs_volume_id=self._settings.verda_sfs_volume_id or None,
+                    on_status=on_status,
+                )
+            except BaseException:
+                await self._verda.delete_startup_script(script_id)
+                raise
             inst_id = str(inst.get("id") or "")
             worker = WarmWorkerState(
                 worker_id=worker_id,
@@ -1046,12 +1016,26 @@ class VerdaForgeOrchestrator:
         worker_token: str,
         telemetry: LiveTelemetryPayload,
     ) -> EarlyStopDirective:
+        async with self._callback_locks.setdefault(run_id, asyncio.Lock()):
+            return await self._process_worker_telemetry(run_id=run_id, worker_token=worker_token, telemetry=telemetry)
+
+    async def _process_worker_telemetry(
+        self,
+        *,
+        run_id: str,
+        worker_token: str,
+        telemetry: LiveTelemetryPayload,
+    ) -> EarlyStopDirective:
         run = await self._store.get_run(run_id)
         if run is None:
             raise ValueError(f"Run {run_id} not found.")
         if worker_token != run.worker_token:
             raise PermissionError("Invalid worker telemetry token.")
 
+        if run.status in {"completed", "failed"} or (run.attempts and telemetry.phase != run.attempts[-1].phase):
+            return EarlyStopDirective(action="continue", reasoning="Attempt already closed.")
+        if run.attempts and run.attempts[-1].status in {"completed", "failed"}:
+            return EarlyStopDirective(action="continue", reasoning="Completion already recorded.")
         clean_message = telemetry.message
         if "[sfs_synced]" in clean_message:
             run.sfs_synced = True
@@ -1065,13 +1049,15 @@ class VerdaForgeOrchestrator:
                 else ("failed" if telemetry.status == "failed" else "running")
             )
             attempt.duration_sec = telemetry.elapsed_gpu_seconds
-            attempt.accrued_verda_usd = telemetry.accrued_verda_usd
+            attempt.accrued_verda_usd = max(attempt.accrued_verda_usd, telemetry.accrued_verda_usd)
             attempt.final_train_loss = telemetry.train_loss
             if telemetry.status == "failed":
                 attempt.stop_reason = clean_message or "The Verda training worker failed."
                 run.error_message = attempt.stop_reason
             if telemetry.eval_loss is not None:
                 attempt.final_eval_loss = telemetry.eval_loss
+            if telemetry.status == "completed":
+                run.final_accuracy = telemetry.eval_accuracy
             if telemetry.eval_accuracy is not None:
                 attempt.final_eval_accuracy = telemetry.eval_accuracy
                 run.final_accuracy = telemetry.eval_accuracy
@@ -1092,9 +1078,9 @@ class VerdaForgeOrchestrator:
         elif telemetry.status == "completed":
             pct = 99.0
         else:
-            pct = 42.0 + min(56.0, (telemetry.step / max(1, telemetry.total_steps)) * 56.0)
+            pct = 45.0 + min(50.0, (telemetry.step / telemetry.total_steps) * 50.0)
         run.progress = ProgressUpdate(
-            stage="evaluating" if telemetry.status == "evaluating" else "training",
+            stage="packaging" if pct >= 95 else ("evaluating" if telemetry.status == "evaluating" else "training"),
             status_text=clean_message or f"Step {telemetry.step}/{telemetry.total_steps} · loss {telemetry.train_loss:.3f}",
             progress_pct=round(pct, 1),
             eta_seconds=telemetry.eta_seconds,
@@ -1234,7 +1220,21 @@ class VerdaForgeOrchestrator:
         *,
         run_id: str,
         worker_token: str,
-        raw_zip_bytes: bytes,
+        raw_zip_bytes: bytes | BinaryIO,
+        completion: LiveTelemetryPayload | None = None,
+    ) -> dict[str, Any]:
+        async with self._callback_locks.setdefault(run_id, asyncio.Lock()):
+            return await self._process_worker_artifact_upload(
+                run_id=run_id, worker_token=worker_token, raw_zip_bytes=raw_zip_bytes, completion=completion
+            )
+
+    async def _process_worker_artifact_upload(
+        self,
+        *,
+        run_id: str,
+        worker_token: str,
+        raw_zip_bytes: bytes | BinaryIO,
+        completion: LiveTelemetryPayload | None = None,
     ) -> dict[str, Any]:
         run = await self._store.get_run(run_id)
         if run is None:
@@ -1242,11 +1242,23 @@ class VerdaForgeOrchestrator:
         if worker_token != run.worker_token:
             raise PermissionError("Invalid worker artifact token.")
 
+        if completion and (completion.status != "completed" or not run.attempts or completion.phase != run.attempts[-1].phase):
+            raise ValueError("Completion must match the current training attempt.")
+        if run.status in {"failed", "completed"}:
+            if run.status == "completed" and run.artifact_ready:
+                return {"ok": True, "files": run.artifact_files, "size_bytes": run.artifact_size_bytes}
+            raise ValueError("Run already closed.")
         train_script = self._last_train_scripts.get(run_id, "# train_slm.py")
-        _, files, size = self.packager.save_uploaded_weights(
-            run=run, raw_zip_bytes=raw_zip_bytes, train_script_code=train_script
+        _, files, size = await asyncio.to_thread(
+            self.packager.save_uploaded_weights, run=run, raw_zip_bytes=raw_zip_bytes, train_script_code=train_script
         )
+        refreshed = await self._store.get_run(run_id)
+        if refreshed is None or refreshed.status in {"failed","completed"}:
+            raise ValueError("Attempt closed while validating the adapter.")
+        run = refreshed
         run.artifact_ready = True
+        if completion:
+            run.base_revision = completion.base_revision
         run.artifact_files = files
         run.artifact_size_bytes = size
         await self._store.save_run(run)
@@ -1255,6 +1267,8 @@ class VerdaForgeOrchestrator:
             "artifacts_ready",
             {"run_id": run_id, "files": files, "size_bytes": size, "download_url": f"/api/v1/runs/{run_id}/download"},
         )
+        if completion:
+            await self._process_worker_telemetry(run_id=run_id, worker_token=worker_token, telemetry=completion)
         return {"ok": True, "files": files, "size_bytes": size}
 
     # ------------------------------------------------------------------
@@ -1274,6 +1288,12 @@ class VerdaForgeOrchestrator:
         if not self._verda.configured:
             raise RuntimeError("VERDA_CLIENT_ID and VERDA_CLIENT_SECRET are required for live Verda deployment.")
 
+        if run.deployment:
+            return run.deployment
+        if not (run.status == "completed" and run.artifact_ready and run.sfs_synced and self._settings.verda_sfs_volume_id):
+            raise RuntimeError("Deployment requires a completed run with its validated adapter on shared storage.")
+        if deploy_req.min_replicas > deploy_req.max_replicas:
+            raise ValueError("Minimum replicas exceeds maximum replicas.")
         gpu = (
             VERDA_GPU_CATALOG.get(deploy_req.gpu_override)
             if deploy_req.gpu_override
@@ -1291,7 +1311,8 @@ class VerdaForgeOrchestrator:
         payload = build_vllm_deployment_payload(
             deployment_name=dep_name,
             model_path_or_id=run.selected_option.model_id,
-            served_model_name=run.task_spec.slug,
+            served_model_name=run.selected_option.model_id,
+            base_revision=run.base_revision,
             gpu=gpu,
             vllm_image=self._settings.verda_vllm_image,
             min_replicas=deploy_req.min_replicas,
@@ -1301,13 +1322,6 @@ class VerdaForgeOrchestrator:
             sfs_mount_path=self._settings.verda_sfs_mount_path.rstrip("/"),
             lora_module_spec=f"{run.task_spec.slug}={adapter_sfs_path}" if use_lora_on_sfs else None,
         )
-
-        created = await self._verda.deploy_serverless_container(payload)
-        verda_base = str(
-            created.get("endpoint_base_url")
-            or created.get("endpoint_url")
-            or f"https://containers.verda.com/{dep_name}"
-        ).rstrip("/")
 
         # Issue a scoped customer API key (our gateway proxies to Verda Container with our master key)
         customer_key = f"vrd_vf_{secrets.token_urlsafe(24)}"
@@ -1320,20 +1334,34 @@ class VerdaForgeOrchestrator:
             model_name=run.task_spec.slug,
             base_model_id=run.selected_option.model_id,
             sfs_weights_path=sfs_weights_ref,
-            status="healthy" if str(created.get("status", "")).lower() in {"running", "healthy"} else "deploying",
+            status="deploying",
             gpu_type=gpu.container_compute_name,
             gpu_hourly_usd=gpu.serverless_spot_usd if deploy_req.is_spot else gpu.serverless_hourly_usd,
             min_replicas=deploy_req.min_replicas,
             max_replicas=deploy_req.max_replicas,
             is_spot=deploy_req.is_spot,
-            verda_container_url=verda_base,
+            verda_container_url="",
             customer_endpoint_url=customer_base,
             chat_completions_url=f"{customer_base}/v1/chat/completions",
             api_key=customer_key,
-            verda_console_url=f"{self._settings.verda_console_url.rstrip('/')}/containers",
+
             verda_container_payload=payload,
         )
 
+        deployment, reserved = await self._store.reserve_deployment(deployment)
+        if not reserved:
+            return deployment
+        try:
+            created = await self._verda.deploy_serverless_container(payload)
+            deployment.verda_container_url = str(created.get("endpoint_base_url") or created.get("endpoint_url") or f"https://containers.verda.com/{dep_name}").rstrip("/")
+            deployment.verda_console_url = created.get("console_url") or None
+            if str(created.get("status")).lower() in {"running", "healthy"}:
+                deployment.status = "healthy"
+        except Exception as exc:
+            deployment.status = "error"
+            deployment.error = f"Check provider resource {dep_name} before retrying: {exc}"
+            await self._store.save_deployment(deployment)
+            raise
         await self._store.save_deployment(deployment)
         run.deployment = deployment
         await self._store.save_run(run)
@@ -1346,8 +1374,10 @@ class VerdaForgeOrchestrator:
         req: ChatCompletionRequest,
     ) -> dict[str, Any]:
         """Forward authenticated customer OpenAI chat completions to the live Verda Serverless Container."""
+        if deployment.status != "healthy" or not deployment.verda_container_url:
+            raise VerdaCloudError(deployment.error or "Deployment is not ready.", status_code=503)
         payload = {
-            "model": req.model or deployment.model_name,
+            "model": deployment.model_name,
             "messages": [m.model_dump() for m in req.messages],
             "temperature": req.temperature,
             "max_tokens": req.max_tokens,

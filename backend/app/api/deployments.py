@@ -57,16 +57,32 @@ async def get_deployment(
     dep = await store.get_deployment(deployment_id)
     if dep is None:
         raise HTTPException(status_code=404, detail=f"Deployment {deployment_id!r} not found.")
-    if verda_cloud.configured and dep.status == "deploying":
+    if verda_cloud.configured and dep.status in {"deploying", "error"}:
         try:
             remote = await verda_cloud.get_container_deployment(dep.deployment_name)
             st = str(remote.get("status") or "").lower()
             if st in {"running", "healthy"}:
+                dep.verda_container_url = remote.get("endpoint_base_url") or remote.get("endpoint_url") or f"https://containers.verda.com/{dep.deployment_name}"
+                dep.verda_console_url = remote.get("console_url") or dep.verda_console_url
+                dep.error = None
                 dep.status = "healthy"
                 await store.save_deployment(dep)
-        except VerdaCloudError:
-            pass
+            elif st in {"error", "failed", "stopped"}:
+                dep.status = "error"
+                dep.error = str(remote.get("error") or st)
+                await store.save_deployment(dep)
+        except VerdaCloudError as exc:
+            raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+    rates = (await store.hosting_usage(deployment_id))["verified_rates_usd_per_minute"]
+    dep.verified_rate_usd = rates[0] if len(rates) == 1 else None
     return dep
+
+
+@router.get("/api/v1/deployments/{deployment_id}/usage")
+async def get_hosting_usage(deployment_id: str, store: RunStore = Depends(get_store)) -> dict:
+    if not await store.get_deployment(deployment_id):
+        raise HTTPException(404, "Deployment not found.")
+    return await store.hosting_usage(deployment_id)
 
 
 @router.delete("/api/v1/deployments/{deployment_id}")
@@ -78,11 +94,13 @@ async def delete_deployment(
     dep = await store.get_deployment(deployment_id)
     if dep is None:
         raise HTTPException(status_code=404, detail=f"Deployment {deployment_id!r} not found.")
-    if verda_cloud.configured:
-        try:
-            await verda_cloud.delete_container_deployment(dep.deployment_name)
-        except VerdaCloudError:
-            pass
+    if not verda_cloud.configured:
+        raise HTTPException(status_code=503, detail="Provider credentials required to delete deployment.")
+    try:
+        await verda_cloud.delete_container_deployment(dep.deployment_name)
+    except VerdaCloudError as exc:
+        if exc.status_code != 404:
+            raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
     await store.delete_deployment(deployment_id)
     return {"deleted": True, "deployment_id": deployment_id}
 

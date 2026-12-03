@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import csv
-import hashlib
 import io
 import json
 import logging
 import re
+from collections import Counter
 from collections.abc import Awaitable, Callable
 from typing import Any, Literal
 
@@ -156,6 +156,17 @@ def parse_seed_dataset(
     return samples, detected
 
 
+def _valid_sample(sample: DatasetSample, expect_json: bool) -> bool:
+    if len(sample.user.strip()) < 4 or not sample.assistant.strip():
+        return False
+    if not expect_json:
+        return True
+    try:
+        return isinstance(json.loads(sample.assistant), dict)
+    except ValueError:
+        return False
+
+
 def audit_seed_data(
     samples: list[DatasetSample],
     *,
@@ -181,24 +192,26 @@ def audit_seed_data(
     dups = 0
     json_ok = 0
     for s in samples:
-        key = hashlib.sha1(s.user.strip().lower().encode("utf-8")).hexdigest()[:12]
+        key = " ".join(s.user.casefold().split())
         if key in seen:
             dups += 1
             continue
         seen.add(key)
-        if len(s.user.strip()) >= 4 and len(s.assistant.strip()) >= 1:
+        if _valid_sample(s, expect_json):
             clean.append(s)
-            if s.assistant.strip().startswith("{"):
-                try:
-                    json.loads(s.assistant)
-                    json_ok += 1
-                except json.JSONDecodeError:
-                    pass
-            elif not expect_json:
-                json_ok += 1
+            json_ok += 1
 
-    json_pct = round((json_ok / max(1, len(clean))) * 100.0, 1)
-    is_sufficient = len(clean) >= sufficient_threshold and (not expect_json or json_pct >= 80.0)
+    labels = Counter()
+    for sample in clean:
+        if expect_json:
+            obj = json.loads(sample.assistant)
+            for key in ("category", "label", "intent"):
+                if isinstance(obj.get(key), str):
+                    labels[obj[key]] += 1
+                    break
+    balanced = not labels or (len(labels) >= 2 and max(labels.values()) <= 0.9 * sum(labels.values()))
+    json_pct = round(100 * json_ok / max(1, len(seen)), 1)
+    is_sufficient = len(clean) >= sufficient_threshold and balanced
     if is_sufficient:
         summary = (
             f"Uploaded {len(clean)} clean, unique examples ({detected_format}) — meets the "
@@ -207,8 +220,7 @@ def audit_seed_data(
     else:
         summary = (
             f"Uploaded {len(clean)} clean examples ({dups} duplicates removed). "
-            f"Below the {sufficient_threshold}-row self-sufficiency threshold — will preserve all user rows "
-            f"and enrich with real Keenable web + Hugging Face dataset examples."
+            f"Enrichment is needed to reach {sufficient_threshold} clean examples with balanced labels."
         )
 
     return SeedAudit(
@@ -228,7 +240,7 @@ def _split_train_val(samples: list[DatasetSample]) -> list[DatasetSample]:
     deduped: list[DatasetSample] = []
     seen: set[str] = set()
     for s in samples:
-        key = hashlib.sha1(s.user.strip().lower().encode("utf-8")).hexdigest()[:12]
+        key = " ".join(s.user.casefold().split())
         if key in seen:
             continue
         seen.add(key)
@@ -275,7 +287,17 @@ def _extract_web_passages(
         cleaned = _clean_web_text(res.snippet)
         if len(cleaned) >= 45:
             passages.append((cleaned, res.url))
-    return passages[:32]
+    unique = []
+    fingerprints = []
+    for passage, url in passages:
+        words = set(re.findall(r"\w+", passage.casefold()))
+        if not words or any(x in passage.casefold() for x in ("cookie policy", "accept all cookies", "all rights reserved")):
+            continue
+        if any(len(words & old) / len(words | old) >= .9 for old in fingerprints):
+            continue
+        fingerprints.append(words)
+        unique.append((passage, url))
+    return unique[:32]
 
 
 def _build_provenance(
@@ -359,6 +381,7 @@ class DataCurator:
         )
 
         # Tier 1: User seed data is already sufficient (>= 50 clean rows) -> skip Keenable!
+        seed_samples = [s for s in seed_samples if _valid_sample(s, task_spec.output_format == "json")]
         if audit.is_sufficient:
             combined = _split_train_val(seed_samples)
             prov = _build_provenance(
@@ -394,6 +417,9 @@ class DataCurator:
                 if item.url and item.url not in seen_urls:
                     seen_urls.add(item.url)
                     all_search.append(item)
+
+        terms = set(re.findall(r"\w+", task_spec.domain.casefold()))
+        all_search.sort(key=lambda hit: len(terms.intersection(re.findall(r"\w+", (hit.title + " " + hit.snippet).casefold()))), reverse=True)
 
         hf_refs: list[HFDatasetRef] = []
         seen_hf: set[str] = set()
@@ -447,6 +473,7 @@ class DataCurator:
                         assistant=a_txt,
                         source="hf_real",
                         source_url=ds_ref.url,
+                        license=ds_ref.license,
                         split="train",
                     )
                 )
@@ -454,18 +481,20 @@ class DataCurator:
         # Tier 2B: Kimi extracts real grounded pairs from fetched Keenable web passages
         await _emit(72.0, 8, "Kimi K3.1 Pro extracting real domain training pairs from Keenable pages...")
         passages = _extract_web_passages(fetched_pages, all_search)
-        needed_from_keenable = max(12, target_samples - len(seed_samples) - len(hf_samples))
+        needed_from_keenable = max(0, target_samples - len(seed_samples) - len(hf_samples))
         keenable_samples = await self._extract_real_keenable_pairs(
             task_spec=task_spec,
             confirmed_io=confirmed_io,
             passages=passages,
             limit=min(needed_from_keenable, 24),
-        )
+        ) if needed_from_keenable else []
 
-        real_combined = [*seed_samples, *keenable_samples, *hf_samples]
+        real_combined = _split_train_val([s for s in [*seed_samples, *keenable_samples, *hf_samples] if _valid_sample(s, task_spec.output_format == "json")])
 
         # Tier 3: Synthetic LAST RESORT ONLY if total real data < min_viable_count
         synthetic_samples: list[DatasetSample] = []
+        if not real_combined:
+            raise ValueError("Insufficient real source examples to ground training.")
         shortfall = max(0, self._min_viable_count - len(real_combined))
         if shortfall > 0:
             await _emit(
@@ -480,6 +509,9 @@ class DataCurator:
             )
 
         all_samples = _split_train_val([*real_combined, *synthetic_samples])
+        all_samples = [s for s in all_samples if _valid_sample(s, task_spec.output_format == "json")]
+        if len(all_samples) < self._min_viable_count:
+            raise ValueError("Insufficient unique, format-valid examples for training.")
         prov = _build_provenance(
             all_samples,
             skipped_keenable=False,
@@ -493,6 +525,8 @@ class DataCurator:
         await _emit(100.0, 0, f"Dataset ready: {len(all_samples)} examples ({prov.user_real_pct + prov.external_real_pct:.0f}% real data).")
 
         return all_samples, DatasetSummary(
+            rejected_rows={"duplicate_seed": audit.duplicate_rows, "invalid_seed": audit.total_rows - audit.clean_rows - audit.duplicate_rows},
+            source_failures=[page.url for page in fetched_pages if not page.ok],
             total_samples=len(all_samples),
             train_count=sum(1 for s in all_samples if s.split == "train"),
             val_count=sum(1 for s in all_samples if s.split == "val"),
@@ -565,7 +599,7 @@ class DataCurator:
                     a = item.get("assistant")
                     a_str = json.dumps(a, ensure_ascii=False) if isinstance(a, (dict, list)) else str(a or "").strip()
                     src = str(item.get("source_url") or passages[0][1])
-                    if u and a_str:
+                    if u and a_str and src in {url for _, url in passages}:
                         extracted.append(
                             DatasetSample(
                                 id=f"kn_{idx:03d}",
@@ -580,30 +614,6 @@ class DataCurator:
             except LLMError as exc:
                 logger.info("Kimi Keenable extraction fallback: %s", exc)
 
-        # Deterministic extraction from real fetched passages if LLM extraction returned few items
-        if len(extracted) < min(limit, len(passages)):
-            labels = task_spec.target_labels or ["primary", "secondary", "urgent"]
-            for idx, (txt, url) in enumerate(passages[len(extracted) : limit], start=len(extracted) + 1):
-                lbl = labels[idx % len(labels)]
-                out = (
-                    json.dumps(
-                        {"category": lbl, "domain": task_spec.domain, "summary": txt[:120]},
-                        ensure_ascii=False,
-                    )
-                    if task_spec.output_format == "json"
-                    else f"[{lbl}] {txt[:160]}"
-                )
-                extracted.append(
-                    DatasetSample(
-                        id=f"kn_{idx:03d}",
-                        system=task_spec.system_prompt,
-                        user=txt,
-                        assistant=out,
-                        source="keenable_real",
-                        source_url=url,
-                        split="train",
-                    )
-                )
         return extracted[:limit]
 
     async def _generate_last_resort_synthetic(

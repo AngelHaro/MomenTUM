@@ -62,6 +62,9 @@ class Settings(BaseSettings):
     verda_console_url: str = "https://console.verda.com"
     verda_vllm_image: str = "docker.io/vllm/vllm-openai:v0.29.0"
     verda_poll_interval_seconds: float = 5.0
+    mac_release_policy: str = ""
+    verda_upload_timeout_seconds: float = 240
+    verda_heartbeat_timeout_seconds: float = 900
     verda_max_training_minutes: int = 90
     verda_keep_warm_seconds: int = 1800
     verda_capacity_retry_delays: str = "5,10,15,20,30,45,60,60"

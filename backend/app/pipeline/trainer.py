@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import io
 import json
+import shutil
+import tempfile
 import zipfile
 from pathlib import Path
+from typing import BinaryIO
 
 from app.clients.verda_cloud import SLM_BY_ID
 from app.schemas import DatasetSample, FineTuneRun, Hyperparams
@@ -64,7 +68,7 @@ PHASE = {phase!r}
 OUTPUT_FORMAT = {output_format!r}
 SFS_OUTPUT_DIR = os.environ.get("VERDAFORGE_OUTPUT_DIR", {sfs_output_dir!r})
 CALLBACK_BASE_URL = os.environ.get("VERDAFORGE_CALLBACK_URL", {callback_base_url.rstrip("/")!r})
-WORKER_TOKEN = os.environ.get("VERDAFORGE_WORKER_TOKEN", {worker_token!r})
+WORKER_TOKEN = os.environ["VERDAFORGE_WORKER_TOKEN"]
 GPU_HOURLY_USD = float(os.environ.get("VERDAFORGE_GPU_HOURLY_USD", {gpu_hourly_usd!r}))
 TRAIN_FILE = os.environ.get("VERDAFORGE_TRAIN_FILE", "/tmp/verdaforge/train.jsonl")
 VAL_FILE = os.environ.get("VERDAFORGE_VAL_FILE", "/tmp/verdaforge/val.jsonl")
@@ -122,16 +126,10 @@ def evaluate_val_accuracy(model, tokenizer, val_path: str) -> tuple[float, float
         if OUTPUT_FORMAT == "json":
             try:
                 g_obj = json.loads(gen)
-                fmt_ok += 1
-                e_obj = json.loads(expected) if expected.startswith("{{") else {{}}
-                if isinstance(g_obj, dict) and isinstance(e_obj, dict):
-                    keys_overlap = set(g_obj.keys()) & set(e_obj.keys())
-                    if keys_overlap and (
-                        g_obj.get("category") == e_obj.get("category")
-                        or g_obj.get("intent") == e_obj.get("intent")
-                        or len(keys_overlap) >= max(1, len(e_obj) - 1)
-                    ):
-                        correct += 1
+                e_obj = json.loads(expected)
+                if isinstance(g_obj, dict) and isinstance(e_obj, dict) and g_obj.keys() == e_obj.keys():
+                    fmt_ok += 1
+                    correct += int(g_obj == e_obj)
             except Exception:
                 pass
         else:
@@ -148,6 +146,10 @@ class VerdaForgeLiveCallback(TrainerCallback):
     def __init__(self, tokenizer):
         self.tokenizer = tokenizer
         self.last_train_loss = 2.0
+
+    def on_step_begin(self, args, state, control, **kwargs):
+        if state.global_step == 0:
+            print("first_batch_seconds", time.monotonic() - START_TS, flush=True)
 
     def on_log(self, args, state, control, logs=None, **kwargs):
         if not logs:
@@ -214,7 +216,11 @@ def run_training() -> None:
         }}
     )
 
-    tokenizer = AutoTokenizer.from_pretrained(MODEL_ID, trust_remote_code=True)
+    from huggingface_hub import snapshot_download
+    started = time.monotonic()
+    snapshot = Path(snapshot_download(MODEL_ID, ignore_patterns=["*.gguf", "*.bin", "*.h5", "*.msgpack", "*.onnx"]))
+    print("model_download_seconds", time.monotonic() - started, flush=True)
+    tokenizer = AutoTokenizer.from_pretrained(snapshot, trust_remote_code=True)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
 
@@ -227,13 +233,15 @@ def run_training() -> None:
         bnb_4bit_compute_dtype=compute_dtype,
     )
 
+    load_started = time.monotonic()
     model = AutoModelForCausalLM.from_pretrained(
-        MODEL_ID,
+        snapshot,
         quantization_config=bnb_config if {hyperparams.quantization == "4bit-nf4"!r} else None,
         torch_dtype=compute_dtype,
         device_map="auto",
         trust_remote_code=True,
     )
+    print("gpu_load_seconds", time.monotonic() - load_started, flush=True)
     model = prepare_model_for_kbit_training(model)
 
     lora_cfg = LoraConfig(
@@ -293,8 +301,11 @@ def run_training() -> None:
     final_acc, final_fmt = evaluate_val_accuracy(trainer.model, tokenizer, VAL_FILE)
 
     # Save clean LoRA adapter (without optimizer checkpoints)
+    model.peft_config["default"].base_model_name_or_path = MODEL_ID
+    model.peft_config["default"].revision = snapshot.name
     trainer.save_model(str(adapter_dir))
     tokenizer.save_pretrained(str(adapter_dir))
+    (adapter_dir / "base_revision.json").write_text(json.dumps({{"model_id": MODEL_ID, "revision": snapshot.name}}))
 
     # Sync LoRA adapter to Verda Shared File System (SFS) if available for Serverless vLLM deployment
     sfs_synced = False
@@ -316,17 +327,10 @@ def run_training() -> None:
             if f.is_file():
                 zf.write(f, arcname=f"adapter/{{f.relative_to(adapter_dir).as_posix()}}")
 
-    with httpx.Client(timeout=180.0) as client, zip_path.open("rb") as fh:
-        client.post(
-            f"{{CALLBACK_BASE_URL}}/api/v1/runs/{{RUN_ID}}/worker/artifacts",
-            headers={{"Authorization": f"Bearer {{WORKER_TOKEN}}"}},
-            files={{"file": ("weights.zip", fh, "application/zip")}},
-        ).raise_for_status()
-
     elapsed = time.monotonic() - START_TS
     sfs_tag = " [sfs_synced]" if sfs_synced else ""
-    post_telemetry(
-        {{
+    completion = {{
+            "base_revision": snapshot.name,
             "step": max(1, int(trainer.state.global_step)),
             "total_steps": max(1, int(trainer.state.max_steps or trainer.state.global_step or 1)),
             "epoch": round(float(trainer.state.epoch or {hyperparams.epochs}), 2),
@@ -341,8 +345,15 @@ def run_training() -> None:
             "phase": PHASE,
             "status": "completed",
             "message": f"Training complete · val_accuracy={{final_acc * 100:.1f}}%{{sfs_tag}}",
-        }}
-    )
+    }}
+    with httpx.Client(timeout=180.0) as client, zip_path.open("rb") as fh:
+        client.post(
+            f"{{CALLBACK_BASE_URL}}/api/v1/runs/{{RUN_ID}}/worker/artifacts",
+            headers={{"Authorization": f"Bearer {{WORKER_TOKEN}}"}},
+            data={{"completion": json.dumps(completion)}},
+            files={{"file": ("weights.zip", fh, "application/zip")}},
+        ).raise_for_status()
+
     shutil.rmtree(ckpt_dir, ignore_errors=True)
 
 
@@ -443,7 +454,9 @@ else
   export HF_HOME="/opt/verdaforge/cache/hf"
 fi
 
-if [ ! -f /opt/verdaforge/venv/.ready ]; then
+READY=/opt/verdaforge/venv/.ready-v2
+ENV_START=$SECONDS
+if [ ! -f "$READY" ] || ! /opt/verdaforge/venv/bin/python -c 'import torch, trl, peft, bitsandbytes; assert torch.cuda.is_available()'; then
   poll_status "installing" "false" "Installing PyTorch 2.8 + CUDA + TRL/PEFT (one-time setup; cached for all subsequent runs)..."
   python3 -m venv /opt/verdaforge/venv
   (
@@ -468,8 +481,11 @@ if [ ! -f /opt/verdaforge/venv/.ready ]; then
     poll_status "installing" "false" "Installing PyTorch & CUDA stack on Verda GPU (${{ELAPSED_INST}}s elapsed — one-time setup)..."
   done
   wait "$INSTALL_PID"
-  touch /opt/verdaforge/venv/.ready
+  /opt/verdaforge/venv/bin/python -c 'import torch, trl, peft, bitsandbytes; assert torch.cuda.is_available()'
+  touch "$READY"
 fi
+
+echo "env_setup_seconds=$((SECONDS - ENV_START))"
 
 cat <<'PYDAEMON' > /opt/verdaforge/worker_daemon.py
 import os
@@ -699,7 +715,7 @@ class ArtifactPackager:
                                 {"role": "user", "content": s.user},
                                 {"role": "assistant", "content": s.assistant},
                             ],
-                            "metadata": {"id": s.id, "source": s.source, "source_url": s.source_url},
+                            "metadata": {"id": s.id, "source": s.source, "source_url": s.source_url, "license": s.license},
                         },
                         ensure_ascii=False,
                     )
@@ -719,49 +735,50 @@ class ArtifactPackager:
         self,
         *,
         run: FineTuneRun,
-        raw_zip_bytes: bytes,
+        raw_zip_bytes: bytes | BinaryIO,
         train_script_code: str,
     ) -> tuple[Path, list[str], int]:
         """Store the real weights ZIP uploaded from the Verda GPU and enrich with dataset + MODEL_CARD."""
         base = self.run_dir(run.run_id)
         final_zip = base / f"{run.task_spec.slug}-weights.zip"
-        tmp_upload = base / "uploaded_adapter.zip"
-        tmp_upload.write_bytes(raw_zip_bytes)
-
-        model_card = "\n".join(
-            [
-                f"# {run.task_spec.title}",
-                "",
-                f"- **Run ID:** `{run.run_id}`",
-                f"- **Base SLM:** `{run.selected_option.model_id}`",
-                f"- **Verda Training GPU:** `{run.selected_option.training_gpu}` (`{run.selected_option.training_gpu_instance_type}`)",
-                f"- **Reused Warm GPU:** `{run.reused_warm_gpu}`",
-                f"- **Final Accuracy:** {f'{run.final_accuracy * 100:.1f}%' if run.final_accuracy is not None else 'N/A'}",
-                f"- **Fixed Customer Price:** `${run.selected_option.pricing.fixed_customer_price_usd:.2f}`",
-                f"- **Actual Accrued Verda Compute:** `${run.total_accrued_verda_usd:.2f}`",
-                f"- **Verda SFS Weights Path:** `{run.sfs_output_dir}/lora_adapter`",
-            ]
-        )
-
-        included: list[str] = []
-        with zipfile.ZipFile(final_zip, "w", compression=zipfile.ZIP_DEFLATED) as out_zf:
-            if zipfile.is_zipfile(tmp_upload):
-                with zipfile.ZipFile(tmp_upload, "r") as in_zf:
-                    for info in in_zf.infolist():
-                        if not info.is_dir():
-                            out_zf.writestr(f"{run.task_spec.slug}/{info.filename}", in_zf.read(info.filename))
-                            included.append(info.filename)
-            out_zf.writestr(f"{run.task_spec.slug}/train_slm.py", train_script_code)
-            out_zf.writestr(f"{run.task_spec.slug}/MODEL_CARD.md", model_card)
-            included.extend(["train_slm.py", "MODEL_CARD.md"])
-
-            for split in ("train", "val"):
-                dp = self.get_dataset_path(run.run_id, split)
-                if dp is not None:
-                    out_zf.write(dp, arcname=f"{run.task_spec.slug}/dataset/{split}.jsonl")
-                    included.append(f"dataset/{split}.jsonl")
-
-        tmp_upload.unlink(missing_ok=True)
+        required = {"adapter/adapter_config.json", "adapter/adapter_model.safetensors"}
+        included = []
+        with tempfile.TemporaryDirectory(dir=base) as scratch:
+            candidate = Path(scratch) / "bundle.zip"
+            try:
+                stream = io.BytesIO(raw_zip_bytes) if isinstance(raw_zip_bytes, bytes) else raw_zip_bytes
+                with zipfile.ZipFile(stream) as source, zipfile.ZipFile(candidate, "w") as out:
+                    names = source.namelist()
+                    if len(names) > 1024 or sum(f.file_size for f in source.infolist()) > 4 * 1024**3:
+                        raise ValueError("Adapter archive exceeds supported size or file count.")
+                    if not required.issubset(names) or len(set(names)) != len(names):
+                        raise ValueError("Adapter ZIP needs one config and one weights file.")
+                    for info in source.infolist():
+                        if info.is_dir():
+                            continue
+                        parts = info.filename.split("/")
+                        if parts[0] != "adapter" or any(part in {"", ".", ".."} for part in parts) or chr(92) in info.filename:
+                            raise ValueError("Invalid adapter archive path.")
+                        if info.filename in required and info.file_size == 0:
+                            raise ValueError("Empty adapter configuration or weights.")
+                        with source.open(info) as src, out.open(f"{run.task_spec.slug}/{info.filename}", "w", force_zip64=True) as dst:
+                            shutil.copyfileobj(src, dst)
+                        included.append(info.filename)
+                    config = json.loads(source.read("adapter/adapter_config.json"))
+                    if not isinstance(config, dict) or config.get("peft_type") != "LORA":
+                        raise ValueError("Expected a LoRA adapter config.")
+                    out.writestr(f"{run.task_spec.slug}/MODEL_CARD.md", f"# {run.task_spec.title}\nBase model: {run.selected_option.model_id}\n")
+                    included.append("MODEL_CARD.md")
+                    out.writestr(f"{run.task_spec.slug}/train_slm.py", train_script_code)
+                    included.append("train_slm.py")
+                    for split in ("train", "val"):
+                        dataset = self.get_dataset_path(run.run_id, split)
+                        if dataset:
+                            out.write(dataset, f"{run.task_spec.slug}/dataset/{split}.jsonl")
+                            included.append(f"dataset/{split}.jsonl")
+            except zipfile.BadZipFile as exc:
+                raise ValueError("Unreadable adapter ZIP.") from exc
+            candidate.replace(final_zip)
         return final_zip, included, final_zip.stat().st_size
 
     def get_zip_path(self, run: FineTuneRun) -> Path | None:
