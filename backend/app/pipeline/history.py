@@ -73,6 +73,23 @@ def select_evenly_spaced_versions(
     return list(reversed(picked))  # newest historical first
 
 
+def canonical_history_url(url: str) -> str | None:
+    """Return a cleaner canonical URL (without query/fragment or .md suffix) for archive fallback."""
+    from urllib.parse import urlparse, urlunparse
+
+    parsed = urlparse(url.strip())
+    path = parsed.path or "/"
+    changed = False
+    if path.endswith(".md") and len(path) > 3:
+        path = path[:-3]
+        changed = True
+    if parsed.query or parsed.fragment:
+        changed = True
+    if not changed:
+        return None
+    return urlunparse((parsed.scheme, parsed.netloc, path, "", "", ""))
+
+
 async def fetch_historical_context(
     *,
     keenable: KeenableClient,
@@ -88,23 +105,36 @@ async def fetch_historical_context(
     now = datetime.now(UTC)
     from_dt = now - timedelta(days=30 * history_months)
     collapse = "week" if history_months <= 2 else "month"
+    canon_url = canonical_history_url(url)
 
     # 1) Primary: Keenable Time Machine
     try:
+        lookup_url = url
         ctx.time_machine_calls += 1
         versions = await keenable.time_machine_versions(
-            url,
+            lookup_url,
             from_dt=from_dt,
             to_dt=now,
             collapse=collapse,
             limit=48,
             session_id=session_id,
         )
+        if not versions and canon_url:
+            lookup_url = canon_url
+            ctx.time_machine_calls += 1
+            versions = await keenable.time_machine_versions(
+                lookup_url,
+                from_dt=from_dt,
+                to_dt=now,
+                collapse=collapse,
+                limit=48,
+                session_id=session_id,
+            )
         chosen = select_evenly_spaced_versions(versions, max_snapshots=max_snapshots)
         if chosen:
             tasks = [
                 keenable.time_machine_fetch(
-                    [url],
+                    [lookup_url],
                     as_of=v.acquired_at,
                     max_chars=24000,
                     session_id=session_id,
@@ -121,7 +151,7 @@ async def fetch_historical_context(
                     ctx.snapshots.append(
                         HistoricalSnapshot(
                             acquired_at=page.acquired_at or v.acquired_at,
-                            url=page.url or url,
+                            url=page.url or lookup_url,
                             title=page.title,
                             content=page.content,
                             provider=HistoryProvider.KEENABLE_TIME_MACHINE,
@@ -147,6 +177,13 @@ async def fetch_historical_context(
             to_dt=now,
             limit=24,
         )
+        if not wb_versions and canon_url:
+            wb_versions = await keenable.wayback_versions(
+                canon_url,
+                from_dt=from_dt,
+                to_dt=now,
+                limit=24,
+            )
         chosen_wb = select_evenly_spaced_versions(wb_versions, max_snapshots=max_snapshots)
         if chosen_wb:
             tasks = [

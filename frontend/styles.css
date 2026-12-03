@@ -536,6 +536,35 @@ textarea { width: 100%; resize: vertical; }
 .timeline-title { font-size: 13px; font-weight: 600; color: var(--text); }
 .timeline-notes { margin: 4px 0 0; padding-left: 16px; font-size: 12px; color: #fcd34d; }
 
+/* Claim Filter Chips */
+.filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.filter-chip {
+  background: #0b0f1a;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.filter-chip:hover { color: var(--text); border-color: var(--border-strong); }
+.filter-chip.active {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #bae6fd;
+}
+
 /* Claim Cards */
 .claims-list { display: flex; flex-direction: column; gap: 14px; }
 

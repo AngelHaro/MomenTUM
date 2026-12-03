@@ -36,14 +36,18 @@ body {
 .ext-title { font-weight: 800; font-size: 14px; }
 .ext-sub { font-size: 11px; color: #94a3b8; }
 
+.header-actions { display: flex; align-items: center; gap: 6px; }
+
 .icon-btn {
   background: transparent;
   border: 1px solid rgba(148, 163, 184, 0.2);
   color: #cbd5e1;
   border-radius: 7px;
   padding: 4px 8px;
+  font-size: 11px;
   cursor: pointer;
 }
+.icon-btn:hover { border-color: #38bdf8; color: #eef2ff; }
 
 .settings {
   padding: 12px 14px;

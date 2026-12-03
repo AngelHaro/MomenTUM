@@ -29,6 +29,17 @@ def test_to_rfc3339_utc_format() -> None:
     assert to_rfc3339(dt) == "2025-11-01T08:30:00Z"
 
 
+def test_canonical_history_url_strips_md_and_query_params() -> None:
+    from app.pipeline.history import canonical_history_url
+
+    assert canonical_history_url("https://linear.app/pricing.md") == "https://linear.app/pricing"
+    assert (
+        canonical_history_url("https://shop.example/deal?utm_source=ig&ref=bf#top")
+        == "https://shop.example/deal"
+    )
+    assert canonical_history_url("https://linear.app/pricing") is None
+
+
 @respx.mock
 async def test_keyless_search_uses_public_endpoint_and_title_header() -> None:
     route = respx.post("https://api.keenable.ai/v1/search/public").mock(

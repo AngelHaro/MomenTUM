@@ -26,8 +26,9 @@
         <div id="statusBadges" class="status-badges">
           <span class="pill pill-muted">Loading providers...</span>
         </div>
-        <button id="toggleHistoryBtn" class="btn btn-ghost" type="button">Recent Reports</button>
-        <a href="/docs" target="_blank" rel="noopener" class="btn btn-ghost">API Docs</a>
+        <a href="/api/v1/extension/download" class="btn btn-secondary btn-sm">Chrome Extension (.zip)</a>
+        <button id="toggleHistoryBtn" class="btn btn-ghost btn-sm" type="button">Recent Reports</button>
+        <a href="/docs" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">API Docs</a>
       </div>
     </div>
   </header>
@@ -219,6 +220,14 @@
         <div class="section-header">
           <h2>Detected Claims &amp; Fact-Check Verdicts</h2>
           <span id="claimsCounter" class="pill pill-muted">0 claims</span>
+        </div>
+        <div id="claimFilterBar" class="filter-bar">
+          <button type="button" class="filter-chip active" data-filter="all">All Claims</button>
+          <button type="button" class="filter-chip" data-filter="flagged">Flagged / Changed Only</button>
+          <button type="button" class="filter-chip" data-filter="price_sale">Prices &amp; Sales</button>
+          <button type="button" class="filter-chip" data-filter="terms_policy">Terms &amp; Policy</button>
+          <button type="button" class="filter-chip" data-filter="product_feature">Product Features</button>
+          <button type="button" class="filter-chip" data-filter="facts">Metrics, News &amp; Political</button>
         </div>
         <div id="claimsList" class="claims-list"></div>
       </div>

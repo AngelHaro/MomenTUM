@@ -62,6 +62,7 @@ let currentReportId = null;
 let liveClaimState = new Map();
 let totalExpectedClaims = 0;
 let verifiedClaimsCount = 0;
+let activeClaimFilter = "all";
 
 const VERDICT_SORT_ORDER = {
   false: 0,
@@ -218,14 +219,33 @@ function renderClaimCard(item) {
   `;
 }
 
+function matchesActiveFilter(item) {
+  const claim = item.claim || item;
+  const verdict = item.verdict || "checking";
+  if (activeClaimFilter === "all") return true;
+  if (activeClaimFilter === "flagged") {
+    return ["false", "misleading", "changed_silently", "mixed"].includes(verdict);
+  }
+  if (activeClaimFilter === "facts") {
+    return ["product_metric", "political", "news_fact", "other"].includes(claim.category);
+  }
+  return claim.category === activeClaimFilter;
+}
+
 function rerenderLiveClaims() {
-  const sorted = Array.from(liveClaimState.values()).sort((a, b) => {
-    const va = VERDICT_SORT_ORDER[a.verdict || "checking"] ?? 4;
-    const vb = VERDICT_SORT_ORDER[b.verdict || "checking"] ?? 4;
-    return va - vb;
-  });
+  const sorted = Array.from(liveClaimState.values())
+    .filter(matchesActiveFilter)
+    .sort((a, b) => {
+      const va = VERDICT_SORT_ORDER[a.verdict || "checking"] ?? 4;
+      const vb = VERDICT_SORT_ORDER[b.verdict || "checking"] ?? 4;
+      return va - vb;
+    });
   if (sorted.length === 0) {
-    els.claimsList.innerHTML = `<div class="empty-muted">No concrete verifiable claims found on this page.</div>`;
+    const emptyMsg =
+      liveClaimState.size === 0
+        ? "No concrete verifiable claims found on this page."
+        : "No claims match the selected filter.";
+    els.claimsList.innerHTML = `<div class="empty-muted">${emptyMsg}</div>`;
   } else {
     els.claimsList.innerHTML = sorted.map(renderClaimCard).join("");
   }
@@ -591,6 +611,14 @@ els.toggleHistoryBtn.addEventListener("click", () => {
   if (!els.historyDrawer.classList.contains("hidden")) loadRecentReports();
 });
 els.closeDrawerBtn.addEventListener("click", () => els.historyDrawer.classList.add("hidden"));
+
+document.querySelectorAll(".filter-chip").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    activeClaimFilter = chip.dataset.filter || "all";
+    document.querySelectorAll(".filter-chip").forEach((c) => c.classList.toggle("active", c === chip));
+    rerenderLiveClaims();
+  });
+});
 
 // Boot
 loadStatus();

@@ -22,6 +22,7 @@ const STATUS_LABEL = {
 };
 
 const els = {
+  clearHighlightsBtn: document.getElementById("clearHighlightsBtn"),
   settingsToggle: document.getElementById("settingsToggle"),
   settingsPanel: document.getElementById("settingsPanel"),
   apiBaseInput: document.getElementById("apiBaseInput"),
@@ -73,6 +74,53 @@ async function init() {
   }
 }
 
+async function injectHighlighter(tabId) {
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ["highlighter.js"],
+    });
+  } catch {
+    // Ignore on restricted browser internal pages
+  }
+}
+
+async function highlightClaimOnPage(tabId, result) {
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      func: (payload) => window.__liveVerifyHighlightClaim?.(payload),
+      args: [result],
+    });
+  } catch {
+    // Best-effort highlight
+  }
+}
+
+async function scrollToClaimOnPage(tabId, claimId) {
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      func: (id) => window.__liveVerifyScrollTo?.(id),
+      args: [claimId],
+    });
+  } catch {
+    // Best-effort scroll
+  }
+}
+
+els.clearHighlightsBtn.addEventListener("click", async () => {
+  if (!activeTab?.id) return;
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId: activeTab.id },
+      func: () => window.__liveVerifyClearHighlights?.(),
+    });
+  } catch {
+    // Ignore
+  }
+});
+
 els.settingsToggle.addEventListener("click", () => {
   els.settingsPanel.classList.toggle("hidden");
 });
@@ -96,7 +144,7 @@ function renderClaims() {
       const verdict = item.verdict || "checking";
       const label = verdict === "checking" ? "CHECKING..." : verdict.replaceAll("_", " ").toUpperCase();
       return `
-        <div class="claim-item v-${esc(verdict)}">
+        <div class="claim-item v-${esc(verdict)}" data-claim-id="${esc(c.id)}" title="Click to scroll to this claim on the page">
           <div class="claim-top">
             <span class="claim-verdict">${esc(label)}</span>
             <span class="claim-cat">${esc(c.category)}</span>
@@ -108,6 +156,12 @@ function renderClaims() {
       `;
     })
     .join("");
+
+  els.claimsWrap.querySelectorAll(".claim-item[data-claim-id]").forEach((card) => {
+    card.addEventListener("click", () => {
+      if (activeTab?.id) scrollToClaimOnPage(activeTab.id, card.dataset.claimId);
+    });
+  });
 }
 
 els.scanPageBtn.addEventListener("click", async () => {
@@ -122,6 +176,12 @@ els.scanPageBtn.addEventListener("click", async () => {
   els.statusLine.textContent = "Capturing live rendered DOM text (including JS prices & features)...";
 
   try {
+    await injectHighlighter(activeTab.id);
+    await chrome.scripting.executeScript({
+      target: { tabId: activeTab.id },
+      func: () => window.__liveVerifyClearHighlights?.(),
+    });
+
     const [{ result: domCapture }] = await chrome.scripting.executeScript({
       target: { tabId: activeTab.id },
       func: () => ({
@@ -180,6 +240,7 @@ els.scanPageBtn.addEventListener("click", async () => {
         } else if (ev === "claim_verified") {
           claimsMap.set(data.claim.id, data);
           renderClaims();
+          highlightClaimOnPage(activeTab.id, data);
         } else if (ev === "report_complete") {
           els.statusLine.classList.add("hidden");
           els.summaryCard.classList.remove("hidden");

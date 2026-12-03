@@ -95,6 +95,17 @@ class CreemClient:
             )
         return resp.json()
 
+    async def list_products(self) -> dict[str, Any]:
+        """List products configured in the CREEM store."""
+        url = f"{self._settings.creem_base_url}/v1/products/search"
+        resp = await self._http.get(url, headers=self._headers())
+        if resp.status_code >= 400:
+            raise CreemError(
+                f"CREEM list_products failed ({resp.status_code}): {resp.text[:300]}",
+                status_code=resp.status_code,
+            )
+        return resp.json()
+
     async def create_credit_account(
         self,
         *,

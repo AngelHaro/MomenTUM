@@ -13,6 +13,15 @@ from app.schemas import CreateCheckoutRequest, CreateCreditAccountRequest
 router = APIRouter(prefix="/api/v1/billing", tags=["billing"])
 
 
+@router.get("/products")
+async def list_products(creem: CreemClient = Depends(get_creem_client)) -> dict[str, Any]:
+    """List products available in the configured CREEM store."""
+    try:
+        return await creem.list_products()
+    except CreemError as exc:
+        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+
+
 @router.post("/sandbox")
 async def create_sandbox(creem: CreemClient = Depends(get_creem_client)) -> dict[str, Any]:
     """Provision a keyless CREEM test sandbox store for instant hackathon/dev testing."""

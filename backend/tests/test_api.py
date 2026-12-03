@@ -62,6 +62,22 @@ async def test_api_health_status_verify_and_reports_lifecycle(tmp_path) -> None:
                 r_js = await client.get("/static/app.js")
                 assert r_js.status_code == 200
 
+                r_zip = await client.get(
+                    "/api/v1/extension/download",
+                    headers={"host": "live.example.com", "x-forwarded-proto": "https"},
+                )
+                assert r_zip.status_code == 200
+                assert r_zip.headers["content-type"] == "application/zip"
+                import io
+                import zipfile
+
+                with zipfile.ZipFile(io.BytesIO(r_zip.content)) as zf:
+                    names = set(zf.namelist())
+                    assert "liveverify-extension/manifest.json" in names
+                    assert "liveverify-extension/highlighter.js" in names
+                    popup_src = zf.read("liveverify-extension/popup.js").decode()
+                    assert 'const DEFAULT_API_BASE = "https://live.example.com";' in popup_src
+
                 r_health = await client.get("/health")
                 assert r_health.status_code == 200
                 assert r_health.json() == {"status": "ok"}
