@@ -3,9 +3,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "liveverify-backend"
+name = "verdaforge-backend"
 version = "0.1.0"
-description = "LiveVerify — Real-time web claim extraction, historical Time Machine diffing, and cross-web fact-checking backend."
+description = "VerdaForge — Autonomous natural-language SLM fine-tuning, budget-aware Verda GPU orchestration, and one-click Serverless Container deployment."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

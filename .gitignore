@@ -227,3 +227,6 @@ data/*.db
 *.sqlite
 *.sqlite3
 
+
+# VerdaForge runtime runs & SQLite DB
+data/

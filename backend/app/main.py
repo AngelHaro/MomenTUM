@@ -1,26 +1,25 @@
-"""FastAPI application entrypoint for LiveVerify backend."""
+"""FastAPI application entrypoint for VerdaForge — Autonomous SLM Fine-Tuning Studio."""
 
 from __future__ import annotations
 
-import io
 import logging
-import re
-import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import billing, health, reports, verify
+from app.api import billing, deployments, health, runs
 from app.clients.creem import CreemClient
+from app.clients.huggingface import HuggingFaceClient
 from app.clients.keenable import KeenableClient
 from app.clients.llm import LLMClient
+from app.clients.verda_cloud import VerdaCloudClient
 from app.config import Settings, get_settings
-from app.pipeline.verifier import LiveVerifyPipeline
-from app.storage import ReportStore
+from app.pipeline.orchestrator import SLMForgeOrchestrator
+from app.storage import RunStore
 
 logging.basicConfig(
     level=logging.INFO,
@@ -29,37 +28,43 @@ logging.basicConfig(
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 FRONTEND_DIR = ROOT_DIR / "frontend"
-EXTENSION_DIR = ROOT_DIR / "extension"
 
 
 def create_app(
     *,
     settings: Settings | None = None,
     keenable_client: KeenableClient | None = None,
+    hf_client: HuggingFaceClient | None = None,
     llm_client: LLMClient | None = None,
+    verda_cloud_client: VerdaCloudClient | None = None,
     creem_client: CreemClient | None = None,
-    report_store: ReportStore | None = None,
+    run_store: RunStore | None = None,
 ) -> FastAPI:
     cfg = settings or get_settings()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         keenable = keenable_client or KeenableClient(cfg)
+        hf = hf_client or HuggingFaceClient(token=cfg.hf_token)
         llm = llm_client or LLMClient(cfg)
+        verda_cloud = verda_cloud_client or VerdaCloudClient(cfg)
         creem = creem_client or CreemClient(cfg)
-        store = report_store or ReportStore(cfg.database_path)
+        store = run_store or RunStore(cfg.database_path)
         await store.init()
 
         app.state.settings = cfg
         app.state.keenable = keenable
+        app.state.hf = hf
         app.state.llm = llm
+        app.state.verda_cloud = verda_cloud
         app.state.creem = creem
         app.state.store = store
-        app.state.pipeline = LiveVerifyPipeline(
+        app.state.orchestrator = SLMForgeOrchestrator(
             settings=cfg,
             keenable=keenable,
+            hf=hf,
             llm=llm,
-            creem=creem,
+            verda_cloud=verda_cloud,
             store=store,
         )
         try:
@@ -67,17 +72,22 @@ def create_app(
         finally:
             if keenable_client is None:
                 await keenable.aclose()
+            if hf_client is None:
+                await hf.aclose()
             if llm_client is None:
                 await llm.aclose()
+            if verda_cloud_client is None:
+                await verda_cloud.aclose()
             if creem_client is None:
                 await creem.aclose()
 
     app = FastAPI(
-        title="LiveVerify API",
-        version="0.2.0",
+        title="VerdaForge API",
+        version="0.1.0",
         description=(
-            "Real-time website claim extraction, historical snapshot diffing, "
-            "and cross-web fact-checking backend powered by Keenable, Anthropic/Verda, Boat, and CREEM."
+            "Autonomous Small Language Model (SLM) fine-tuning studio: single natural-language prompt "
+            "+ optional seed dataset + USD budget -> Keenable data curation -> budget-aware Verda GPU "
+            "exploration & final fine-tuning -> downloadable weights or one-click Verda Serverless Endpoint."
         ),
         lifespan=lifespan,
     )
@@ -91,45 +101,9 @@ def create_app(
     )
 
     app.include_router(health.router)
-    app.include_router(verify.router)
-    app.include_router(reports.router)
+    app.include_router(runs.router)
+    app.include_router(deployments.router)
     app.include_router(billing.router)
-
-    @app.get("/api/v1/extension/download", tags=["extension"])
-    async def download_chrome_extension(request: Request) -> Response:
-        """Download the Chrome MV3 extension ZIP pre-configured to this server's public URL."""
-        if not EXTENSION_DIR.is_dir():
-            raise HTTPException(status_code=404, detail="Chrome extension directory not found.")
-
-        proto = request.headers.get("x-forwarded-proto") or request.url.scheme
-        host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
-        public_origin = f"{proto}://{host}".rstrip("/")
-
-        buf = io.BytesIO()
-        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-            for file_path in sorted(EXTENSION_DIR.rglob("*")):
-                if not file_path.is_file():
-                    continue
-                rel = file_path.relative_to(EXTENSION_DIR).as_posix()
-                if rel == "popup.js":
-                    text = file_path.read_text(encoding="utf-8")
-                    patched = re.sub(
-                        r'const DEFAULT_API_BASE = ".*?";',
-                        f'const DEFAULT_API_BASE = "{public_origin}";',
-                        text,
-                        count=1,
-                    )
-                    zf.writestr(f"liveverify-extension/{rel}", patched.encode("utf-8"))
-                else:
-                    zf.write(file_path, arcname=f"liveverify-extension/{rel}")
-
-        return Response(
-            content=buf.getvalue(),
-            media_type="application/zip",
-            headers={
-                "Content-Disposition": 'attachment; filename="liveverify-chrome-extension.zip"'
-            },
-        )
 
     if FRONTEND_DIR.is_dir():
         app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
