@@ -18,6 +18,7 @@ def utc_now_iso() -> str:
 
 
 class UsageProfile(BaseModel):
+    inference_budget_usd_per_month: float | None = Field(default=None, ge=0)
     requests_per_day: int = Field(default=5000, ge=10, le=50_000_000)
     request_shape: Literal["short_text", "structured_json", "long_document", "code_sql"] = "structured_json"
     avg_input_tokens: int = Field(default=350, ge=20, le=16000)
