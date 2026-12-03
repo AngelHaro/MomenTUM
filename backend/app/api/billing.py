@@ -5,10 +5,25 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
 
-from app.api.deps import get_creem_client
+from app.api.deps import get_creem as get_creem_client
 from app.clients.creem import CreemClient, CreemError
-from app.schemas import CreateCheckoutRequest, CreateCreditAccountRequest
+
+
+class CreateCreditAccountRequest(BaseModel):
+    customer_id: str
+    name: str = "VerdaForge GPU Budget Wallet"
+    unit_label: str = "gpu_credits"
+    initial_credits: int = Field(default=0, ge=0)
+
+
+class CreateCheckoutRequest(BaseModel):
+    product_id: str | None = None
+    customer_email: str | None = None
+    success_url: str | None = None
+    metadata: dict[str, Any] | None = None
+
 
 router = APIRouter(prefix="/api/v1/billing", tags=["billing"])
 

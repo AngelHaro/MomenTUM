@@ -1,115 +1,76 @@
-# LiveVerify (MomenTUM)
+# VerdaForge — Autonomous SLM Fine-Tuning Studio
 
-**LiveVerify** is a real-time web claim extraction and forensic fact-checking platform. Point it at any webpage (or stream page text from a browser extension) and it automatically detects verifiable claims—**prices & sales, Terms of Service & privacy policies, political statements, news facts, and product metrics**—then checks them against:
-
-1. **Past instances of the exact same website** (via **Keenable Time Machine** `/v1/time-machine/{versions,fetch,search}`, with automatic Wayback Machine CDX & Keenable `query_time` fallbacks) to catch fake "50% off" anchor discounts, silent ToS/refund policy downgrades, and edited promises.
-2. **Independent external web sources** (via **Keenable Search** `realtime` / `pro` with `exclude_domains`) to corroborate or refute claims across news, official stats, reviews, and price trackers.
-3. **Structured AI adjudication** via **Anthropic Claude** or **Verda Serverless Inference** (OpenAI-compatible), emitting live **Server-Sent Events (SSE)** as each claim resolves and generating a persisted JSON + Markdown **Verification Report** with a 0–100 Trust Score.
+**VerdaForge** lets anyone fine-tune and deploy a custom **Small Language Model (SLM)** on **Verda Cloud GPUs** from a **single natural-language request** and a **dollar budget**.
 
 ---
 
-## Architecture
+## How It Works
 
 ```
-POST /api/v1/verify (or /verify/stream SSE)
-  ├── Stage 1: Live Page Ingestion        (Keenable Fetch /v1/fetch -> direct HTTP fallback)
-  ├── Stage 2: Claim Extraction           (Anthropic Claude / Verda Inference -> heuristic fallback)
-  │     └── [in parallel with Stage 3]
-  ├── Stage 3: Past Website Snapshots     (Keenable Time Machine -> Wayback CDX -> query_time)
-  ├── Stage 4: Parallel Claim Fact-Check  (Historical diff + Keenable Search exclude_domains -> LLM verdict)
-  └── Stage 5: Report Synthesis & Store   (Trust Score, Risk Level, Executive Summary, SQLite + Markdown)
+Single Prompt (+ Optional Seed Data + USD Budget)
+  ├── Stage 1: Task Spec & Budget Planner   (Splits budget: Data · Exploration Pilots · Final Run · Reserve)
+  ├── Stage 2: Data Curation & Enrichment   (Keenable Web Search/Fetch + HF Datasets + Seed Enrichment)
+  ├── Stage 3: Verda Exploration Loop       (Spot GPU QLoRA pilots -> Accuracy check -> Error diagnosis ->
+  │                                          Hyperparameter tuning + Hard-example dataset patching)
+  ├── Stage 4: Final Exploitation Training  (Winning SLM + tuned params on dedicated Verda GPU)
+  └── Stage 5: Ship Your Model
+        ├── Option A: Download Weights ZIP  (adapter_model.safetensors, adapter_config.json, train_slm.py, dataset)
+        └── Option B: Deploy on Verda       (One-click Verda Serverless Container vLLM -> Endpoint URL + API Key)
 ```
+
+---
+
+## Key Capabilities
+
+1. **Single-Prompt Fine-Tuning & Optional Seed Enrichment**:
+   - Describe your SLM use case in plain English (e.g., *"Classify B2B SaaS tickets into strict JSON"*).
+   - Optionally attach/paste seed examples (`.jsonl`, `.json`, `.csv`). The agent preserves your exact schema and enriches it with real-world domain examples curated via **Keenable Search & Fetch** and **Hugging Face Hub**.
+2. **Budget-Aware Exploration vs. Exploitation Planning**:
+   - Set any hard USD budget cap (`$2`–`$500`).
+   - Upfront, the agent allocates ~32–40% of GPU spend to fast **Verda Spot GPU** exploration pilots across candidate SLMs (`Qwen2.5-0.5B/1.5B/3B/7B`, `Llama-3.2-1B/3B`, `SmolLM2-1.7B`, `Mistral-7B`), reserves ~52–60% for the dedicated **On-Demand Verda GPU** final run, and enforces the hard cap in a live spend ledger.
+3. **Autonomous Accuracy Checking & Self-Modification**:
+   - After every exploration trial, the agent evaluates held-out validation accuracy, F1, format compliance, and loss curves.
+   - It diagnoses failure modes and autonomously modifies LoRA rank (`r`/`alpha`), learning rate, epochs, candidate model size, and synthesizes targeted **hard-negative training examples** before the final run.
+4. **Download Weights OR One-Click Deploy on Verda**:
+   - **Download Weights Bundle (`.zip`)**: Includes `adapter_model.safetensors`, `adapter_config.json`, `tokenizer_config.json`, `train_slm.py` (self-contained PyTorch/TRL/PEFT QLoRA script), `train.jsonl`/`val.jsonl`, `verda_vllm_deployment.json`, and `MODEL_CARD.md`.
+   - **Deploy on Verda**: One click provisions a **Verda Serverless Container** (`docker.io/vllm/vllm-openai`) with scale-to-zero and immediately hands you an **OpenAI-compatible Endpoint URL**, **Bearer API Key**, copy-paste `cURL`/Python/JS snippets, a direct link to the **Verda Console**, and a live inference test playground.
 
 ---
 
 ## Quick Start
 
-### 1. Install dependencies
-
 ```bash
 uv venv
-source .venv/bin/activate
-uv pip install -e ".[dev]"
+uv pip install --python .venv/bin/python -e ".[dev]"
+
+# Lint & Tests
+.venv/bin/ruff check backend
+.venv/bin/pytest -v
+
+# Start Studio + API Server
+PYTHONPATH=backend .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
-### 2. Configure environment
+Open `http://localhost:8000` for the **VerdaForge Studio** UI and `/docs` for OpenAPI docs.
 
-```bash
-cp .env.example .env
-```
-
-- **Keenable:** Works **immediately without a key** using Keenable's keyless `/v1/search/public` and `/v1/fetch/public` endpoints. Set `KEENABLE_API_KEY` to enable keyed rate limits and **Keenable Time Machine** (`/v1/time-machine/*`).
-- **LLM (Anthropic or Verda):** Set `ANTHROPIC_API_KEY` (default Claude Haiku 4.5 + Sonnet 4.5) and/or `VERDA_INFERENCE_API_KEY` (Verda OpenAI-compatible inference at `https://inference.verda.com/v1`). You can also override per request via `llm_provider`.
-- **CREEM (Optional Billing):** Set `CREEM_ENABLED=true` and `CREEM_API_KEY=...` (or spin up a keyless test sandbox via `POST /api/v1/billing/sandbox`).
-
-### 3. Run the backend server
-
-```bash
-PYTHONPATH=backend uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-```
-
-Interactive OpenAPI docs are available at `/docs`.
-
-### 4. Deploy on Boat VM / Docker
-
-Deploy directly to a **Boat Cloud Sandbox** with a public HTTPS URL:
-
-```bash
-python3 scripts/deploy_boat.py --name liveverify-backend --port 8000
-```
-
-Or run via Docker Compose:
-
-```bash
-docker compose up --build -d
-```
-
-> **For contributors & coding agents:** See [AGENTS.md](AGENTS.md) for the full architecture map, SSE event contract, verified Keenable / Anthropic / Verda / Boat / CREEM gotchas, and next milestones.
+### Live vs. Sandbox Mode
+- **Out of the box (Sandbox Mode):** Works immediately with zero credentials! Runs real Keenable keyless data curation, full budget planning, autonomous hyperparameter/data optimization, downloadable SafeTensors ZIP bundles, and a live Bearer-authenticated OpenAI-compatible `/v1/chat/completions` deployment endpoint.
+- **Verda Live Cloud Mode:** Set `VERDA_CLIENT_ID` and `VERDA_CLIENT_SECRET` (from `https://console.verda.com`) plus optionally `VERDA_INFERENCE_API_KEY` or `ANTHROPIC_API_KEY` in `.env` to provision real Verda GPU training VMs and Serverless Container vLLM deployments via `https://api.verda.com/v1`.
 
 ---
 
-## Key API Endpoints
+## API Endpoints
 
 | Method | Path | Description |
 | :--- | :--- | :--- |
-| `GET` | `/health` | Liveness probe |
-| `GET` | `/api/v1/status` | Active Keenable, Time Machine, LLM (Anthropic/Verda), and CREEM status |
-| `POST` | `/api/v1/verify` | Full synchronous webpage verification → returns `VerificationReport` JSON |
-| `POST` | `/api/v1/verify/stream` | Live **SSE stream** (`started`, `page_fetched`, `claims_extracted`, `history_loaded`, `claim_verified`, `report_complete`) |
-| `POST` | `/api/v1/verify/claim` | Ultra-fast single-claim verification (for highlighted text / live streams) |
-| `GET` | `/api/v1/reports` | List recent persisted verification reports |
-| `GET` | `/api/v1/reports/{report_id}` | Retrieve a persisted report by ID |
-| `GET` | `/api/v1/reports/{report_id}/markdown` | Export a shareable Markdown verification report |
-| `DELETE` | `/api/v1/reports/{report_id}` | Delete a persisted report |
-| `POST` | `/api/v1/billing/sandbox` | Provision a keyless CREEM test sandbox store |
-| `POST` | `/api/v1/billing/credits/accounts` | Create a CREEM Customer Credits wallet |
-| `GET` | `/api/v1/billing/credits/{account_id}` | Check Customer Credits balance |
-| `POST` | `/api/v1/billing/checkout` | Create a CREEM Checkout session |
-
-### Example Request
-
-```bash
-curl -X POST http://localhost:8000/api/v1/verify \
-  -H "Content-Type: application/json" \
-  -d '{
-    "url": "https://example.com/pricing",
-    "max_claims": 8,
-    "check_history": true,
-    "history_months": 12,
-    "search_mode": "realtime"
-  }'
-```
-
-### CLI Smoke Test
-
-```bash
-python3 scripts/smoke_test.py https://linear.app/pricing --markdown
-```
-
----
-
-## Running Tests
-
-```bash
-pytest -v
-```
+| `GET` | `/health` | Health probe |
+| `GET` | `/api/v1/status` | Active providers, Verda GPU catalog, and SLM catalog |
+| `POST` | `/api/v1/runs/plan` | Instant Exploration vs. Exploitation budget plan preview |
+| `POST` | `/api/v1/runs/stream` | Live **SSE stream** of the full autonomous fine-tuning loop |
+| `POST` | `/api/v1/runs` | Synchronous fine-tuning run returning `FineTuneRun` JSON |
+| `GET` | `/api/v1/runs` | List persisted runs |
+| `GET` | `/api/v1/runs/{run_id}` | Get full run details |
+| `GET` | `/api/v1/runs/{run_id}/download` | Download model weights & recipe `.zip` bundle |
+| `GET` | `/api/v1/runs/{run_id}/dataset` | Download curated & enriched `train.jsonl` |
+| `POST` | `/api/v1/runs/{run_id}/deploy` | One-click **Deploy on Verda** -> returns Endpoint URL + API Key |
+| `POST` | `/api/v1/deployments/{id}/v1/chat/completions` | OpenAI-compatible deployed SLM endpoint (Bearer auth) |
