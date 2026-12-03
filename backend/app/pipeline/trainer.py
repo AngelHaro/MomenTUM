@@ -345,19 +345,38 @@ export VERDAFORGE_TRAIN_FILE="/tmp/verdaforge/train.jsonl"
 export VERDAFORGE_VAL_FILE="/tmp/verdaforge/val.jsonl"
 export HF_HOME="{sfs_mount_path}/hf-cache"
 {hf_export}
-echo "[VerdaForge] Downloading curated train & val datasets..."
+report_status() {{
+  local st="$1"
+  local msg="$2"
+  curl -fsS -X POST "{base}/api/v1/runs/{run_id}/worker/telemetry" \
+    -H "Authorization: Bearer {worker_token}" \
+    -H "Content-Type: application/json" \
+    -d "{{\\"step\\":0,\\"total_steps\\":1,\\"epoch\\":0,\\"total_epochs\\":1,\\"train_loss\\":0,\\"elapsed_gpu_seconds\\":1,\\"accrued_verda_usd\\":0,\\"eta_seconds\\":300,\\"phase\\":\\"final\\",\\"status\\":\\"$st\\",\\"message\\":\\"$msg\\"}}" >/dev/null 2>&1 || true
+}}
+
+on_error() {{
+  local err_tail
+  err_tail=$(tail -n 6 /tmp/verdaforge/run.log 2>/dev/null | tr '\\n"' '  ' | head -c 260)
+  report_status "failed" "Verda GPU worker failed: $err_tail"
+}}
+trap on_error ERR
+
+report_status "booting" "Verda GPU VM booted — downloading curated train & val datasets..."
 curl -fsSL -H "Authorization: Bearer {worker_token}" "{base}/api/v1/runs/{run_id}/worker/dataset?split=train" -o /tmp/verdaforge/train.jsonl
 curl -fsSL -H "Authorization: Bearer {worker_token}" "{base}/api/v1/runs/{run_id}/worker/dataset?split=val" -o /tmp/verdaforge/val.jsonl
 
-echo "[VerdaForge] Ensuring Python ML dependencies..."
-python3 -m pip install --quiet --upgrade pip
-python3 -m pip install --quiet torch transformers peft trl bitsandbytes datasets accelerate httpx
+report_status "booting" "Installing PyTorch/TRL/PEFT dependencies on Verda GPU..."
+if ! command -v pip3 >/dev/null 2>&1; then
+  apt-get update -qq && apt-get install -y -qq python3-pip >/dev/null
+fi
+python3 -m pip install --break-system-packages --quiet --upgrade pip || true
+python3 -m pip install --break-system-packages --quiet torch transformers peft trl bitsandbytes datasets accelerate httpx
 
 cat <<'PYEOF' > /tmp/verdaforge/train_slm.py
 {train_script_code}
 PYEOF
 
-echo "[VerdaForge] Launching live QLoRA fine-tuning on Verda GPU..."
+report_status "booting" "Launching QLoRA fine-tuning script on Verda GPU..."
 python3 /tmp/verdaforge/train_slm.py
 """
 

@@ -429,14 +429,34 @@ class VerdaCloudClient:
         data = await self._request("GET", "/container-types")
         return data if isinstance(data, list) else data.get("data", [])
 
+    @staticmethod
+    def _extract_uuid(data: Any) -> str | None:
+        import uuid as _uuid
+
+        raw = ""
+        if isinstance(data, str):
+            raw = data
+        elif isinstance(data, dict):
+            raw = str(data.get("id") or data.get("raw") or "")
+        cleaned = raw.strip().strip('"').strip("'").strip()
+        if not cleaned:
+            return None
+        try:
+            return str(_uuid.UUID(cleaned))
+        except ValueError:
+            return None
+
     async def ensure_ssh_key_id(self) -> str | None:
-        """Return an existing Verda SSH key ID, or auto-register an automation key so VM creation never fails."""
+        """Return a verified UUID of an existing Verda SSH key, or auto-register one."""
         if self._cached_ssh_key_id:
-            return self._cached_ssh_key_id
+            valid = self._extract_uuid(self._cached_ssh_key_id)
+            if valid:
+                return valid
+            self._cached_ssh_key_id = None
         try:
             existing = await self._request("GET", "/ssh-keys")
             if isinstance(existing, list) and existing:
-                kid = str(existing[0].get("id") or "")
+                kid = self._extract_uuid(existing[0])
                 if kid:
                     self._cached_ssh_key_id = kid
                     return kid
@@ -470,7 +490,7 @@ class VerdaCloudClient:
                 "/ssh-keys",
                 json_body={"name": "verdaforge-auto", "key": pub_key},
             )
-            kid = created.strip('"') if isinstance(created, str) else str(created.get("id") or "")
+            kid = self._extract_uuid(created)
             if kid:
                 self._cached_ssh_key_id = kid
                 return kid
@@ -481,9 +501,12 @@ class VerdaCloudClient:
     async def create_startup_script(self, *, name: str, script: str) -> str:
         """POST /v1/scripts — upload a training startup script to Verda."""
         data = await self._request("POST", "/scripts", json_body={"name": name, "script": script})
+        uid = self._extract_uuid(data)
+        if uid:
+            return uid
         if isinstance(data, str):
-            return data.strip('"')
-        return str(data.get("id") or data.get("raw", "")).strip('"')
+            return data.strip().strip('"')
+        return str(data.get("id") or data.get("raw", "")).strip().strip('"')
 
     async def create_training_instance(
         self,
@@ -517,7 +540,9 @@ class VerdaCloudClient:
 
         data = await self._request("POST", "/instances", json_body=payload)
         if isinstance(data, str):
-            return {"id": data.strip('"'), "payload": payload}
+            return {"id": data.strip().strip('"'), "payload": payload}
+        if isinstance(data, dict) and not data.get("id") and data.get("raw"):
+            return {"id": str(data["raw"]).strip().strip('"'), "payload": payload}
         return data
 
     async def get_instance(self, instance_id: str) -> dict[str, Any]:

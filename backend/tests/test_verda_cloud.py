@@ -76,7 +76,7 @@ async def test_verda_cloud_training_instance_lifecycle() -> None:
         verda_client_secret="csec_456",
         verda_location_code="FIN-01",
         verda_sfs_volume_id="2dfd05ec-7976-4404-b579-12d96fcedd0c",
-        verda_ssh_key_id="ssh_existing_1",
+        verda_ssh_key_id="7e3e9ba9-7fd0-475f-b9a2-adb0d6c5d204",
     )
 
     respx.post("https://api.verda.com/v1/oauth2/token").mock(

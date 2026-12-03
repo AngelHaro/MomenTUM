@@ -99,7 +99,7 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path) -> None:
         verda_client_secret="csec_test",
         verda_inference_api_key="dc_test_inf",
         verda_sfs_volume_id="2dfd05ec-7976-4404-b579-12d96fcedd0c",
-        verda_ssh_key_id="ssh_1",
+        verda_ssh_key_id="7e3e9ba9-7fd0-475f-b9a2-adb0d6c5d204",
         verda_poll_interval_seconds=0.05,
         public_base_url="https://boat-demo.example.com",
     )
