@@ -1,4 +1,4 @@
-"""Verda Serverless Container deployment & OpenAI-compatible fine-tuned SLM endpoint routes."""
+"""Step 4 API: Managed one-click LIVE Verda Serverless Container deployment & OpenAI-compatible gateway."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 
 from app.api.deps import get_orchestrator, get_store, get_verda_cloud
 from app.clients.verda_cloud import VerdaCloudClient, VerdaCloudError
-from app.pipeline.orchestrator import SLMForgeOrchestrator
+from app.pipeline.orchestrator import VerdaForgeOrchestrator
 from app.schemas import ChatCompletionRequest, DeployRequest, VerdaDeployment
 from app.storage import RunStore
 
@@ -20,9 +20,9 @@ async def deploy_run_on_verda(
     run_id: str,
     payload: DeployRequest,
     request: Request,
-    orchestrator: SLMForgeOrchestrator = Depends(get_orchestrator),
+    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
 ) -> VerdaDeployment:
-    """One-click deploy the fine-tuned SLM to Verda Serverless Containers -> returns Endpoint + API Key."""
+    """Managed one-click LIVE deploy to Verda Serverless Containers (vLLM + SFS weights) -> Endpoint + API Key."""
     proto = request.headers.get("x-forwarded-proto") or request.url.scheme
     host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
     public_origin = f"{proto}://{host}".rstrip("/")
@@ -35,6 +35,10 @@ async def deploy_run_on_verda(
         )
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=428, detail=str(exc)) from exc
+    except VerdaCloudError as exc:
+        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
 
 
 @router.get("/api/v1/deployments", response_model=list[VerdaDeployment])
@@ -48,10 +52,20 @@ async def list_deployments(
 async def get_deployment(
     deployment_id: str,
     store: RunStore = Depends(get_store),
+    verda_cloud: VerdaCloudClient = Depends(get_verda_cloud),
 ) -> VerdaDeployment:
     dep = await store.get_deployment(deployment_id)
     if dep is None:
         raise HTTPException(status_code=404, detail=f"Deployment {deployment_id!r} not found.")
+    if verda_cloud.configured and dep.status == "deploying":
+        try:
+            remote = await verda_cloud.get_container_deployment(dep.deployment_name)
+            st = str(remote.get("status") or "").lower()
+            if st in {"running", "healthy"}:
+                dep.status = "healthy"
+                await store.save_deployment(dep)
+        except VerdaCloudError:
+            pass
     return dep
 
 
@@ -64,7 +78,7 @@ async def delete_deployment(
     dep = await store.get_deployment(deployment_id)
     if dep is None:
         raise HTTPException(status_code=404, detail=f"Deployment {deployment_id!r} not found.")
-    if dep.execution_mode == "live" and verda_cloud.configured:
+    if verda_cloud.configured:
         try:
             await verda_cloud.delete_container_deployment(dep.deployment_name)
         except VerdaCloudError:
@@ -79,21 +93,23 @@ async def deployed_chat_completions(
     payload: ChatCompletionRequest,
     authorization: str | None = Header(default=None),
     store: RunStore = Depends(get_store),
-    orchestrator: SLMForgeOrchestrator = Depends(get_orchestrator),
+    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
 ) -> dict[str, Any]:
-    """OpenAI-compatible /v1/chat/completions endpoint secured with the deployment's Bearer API key."""
+    """OpenAI-compatible managed gateway: validates scoped customer API key and forwards to LIVE Verda vLLM container."""
     dep = await store.get_deployment(deployment_id)
     if dep is None:
         raise HTTPException(status_code=404, detail=f"Deployment {deployment_id!r} not found.")
 
-    expected_token = dep.api_key
     provided = ""
     if authorization and authorization.lower().startswith("bearer "):
         provided = authorization[7:].strip()
-    if provided != expected_token:
+    if provided != dep.api_key:
         raise HTTPException(
             status_code=401,
             detail="Invalid or missing Bearer API key for this Verda deployment endpoint.",
         )
 
-    return await orchestrator.infer_deployed_model(deployment=dep, req=payload)
+    try:
+        return await orchestrator.infer_deployed_model(deployment=dep, req=payload)
+    except VerdaCloudError as exc:
+        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc

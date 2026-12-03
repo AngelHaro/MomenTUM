@@ -7,7 +7,7 @@ from fastapi import Request
 from app.clients.creem import CreemClient
 from app.clients.verda_cloud import VerdaCloudClient
 from app.config import Settings
-from app.pipeline.orchestrator import SLMForgeOrchestrator
+from app.pipeline.orchestrator import VerdaForgeOrchestrator
 from app.storage import RunStore
 
 
@@ -15,7 +15,7 @@ def get_app_settings(request: Request) -> Settings:
     return request.app.state.settings
 
 
-def get_orchestrator(request: Request) -> SLMForgeOrchestrator:
+def get_orchestrator(request: Request) -> VerdaForgeOrchestrator:
     return request.app.state.orchestrator
 
 

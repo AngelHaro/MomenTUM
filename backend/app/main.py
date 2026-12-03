@@ -1,4 +1,4 @@
-"""FastAPI application entrypoint for VerdaForge — Autonomous SLM Fine-Tuning Studio."""
+"""FastAPI application entrypoint for VerdaForge (Neon-attempt) — Live Verda + Kimi + CREEM + Keenable."""
 
 from __future__ import annotations
 
@@ -11,14 +11,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import billing, deployments, health, runs
+from app.api import billing, deployments, health, runs, sessions
 from app.clients.creem import CreemClient
 from app.clients.huggingface import HuggingFaceClient
 from app.clients.keenable import KeenableClient
 from app.clients.llm import LLMClient
 from app.clients.verda_cloud import VerdaCloudClient
 from app.config import Settings, get_settings
-from app.pipeline.orchestrator import SLMForgeOrchestrator
+from app.pipeline.orchestrator import VerdaForgeOrchestrator
 from app.storage import RunStore
 
 logging.basicConfig(
@@ -59,17 +59,19 @@ def create_app(
         app.state.verda_cloud = verda_cloud
         app.state.creem = creem
         app.state.store = store
-        app.state.orchestrator = SLMForgeOrchestrator(
+        app.state.orchestrator = VerdaForgeOrchestrator(
             settings=cfg,
             keenable=keenable,
             hf=hf,
             llm=llm,
             verda_cloud=verda_cloud,
+            creem=creem,
             store=store,
         )
         try:
             yield
         finally:
+            await app.state.orchestrator.shutdown()
             if keenable_client is None:
                 await keenable.aclose()
             if hf_client is None:
@@ -82,12 +84,12 @@ def create_app(
                 await creem.aclose()
 
     app = FastAPI(
-        title="VerdaForge API",
-        version="0.1.0",
+        title="VerdaForge API (Neon-v2)",
+        version="0.3.0",
         description=(
-            "Autonomous Small Language Model (SLM) fine-tuning studio: single natural-language prompt "
-            "+ optional seed dataset + USD budget -> Keenable data curation -> budget-aware Verda GPU "
-            "exploration & final fine-tuning -> downloadable weights or one-click Verda Serverless Endpoint."
+            "Autonomous SLM fine-tuning studio powered by Kimi K3.1 Pro on Verda Inference, "
+            "warm-reused Verda Cloud GPUs & Serverless Containers, Keenable & Hugging Face real-data curation, "
+            "and CREEM upfront + monthly recurring multi-party splits (Boat, Verda, VerdaForge)."
         ),
         lifespan=lifespan,
     )
@@ -101,6 +103,7 @@ def create_app(
     )
 
     app.include_router(health.router)
+    app.include_router(sessions.router)
     app.include_router(runs.router)
     app.include_router(deployments.router)
     app.include_router(billing.router)
@@ -110,6 +113,10 @@ def create_app(
 
         @app.get("/", include_in_schema=False)
         async def serve_frontend() -> FileResponse:
+            return FileResponse(FRONTEND_DIR / "wizard.html")
+
+        @app.get("/studio", include_in_schema=False)
+        async def serve_classic_studio() -> FileResponse:
             return FileResponse(FRONTEND_DIR / "index.html")
 
     return app

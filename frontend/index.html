@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VerdaForge — Autonomous SLM Fine-Tuning Studio</title>
+  <title>VerdaForge — Kimi-Supervised Live SLM Fine-Tuning on Verda</title>
   <meta
     name="description"
-    content="Fine-tune and deploy a custom Small Language Model on Verda Cloud GPUs from a single natural-language prompt and USD budget."
+    content="Plan, confirm sample I/O, pay one fixed upfront price via CREEM, curate real data with Keenable, fine-tune live on Verda GPUs under Kimi K3.1 Pro early-stopping supervision, and deploy to Verda Serverless Containers."
   />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -19,414 +19,381 @@
 <body>
   <header class="topbar">
     <div class="topbar-inner">
-      <div class="brand" id="brand-home" title="New fine-tuning run">
+      <div class="brand" id="brand-home">
         <div class="brand-mark">VF</div>
         <span class="brand-name">VerdaForge</span>
-        <span class="brand-sub">Autonomous SLM Fine-Tuning on Verda</span>
+        <span class="brand-sub">Kimi K3.1 Pro · Live Verda · CREEM · Keenable</span>
       </div>
       <div class="topbar-right">
-        <div class="status-strip" id="status-strip">
-          <span class="status-chip"><span class="dot" id="dot-verda"></span><span id="lbl-verda">Verda: checking...</span></span>
-          <span class="status-chip"><span class="dot" id="dot-keenable"></span><span id="lbl-keenable">Keenable</span></span>
-          <span class="status-chip"><span class="dot" id="dot-llm"></span><span id="lbl-llm">Agent LLM</span></span>
-        </div>
-        <button class="btn btn-secondary btn-sm" id="btn-open-history" type="button">
-          Past Runs (<span id="history-count">0</span>)
-        </button>
+        <span class="status-chip"><span class="dot" id="dot-kimi"></span><span id="lbl-kimi">Kimi</span></span>
+        <span class="status-chip"><span class="dot" id="dot-verda"></span><span id="lbl-verda">Verda Cloud</span></span>
+        <span class="status-chip"><span class="dot" id="dot-creem"></span><span id="lbl-creem">CREEM</span></span>
+        <span class="status-chip"><span class="dot" id="dot-keenable"></span><span id="lbl-keenable">Keenable</span></span>
+        <button class="btn btn-secondary btn-sm" id="btn-open-ledger" type="button">Verda Bill &amp; P&amp;L</button>
+        <button class="btn btn-secondary btn-sm" id="btn-open-history" type="button">Runs (<span id="runs-count">0</span>)</button>
       </div>
     </div>
   </header>
 
   <main class="shell">
     <section class="hero">
-      <h1>Fine-tune and deploy a custom SLM from one prompt.</h1>
+      <h1>Plan, fine-tune, and deploy a custom SLM on live Verda GPUs.</h1>
       <p>
-        Describe your use case, set a dollar budget, and optionally attach seed data. The agent
-        curates and enriches training data via Keenable, balances exploration vs. final training on
-        Verda GPUs, inspects accuracy to refine parameters, and ships either downloadable weights or
-        a live Verda API endpoint.
+        Describe your use case and traffic profile. Kimi K3.1 Pro clarifies your requirements, shows
+        sample Input → Output pairs for confirmation, quotes 3 fixed-price options via CREEM,
+        curates real data with Keenable, supervises live Verda training with early stopping, and
+        deploys straight to a managed Verda endpoint.
       </p>
     </section>
 
-    <!-- Composer Panel -->
-    <section class="panel" id="composer-panel">
-      <form id="run-form">
-        <div class="composer-label">
-          <label for="prompt-input">Describe your Small Language Model use case</label>
-          <span class="mono" style="font-size:12px; color:var(--ink-muted);">Single-prompt autonomous run</span>
+    <nav class="stepper" aria-label="Workflow Stage">
+      <div class="step-pill active" id="step-1"><span class="step-num">1</span><span>Plan, Confirm I/O &amp; Pay</span></div>
+      <div class="step-pill" id="step-2"><span class="step-num">2</span><span>Real Data Curation</span></div>
+      <div class="step-pill" id="step-3"><span class="step-num">3</span><span>Live Verda Training</span></div>
+      <div class="step-pill" id="step-4"><span class="step-num">4</span><span>Weights or Deploy</span></div>
+    </nav>
+
+    <!-- STEP 1A: Hybrid Starter Intake Form -->
+    <section class="panel" id="panel-intake">
+      <div class="panel-head">
+        <div>
+          <h2 class="panel-title">1. Describe Your SLM Use Case, Traffic &amp; Budget</h2>
+          <p class="panel-subtitle">Kimi K3.1 Pro will inspect your inputs, ask clarifying questions, and propose concrete sample outputs before quoting 3 fixed-price plans.</p>
         </div>
+      </div>
+
+      <form id="intake-form">
+        <label class="field-label" for="prompt-input">SLM Use Case (natural language)</label>
         <textarea
           id="prompt-input"
           class="prompt-input"
-          placeholder="Example: Fine-tune a fast SLM that classifies B2B SaaS support tickets into billing, technical_bug, security, or feature_request and outputs strict JSON with priority, category, and routing action."
+          placeholder="Example: Fine-tune a fast Small Language Model that classifies B2B SaaS support tickets into billing, technical_bug, security, or feature_request and outputs strict JSON with category, priority, action, and confidence."
           required
         ></textarea>
 
         <div class="presets-row">
-          <span class="presets-label">Try a preset:</span>
+          <span style="font-size:12px; color:var(--ink-muted);">Presets:</span>
           <button type="button" class="preset-btn" data-preset="saas">SaaS Ticket Triage (JSON)</button>
-          <button type="button" class="preset-btn" data-preset="medical">Medical Intake Extractor</button>
+          <button type="button" class="preset-btn" data-preset="medical">Clinical Intake Extractor</button>
           <button type="button" class="preset-btn" data-preset="sql">FinTech Compliance SQL</button>
-          <button type="button" class="preset-btn" data-preset="nda">Legal NDA Red-Flag Reviewer</button>
+          <button type="button" class="preset-btn" data-preset="nda">Legal NDA Clause Audit</button>
         </div>
 
-        <div class="controls-grid">
-          <div class="control-group">
-            <label for="budget-slider">Total Budget Cap (USD) — Agent splits Exploration vs. Final Run</label>
-            <div class="budget-row">
-              <input
-                type="range"
-                id="budget-slider"
-                class="budget-slider"
-                min="5"
-                max="200"
-                step="1"
-                value="20"
-              />
-              <div class="budget-number-wrap">
-                <span>$</span>
-                <input
-                  type="number"
-                  id="budget-number"
-                  class="budget-number"
-                  min="2"
-                  max="500"
-                  step="1"
-                  value="20"
-                />
-              </div>
-            </div>
-            <div class="budget-quick">
-              <button type="button" class="chip-mini" data-budget="5">$5 Micro</button>
-              <button type="button" class="chip-mini active" data-budget="20">$20 Standard</button>
-              <button type="button" class="chip-mini" data-budget="60">$60 Deep</button>
-              <button type="button" class="chip-mini" data-budget="150">$150 Frontier</button>
-            </div>
-            <div class="plan-preview-strip" id="plan-preview-strip">
-              <span>Plan preview: ~36% Exploration pilots · ~54% Final Verda GPU run · Hard cap enforced</span>
-            </div>
+        <div class="usage-grid">
+          <div>
+            <label class="field-label" for="budget-input">Max Training Budget (USD)</label>
+            <input type="number" id="budget-input" class="text-input mono" min="3" max="1000" step="1" value="25" />
           </div>
-
-          <div class="control-group">
-            <label for="size-pref">SLM Size Preference</label>
-            <select id="size-pref" class="select-input">
-              <option value="auto" selected>Auto (Agent chooses optimal SLM for budget)</option>
-              <option value="tiny">Tiny &amp; Ultra-Fast (0.5B – 1.5B)</option>
-              <option value="small">Balanced Small (1.5B – 3B)</option>
-              <option value="medium">High-Capacity SLM (3B – 7B)</option>
-            </select>
-
-            <label for="location-select" style="margin-top:12px;">Verda Data Center Region</label>
-            <select id="location-select" class="select-input">
-              <option value="FIN-01" selected>FIN-01 (Finland · 100% Renewable)</option>
-              <option value="FIN-02">FIN-02 (Finland · High-Density GPU)</option>
+          <div>
+            <label class="field-label" for="req-day-input">Estimated Requests / Day</label>
+            <input type="number" id="req-day-input" class="text-input mono" min="10" max="50000000" step="1" value="5000" />
+          </div>
+          <div>
+            <label class="field-label" for="shape-select">Request / Output Form Factor</label>
+            <select id="shape-select" class="select-input">
+              <option value="structured_json" selected>Strict JSON Extraction / Triage</option>
+              <option value="short_text">Short Text / Classification</option>
+              <option value="code_sql">Code / SQL Generation</option>
+              <option value="long_document">Long Document Analysis</option>
             </select>
           </div>
+          <div>
+            <label class="field-label" for="latency-input">Target Latency (ms)</label>
+            <input type="number" id="latency-input" class="text-input mono" min="50" max="30000" step="1" value="600" />
+          </div>
+        </div>
+
+        <div style="margin-bottom:14px;">
+          <label class="field-label" for="compute-input">Own Compute Available / Hosting Notes (optional)</label>
+          <input type="text" id="compute-input" class="text-input" value="None — deploy managed on Verda Serverless Containers" />
         </div>
 
         <button type="button" class="seed-toggle" id="btn-toggle-seed">
-          <span>+ Optional: Attach or paste your own seed dataset (agent will enrich it with Keenable)</span>
+          <span>+ Optional: Upload or paste seed data (if &gt;= 50 clean rows, Keenable is skipped for $0 data cost)</span>
           <span class="mono" id="seed-count-pill" style="font-size:12px; color:var(--ink-muted);">0 seed rows</span>
         </button>
 
         <div class="seed-box hidden" id="seed-box">
-          <div class="seed-actions">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
             <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
               <input type="file" id="seed-file-input" accept=".jsonl,.json,.csv,.txt" style="font-size:12.5px;" />
-              <button type="button" class="btn btn-secondary btn-sm" id="btn-load-sample-seed">
-                Insert 4 Sample Seed Rows
-              </button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-load-sample-seed">Insert 4 Sample Rows</button>
             </div>
             <button type="button" class="btn btn-secondary btn-sm" id="btn-clear-seed">Clear</button>
           </div>
           <textarea
             id="seed-textarea"
             class="seed-textarea"
-            placeholder='Paste JSONL ({"user": "...", "assistant": "..."}), OpenAI messages JSONL, JSON array, or CSV rows...'
+            placeholder='Paste JSONL ({"user": "...", "assistant": "..."}), OpenAI messages JSONL, JSON array, or CSV...'
           ></textarea>
         </div>
 
-        <div class="composer-footer">
-          <span class="composer-note">
-            Every run enforces your exact dollar cap, trains on Verda GPUs, and outputs downloadable LoRA weights + one-click Verda deployment.
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+          <span style="font-size:12.5px; color:var(--ink-muted);">
+            All planning &amp; pricing is finalized in chat before payment — zero surprise compute bills.
           </span>
-          <button type="submit" class="btn btn-primary" id="btn-launch">
-            Launch Autonomous Fine-Tune →
+          <button type="submit" class="btn btn-primary" id="btn-start-session">
+            Consult Kimi K3.1 Pro Architect →
           </button>
         </div>
       </form>
     </section>
 
-    <!-- Live Mission Control (hidden until a run starts or is loaded) -->
-    <div id="workspace" class="hidden">
-      <div class="live-banner hidden" id="live-banner">
-        <div class="spinner"></div>
-        <span id="live-banner-text">Initializing autonomous fine-tuning agent...</span>
+    <!-- STEP 1B: Kimi Planning Chat + Sample I/O Confirmation + 3 Priced Options -->
+    <section class="panel hidden" id="panel-planning">
+      <div class="panel-head">
+        <div>
+          <h2 class="panel-title" id="plan-session-title">Kimi K3.1 Pro Planning &amp; Sample I/O Confirmation</h2>
+          <p class="panel-subtitle" id="plan-seed-audit"></p>
+        </div>
+        <span class="badge badge-steel" id="session-status-badge">AWAITING I/O CONFIRMATION</span>
       </div>
 
-      <nav class="stepper" aria-label="Pipeline Progress">
-        <div class="step-pill" id="step-1"><span class="step-num">1</span><span>Budget Plan</span></div>
-        <div class="step-pill" id="step-2"><span class="step-num">2</span><span>Data Curation</span></div>
-        <div class="step-pill" id="step-3"><span class="step-num">3</span><span>Verda Exploration</span></div>
-        <div class="step-pill" id="step-4"><span class="step-num">4</span><span>Final Training</span></div>
-        <div class="step-pill" id="step-5"><span class="step-num">5</span><span>Weights &amp; Deploy</span></div>
-      </nav>
-
-      <!-- Section 1: Budget Allocation & Spend Ledger -->
-      <section class="panel" id="panel-budget">
-        <div class="panel-head">
-          <div>
-            <h2 class="panel-title" id="run-title-heading">Budget Allocation &amp; Exploration Plan</h2>
-            <p class="panel-subtitle" id="run-meta-subtitle">Waiting for task specification...</p>
-          </div>
-          <div style="text-align:right;">
-            <div class="mono" style="font-size:20px; font-weight:700;" id="budget-spent-big">$0.00 / $20.00</div>
-            <div class="mono" style="font-size:12px; color:var(--ink-muted);" id="budget-remaining-lbl">$20.00 remaining</div>
-          </div>
+      <div class="planning-layout">
+        <div class="chat-box">
+          <div class="chat-messages" id="chat-messages"></div>
+          <form class="chat-input-bar" id="chat-form">
+            <input
+              type="text"
+              id="chat-input"
+              class="text-input"
+              placeholder="Answer Kimi's questions, request I/O changes, or negotiate the 3 options..."
+              required
+            />
+            <button type="submit" class="btn btn-dark btn-sm" id="btn-send-chat">Send</button>
+          </form>
         </div>
 
-        <div class="budget-bar-wrap">
-          <div class="budget-bar" id="budget-bar"></div>
-          <div class="budget-legend" id="budget-legend"></div>
+        <div class="io-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+            <div>
+              <strong style="font-size:14px;">Proposed Sample Input → Output Format</strong>
+              <div style="font-size:12px; color:var(--ink-muted);">Tell Kimi in chat what to change, or confirm to see 3 priced options.</div>
+            </div>
+            <span class="badge badge-emerald hidden" id="io-confirmed-badge">CONFIRMED ✓</span>
+          </div>
+          <div id="sample-io-list"></div>
+          <button type="button" class="btn btn-primary" style="width:100%; margin-top:6px;" id="btn-confirm-io">
+            Confirm Sample I/O Format &amp; Show 3 Priced Options ✓
+          </button>
+        </div>
+      </div>
+
+      <!-- 3 Priced Options (revealed once Sample I/O is confirmed) -->
+      <div id="options-section" class="hidden" style="margin-top:22px; padding-top:18px; border-top:1px solid var(--border);">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+          <div>
+            <h3 style="margin:0; font-size:16px;">Select a Fixed-Price Verda Fine-Tuning Plan</h3>
+            <p style="margin:2px 0 0; font-size:12.5px; color:var(--ink-muted);">
+              Fixed upfront CREEM price includes Verda GPU compute, data curation, 35% platform margin &amp; CREEM processing fees. Want changes? Ask Kimi in chat above.
+            </p>
+          </div>
+          <label style="display:flex; align-items:center; gap:7px; font-size:12.5px; color:var(--ink-secondary); cursor:pointer;">
+            <input type="checkbox" id="chk-creem-sandbox" checked />
+            Use CREEM Test Sandbox checkout (avoids charging real card during demo)
+          </label>
         </div>
 
-        <div class="rationale-box" id="budget-rationale"></div>
+        <div class="options-grid" id="options-grid"></div>
 
-        <details style="margin-top:14px;">
-          <summary style="cursor:pointer; font-size:13px; font-weight:600; color:var(--ink-secondary);">
-            View live GPU &amp; data spend ledger
-          </summary>
-          <div class="table-wrap" style="margin-top:10px;">
-            <table>
-              <thead>
-                <tr>
-                  <th>Phase</th>
-                  <th>Activity</th>
-                  <th>Verda GPU</th>
-                  <th>Duration</th>
-                  <th>Cost (USD)</th>
-                </tr>
-              </thead>
-              <tbody id="ledger-tbody"></tbody>
-            </table>
-          </div>
-        </details>
-      </section>
-
-      <!-- Section 2: Data Curation & Enrichment -->
-      <section class="panel hidden" id="panel-data">
-        <div class="panel-head">
+        <!-- Pending / Paid CREEM Checkout Box -->
+        <div class="checkout-box hidden" id="checkout-box">
           <div>
-            <h2 class="panel-title">Data Curation &amp; Enrichment</h2>
-            <p class="panel-subtitle" id="data-notes">Curating real-world domain sources via Keenable...</p>
+            <strong style="font-size:14px;" id="checkout-title">CREEM Checkout Ready</strong>
+            <div style="font-size:12.5px; color:var(--amber-ink);" id="checkout-sub"></div>
           </div>
-          <a class="btn btn-secondary btn-sm hidden" id="btn-download-dataset" href="#">
-            Download train.jsonl
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <a id="btn-open-creem" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-dark btn-sm">
+              Open CREEM Checkout ↗
+            </a>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-verify-creem">
+              Verify Payment Status
+            </button>
+            <button type="button" class="btn btn-primary btn-sm hidden" id="btn-launch-paid-run">
+              Payment Confirmed — Launch Live Verda Training →
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 2 & 3: Live Progress Bars, Data Provenance & Live Verda GPU Supervision -->
+    <section class="panel hidden" id="panel-execution">
+      <div class="panel-head">
+        <div>
+          <h2 class="panel-title">Live Execution: Data Curation &amp; Verda GPU Training</h2>
+          <p class="panel-subtitle" id="exec-subtitle">Waiting for live updates...</p>
+        </div>
+        <span class="badge badge-amber" id="exec-status-badge">RUNNING</span>
+      </div>
+
+      <div class="progress-wrap">
+        <div class="progress-head">
+          <strong id="progress-status-text">Initializing...</strong>
+          <span class="mono" id="progress-eta-text">0% · ETA --</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="progress-fill" style="width:0%"></div>
+        </div>
+      </div>
+
+      <div class="kpi-strip" id="exec-kpis"></div>
+
+      <!-- Data Provenance Bar -->
+      <div id="provenance-section" class="hidden" style="margin-bottom:18px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <strong style="font-size:14px;">Real-Data Provenance (Strict Non-Synthetic Hierarchy)</strong>
+          <a id="btn-download-dataset" href="#" class="btn btn-secondary btn-sm">Download train.jsonl</a>
+        </div>
+        <div class="prov-bar" id="prov-bar"></div>
+        <div style="font-size:12.5px; color:var(--ink-secondary); display:flex; gap:16px; flex-wrap:wrap;" id="prov-legend"></div>
+      </div>
+
+      <!-- Live Loss & Accuracy Chart -->
+      <div class="chart-container">
+        <div style="display:flex; justify-content:space-between; font-size:12.5px; margin-bottom:8px;">
+          <strong>Live Verda GPU Telemetry — Validation Accuracy (%) &amp; Loss</strong>
+          <span class="mono" style="font-size:11.5px;">
+            <span style="color:var(--emerald);">● Val Accuracy</span> &nbsp;·&nbsp;
+            <span style="color:var(--amber);">● Eval Loss</span>
+          </span>
+        </div>
+        <svg id="live-chart" class="chart-svg" viewBox="0 0 760 210" preserveAspectRatio="none"></svg>
+      </div>
+
+      <!-- Kimi Early-Stopping / Retrain Supervisor Feed -->
+      <div id="kimi-decisions-wrap" class="hidden">
+        <h3 style="font-size:14.5px; margin:14px 0 8px;">Kimi K3.1 Pro Mid-Training Supervisor Decisions</h3>
+        <div id="kimi-decisions-list"></div>
+      </div>
+    </section>
+
+    <!-- STEP 4: Final Delivery — Download Weights OR Deploy to Verda -->
+    <section class="panel hidden" id="panel-delivery">
+      <div class="panel-head">
+        <div>
+          <h2 class="panel-title">4. Your Fine-Tuned SLM Is Ready</h2>
+          <p class="panel-subtitle" id="delivery-subtitle"></p>
+        </div>
+      </div>
+
+      <div class="delivery-grid">
+        <div class="delivery-card">
+          <div>
+            <span class="badge badge-muted" style="margin-bottom:8px;">OPTION A · SELF-HOST</span>
+            <h3 style="margin:0 0 6px;">Download Model Weights</h3>
+            <p style="margin:0; font-size:13.5px; color:var(--ink-secondary);">
+              Download your trained LoRA adapter weights, curated train/val JSONL datasets, reproducible `train_slm.py`, and Model Card.
+            </p>
+          </div>
+          <a class="btn btn-dark" id="btn-download-weights" href="#">Download Model Weights (.zip)</a>
+        </div>
+
+        <div class="delivery-card" style="background:var(--surface); border-color:var(--border-strong);">
+          <div>
+            <span class="badge badge-emerald" style="margin-bottom:8px;">OPTION B · MANAGED VERDA DEPLOYMENT</span>
+            <h3 style="margin:0 0 6px;">Deploy to Verda Serverless Containers</h3>
+            <p style="margin:0; font-size:13.5px; color:var(--ink-secondary);">
+              Automatically deploys vLLM serving your SFS weights on our managed Verda project with scale-to-zero and returns your OpenAI-compatible Endpoint URL + scoped API Key.
+            </p>
+            <div style="margin-top:10px; display:flex; gap:14px; font-size:13px;">
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                <input type="checkbox" id="chk-scale-zero" checked /> Scale to zero
+              </label>
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                <input type="checkbox" id="chk-spot-serve" /> Spot GPU (~50% lower)
+              </label>
+            </div>
+          </div>
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary" id="btn-deploy-verda">Deploy to Verda →</button>
+            <a href="https://console.verda.com/containers" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">
+              Open Verda Console ↗
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <!-- Active Managed Verda Endpoint -->
+      <div class="endpoint-panel hidden" id="endpoint-panel">
+        <div class="panel-head" style="margin-bottom:8px;">
+          <div>
+            <span class="badge badge-emerald" id="dep-badge">DEPLOYED ON VERDA</span>
+            <h3 style="margin:6px 0 2px;" id="dep-title"></h3>
+            <p class="panel-subtitle" id="dep-meta"></p>
+          </div>
+          <a id="dep-console-link" href="https://console.verda.com/containers" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">
+            Verda Platform ↗
           </a>
         </div>
 
-        <div class="kpi-strip" id="data-kpis"></div>
-
-        <div id="keenable-sources-wrap" class="hidden">
-          <div style="font-size:12.5px; font-weight:600; color:var(--ink-secondary); margin-bottom:8px;">
-            Keenable Web Sources &amp; Hugging Face Dataset References
-          </div>
-          <div class="sources-grid" id="sources-grid"></div>
-        </div>
-
-        <details>
-          <summary style="cursor:pointer; font-size:13px; font-weight:600; color:var(--ink-secondary);">
-            Inspect curated training &amp; held-out validation samples
-          </summary>
-          <div class="table-wrap" style="margin-top:10px;">
-            <table>
-              <thead>
-                <tr>
-                  <th>Split / Source</th>
-                  <th>User Input</th>
-                  <th>Target Assistant Output</th>
-                </tr>
-              </thead>
-              <tbody id="samples-tbody"></tbody>
-            </table>
-          </div>
-        </details>
-      </section>
-
-      <!-- Section 3: Verda Exploration, Accuracy Checks & Final Training -->
-      <section class="panel hidden" id="panel-training">
-        <div class="panel-head">
+        <div class="cred-grid">
           <div>
-            <h2 class="panel-title">Autonomous Fine-Tuning Loop on Verda GPUs</h2>
-            <p class="panel-subtitle">
-              Exploration pilots measure accuracy, diagnose failure modes, patch training data &amp; hyperparameters, and feed the final full training run.
-            </p>
+            <label class="field-label">OpenAI-Compatible Endpoint URL</label>
+            <div class="cred-row">
+              <input type="text" id="dep-url-input" class="text-input mono" readonly />
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-url">Copy</button>
+            </div>
           </div>
-          <span class="badge badge-emerald hidden" id="winning-acc-badge"></span>
-        </div>
-
-        <div class="chart-container">
-          <div class="chart-header">
-            <span style="font-weight:600;">Validation Accuracy (%) &amp; Eval Loss across Trials</span>
-            <span class="mono" style="font-size:11.5px;">
-              <span style="color:var(--emerald);">● Validation Accuracy</span> &nbsp;·&nbsp;
-              <span style="color:var(--amber);">● Eval Loss</span>
-            </span>
-          </div>
-          <svg id="metrics-chart" class="chart-svg" viewBox="0 0 760 220" preserveAspectRatio="none"></svg>
-        </div>
-
-        <div class="trials-stack" id="trials-stack"></div>
-
-        <div id="eval-diff-wrap" class="hidden" style="margin-top:20px;">
-          <h3 style="font-size:15px; margin:0 0 10px;">Held-Out Evaluation: Base SLM vs. Fine-Tuned SLM</h3>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Held-Out Input</th>
-                  <th>Base SLM (Before)</th>
-                  <th>Fine-Tuned SLM (After)</th>
-                </tr>
-              </thead>
-              <tbody id="eval-diff-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      <!-- Section 4: Model Weights Download OR One-Click Deploy on Verda -->
-      <section class="panel hidden" id="panel-delivery">
-        <div class="panel-head">
           <div>
-            <h2 class="panel-title">Your Fine-Tuned SLM Is Ready</h2>
-            <p class="panel-subtitle" id="delivery-summary"></p>
-          </div>
-        </div>
-
-        <div class="delivery-grid">
-          <div class="delivery-card">
-            <div>
-              <span class="badge badge-muted" style="margin-bottom:8px;">OPTION 1 · SELF-HOST</span>
-              <h3>Download Model Weights</h3>
-              <p>
-                Download the LoRA adapter weights (<span class="mono">adapter_model.safetensors</span>),
-                PEFT config, curated dataset, Verda deployment manifest, and reproducible PyTorch/TRL script.
-              </p>
-              <div class="file-pills" id="artifact-files" style="margin-top:12px;"></div>
-            </div>
-            <div>
-              <a class="btn btn-dark" id="btn-download-weights" href="#">
-                Download Weights Bundle (.zip)
-              </a>
-            </div>
-          </div>
-
-          <div class="delivery-card verda-card">
-            <div>
-              <span class="badge badge-emerald" style="margin-bottom:8px;">OPTION 2 · MANAGED SERVERLESS GPU</span>
-              <h3>Deploy on Verda</h3>
-              <p>
-                Launch an OpenAI-compatible vLLM endpoint on Verda Serverless Containers with scale-to-zero.
-                You get a dedicated endpoint URL and API key ready to connect directly to your app.
-              </p>
-              <div style="margin-top:12px; display:flex; gap:14px; align-items:center; flex-wrap:wrap; font-size:13px;">
-                <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-                  <input type="checkbox" id="chk-scale-zero" checked />
-                  Scale to zero when idle
-                </label>
-                <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-                  <input type="checkbox" id="chk-spot-serve" />
-                  Use Spot GPU (~45% lower cost)
-                </label>
-              </div>
-            </div>
-            <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-              <button type="button" class="btn btn-primary" id="btn-deploy-verda">
-                Deploy on Verda →
-              </button>
-              <a
-                href="https://console.verda.com/containers"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="btn btn-secondary btn-sm"
-              >
-                Open Verda Platform ↗
-              </a>
+            <label class="field-label">Scoped API Key (Bearer)</label>
+            <div class="cred-row">
+              <input type="password" id="dep-key-input" class="text-input mono" readonly />
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-show-key">Show</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-key">Copy</button>
             </div>
           </div>
         </div>
 
-        <!-- Revealed after clicking Deploy on Verda -->
-        <div class="endpoint-panel hidden" id="endpoint-panel">
-          <div class="panel-head" style="margin-bottom:10px;">
-            <div>
-              <span class="badge badge-emerald" id="dep-status-badge">LIVE ON VERDA</span>
-              <h3 style="margin:6px 0 2px; font-size:17px;" id="dep-title">Serverless Endpoint Active</h3>
-              <p class="panel-subtitle" id="dep-meta"></p>
-            </div>
-            <a
-              id="dep-console-link"
-              href="https://console.verda.com/containers"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="btn btn-secondary btn-sm"
-            >
-              Manage in Verda Console ↗
-            </a>
-          </div>
-
-          <div class="cred-grid">
-            <div class="cred-field">
-              <label for="dep-endpoint-input">Endpoint URL (OpenAI-Compatible)</label>
-              <div class="cred-input-row">
-                <input type="text" id="dep-endpoint-input" class="cred-input" readonly />
-                <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-endpoint">Copy</button>
-              </div>
-            </div>
-            <div class="cred-field">
-              <label for="dep-apikey-input">API Key (Bearer Token)</label>
-              <div class="cred-input-row">
-                <input type="password" id="dep-apikey-input" class="cred-input" readonly />
-                <button type="button" class="btn btn-secondary btn-sm" id="btn-reveal-key">Show</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-key">Copy</button>
-              </div>
-            </div>
-          </div>
-
-          <div>
-            <div class="code-tabs">
-              <button type="button" class="code-tab active" data-lang="curl">cURL</button>
-              <button type="button" class="code-tab" data-lang="python">Python (OpenAI SDK)</button>
-              <button type="button" class="code-tab" data-lang="js">JavaScript</button>
-              <button type="button" class="code-tab" data-lang="verda">Verda Container Spec</button>
-            </div>
-            <pre class="code-block" id="dep-code-block"></pre>
-          </div>
-
-          <div class="playground-box">
-            <div style="font-size:13.5px; font-weight:600;">Test Your Deployed Endpoint Live</div>
-            <div class="playground-row">
-              <input
-                type="text"
-                id="playground-input"
-                class="playground-input"
-                placeholder="Type a real test input to call your deployed SLM endpoint..."
-              />
-              <button type="button" class="btn btn-primary" id="btn-test-endpoint">Send Request</button>
-            </div>
-            <div class="playground-output hidden" id="playground-output"></div>
-          </div>
+        <div class="code-tabs">
+          <button type="button" class="code-tab active" data-lang="curl">cURL</button>
+          <button type="button" class="code-tab" data-lang="python">Python OpenAI SDK</button>
+          <button type="button" class="code-tab" data-lang="js">JavaScript</button>
+          <button type="button" class="code-tab" data-lang="verda">Verda Container Payload</button>
         </div>
-      </section>
-    </div>
+        <pre class="code-block" id="dep-code"></pre>
+
+        <div style="margin-top:16px; padding-top:14px; border-top:1px solid var(--border);">
+          <strong style="font-size:13.5px;">Test Deployed Verda Endpoint</strong>
+          <div style="display:flex; gap:8px; margin-top:8px;">
+            <input type="text" id="play-input" class="text-input" placeholder="Send a real request to your deployed SLM..." />
+            <button type="button" class="btn btn-primary btn-sm" id="btn-play-send">Send</button>
+          </div>
+          <pre class="code-block hidden" id="play-output" style="margin-top:10px; background:var(--surface-subtle); color:var(--ink); border:1px solid var(--border);"></pre>
+        </div>
+      </div>
+    </section>
   </main>
+
+  <!-- Internal Verda Bill & CREEM P&L Drawer -->
+  <div class="drawer-backdrop hidden" id="ledger-drawer">
+    <div class="drawer">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+        <h2 style="margin:0; font-size:17px;">CREEM Revenue &amp; Accrued Verda Bill</h2>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-close-ledger">Close</button>
+      </div>
+      <div id="ledger-summary"></div>
+      <div class="table-wrap" style="margin-top:12px;">
+        <table>
+          <thead>
+            <tr>
+              <th>Job</th>
+              <th>Collected</th>
+              <th>Verda Bill</th>
+              <th>Net Profit</th>
+            </tr>
+          </thead>
+          <tbody id="ledger-rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
 
   <!-- Past Runs Drawer -->
   <div class="drawer-backdrop hidden" id="history-drawer">
     <div class="drawer">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-        <h2 style="margin:0; font-size:17px;">Past Fine-Tuning Runs</h2>
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+        <h2 style="margin:0; font-size:17px;">Fine-Tuning Runs</h2>
         <button type="button" class="btn btn-secondary btn-sm" id="btn-close-history">Close</button>
       </div>
       <div id="history-list"></div>
