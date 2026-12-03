@@ -300,3 +300,32 @@ progress::-moz-progress-bar { background: var(--blue); border-radius: 10px; }
 .tier input { width: auto; margin: 0; accent-color: var(--blue); }
 .tier-details { margin: 5px 0 0; padding-inline-start: 16px; font-size: .79rem; color: var(--muted); line-height: 1.4; }
 .tier strong { white-space: nowrap; }
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.primary[data-loading]:disabled {
+  background: var(--blue);
+  color: white;
+}
+.primary[data-loading]:disabled::before {
+  content: "";
+  display: inline-block;
+  width: .8em;
+  height: .8em;
+  margin-right: .5em;
+  vertical-align: -.05em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: loading-spin .8s linear infinite;
+}
+@keyframes loading-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .primary[data-loading]:disabled::before { animation: none; }
+}

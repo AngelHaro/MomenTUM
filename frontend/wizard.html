@@ -42,7 +42,7 @@
           </div>
           <p id="brief-error" class="error" role="alert" hidden></p>
           <footer class="actions">
-            <button type="submit" class="primary">Continue <span aria-hidden="true">→</span></button>
+            <button type="submit" class="primary" data-loading="Preparing examples…">Continue <span aria-hidden="true">→</span></button>
           </footer>
         </form>
       </section>
@@ -75,7 +75,7 @@
           <div class="tiers" id="tiers" role="group" aria-label="Payment tiers"></div>
           <footer class="actions">
             <button type="button" class="text-button back" data-back="1"><span aria-hidden="true">←</span> Back</button>
-            <button type="button" class="primary" id="open-checkout">Continue to checkout <span aria-hidden="true">→</span></button>
+            <button type="button" class="primary" id="open-checkout" data-loading="Preparing checkout…">Continue to checkout <span aria-hidden="true">→</span></button>
           </footer>
         </div>
         <div id="checkout-view" hidden>
@@ -115,5 +115,6 @@
       </section>
     </div>
   </main>
+  <div id="action-status" class="visually-hidden" role="status"></div>
 </body>
 </html>

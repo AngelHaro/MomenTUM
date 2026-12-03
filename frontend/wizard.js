@@ -167,9 +167,15 @@ async function request(path, body) {
 
 const sessionPath = () => 'sessions/' + encodeURIComponent(session.session_id);
 
-async function action(area, work) {
+async function action(area, work, button) {
   const wizard = document.querySelector("main");
   if (wizard.inert) return;
+  const originalLabel = button && [...button.childNodes];
+  if (button) {
+    button.disabled = true;
+    button.textContent = button.dataset.loading;
+    $("action-status").textContent = button.dataset.loading;
+  }
   wizard.inert = true;
   wizard.setAttribute("aria-busy", "true");
   showError(area);
@@ -178,6 +184,11 @@ async function action(area, work) {
   } catch (error) {
     showError(area, error.message);
   } finally {
+    if (button) {
+      button.replaceChildren(...originalLabel);
+      button.disabled = false;
+      $("action-status").textContent = "";
+    }
     wizard.inert = false;
     wizard.removeAttribute("aria-busy");
     focusHeading();
@@ -238,7 +249,7 @@ $("brief-form").addEventListener("submit", event => {
       renderSession();
     }
     goTo(1);
-  });
+  }, $("brief-form").querySelector("button[type=submit]"));
 });
 
 $("chat-form").addEventListener("submit", event => {
@@ -274,7 +285,7 @@ $("open-checkout").addEventListener("click", () => action("payment", async () =>
     session = await request(sessionPath() + "/checkout", { option_id: picked, use_test_sandbox: sandbox });
   }
   renderSession();
-}));
+}, $("open-checkout")));
 $("back-to-tiers").addEventListener("click", () => showCheckout(false));
 
 async function verifyPayment() {
