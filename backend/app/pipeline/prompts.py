@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from app.pipeline.pricing import TRAINING_PRICES_USD
+
 VERDA_AND_FINETUNE_PLAYBOOK = """
 === VERDA CLOUD PLATFORM PLAYBOOK (LIVE FIN-01 REGION) ===
 - Training GPUs available on Verda Cloud (https://api.verda.com/v1, FIN-01 with SFS /mnt/one):
@@ -76,6 +78,8 @@ You are conversing with the user during planning BEFORE payment/training:
   * Update `task_spec` and `sample_io_pairs` to reflect EVERY detail of their feedback.
   * Set `io_confirmed: true` ONLY if the user explicitly confirms the sample I/O looks good (or the request sets confirm_io=true).
 - Once `io_confirmed` is true (or if the user is negotiating the 3 priced options, e.g., asking for a cheaper option, faster latency, higher accuracy, or different traffic assumptions):
+  * Customer training prices are fixed in USD: {TRAINING_PRICES_USD}. Never generate a customer price or promise a discount. Hosting is separate.
+  * Set recommended=true on exactly one tier. Compare expected accuracy against the target, model parameter counts, clean training row count and label coverage, and the actual use case. Explain the deciding tradeoff in the recommended option’s tradeoffs field. Treat accuracy ranges as estimates.
   * Design 3 distinct, realistic Verda fine-tuning options (`lean`, `balanced`, `max_accuracy`) that respect the user's budget and traffic profile!
   * Be honest about what works well and what doesn't (e.g., warn if 0.5B will struggle on complex multi-field reasoning, or if 7B exceeds a tiny budget).
   * Choose ONLY real models from our SLM catalog and real GPUs from `V100`, `A100_40GB`, `L40S`, `A100_80GB`, `H100`.

@@ -13,16 +13,22 @@ from app.clients.keenable import KeenableClient
 from app.clients.llm import LLMClient
 from app.config import Settings
 from app.pipeline.curator import DataCurator, audit_seed_data, parse_seed_dataset
-from app.pipeline.planner_agent import _fallback_sample_io, _fallback_task_spec
+from app.pipeline.planner_agent import (
+    _build_three_options,
+    _fallback_sample_io,
+    _fallback_task_spec,
+)
 from app.pipeline.pricing import compute_fixed_pricing
-from app.schemas import UsageProfile
+from app.schemas import SeedAudit, UsageProfile
 
 
-def test_fixed_pricing_guarantees_positive_margin_after_verda_and_creem() -> None:
+@pytest.mark.parametrize(("tier", "price"), [("lean", 50), ("balanced", 100), ("max_accuracy", 200)])
+def test_training_price_and_projected_margin(tier: str, price: int) -> None:
     cfg = Settings(platform_margin_pct=0.35, creem_fee_pct=0.039, creem_fee_fixed_usd=0.40)
     usage = UsageProfile(requests_per_day=10000, avg_output_tokens=150)
 
     p = compute_fixed_pricing(
+        option_id=tier,
         verda_training_usd=4.0,
         keenable_data_usd=0.65,
         kimi_agent_usd=0.25,
@@ -32,12 +38,31 @@ def test_fixed_pricing_guarantees_positive_margin_after_verda_and_creem() -> Non
         settings=cfg,
     )
     assert p.base_cogs_usd == 4.9
-    assert p.platform_margin_usd == round(4.9 * 0.35, 2)
-    # Net payout after CREEM fee (3.9% + $0.40) must cover COGS + full 35% margin
-    creem_actual_fee = p.fixed_customer_price_usd * 0.039 + 0.40
-    net_received = p.fixed_customer_price_usd - creem_actual_fee
-    assert net_received >= p.base_cogs_usd + p.platform_margin_usd - 0.02
+    assert p.fixed_customer_price_usd == price
+    assert p.platform_margin_usd == round(price - p.base_cogs_usd - p.boat_hosting_usd
+                                          - p.creem_fee_usd - p.creem_split_fee_usd, 2)
     assert p.estimated_monthly_inference_usd > 0.0
+
+
+@pytest.mark.parametrize("picks", [["lean"], ["balanced"], ["max_accuracy"], [], ["lean", "balanced"]])
+def test_one_recommendation_with_fixed_prices(picks):
+    usage = UsageProfile()
+    proposals = [
+        {"option_id": tier, "recommended": True, "fixed_customer_price_usd": 1, "estimated_gpu_hours": 7}
+        for tier in picks
+    ]
+    options = _build_three_options(
+        task_spec=_fallback_task_spec("Classify support tickets", usage),
+        seed_audit=SeedAudit(), budget_usd=25, usage=usage, settings=Settings(),
+        kimi_proposals=proposals,
+    )
+    assert [(o.label, o.pricing.fixed_customer_price_usd) for o in options] == [
+        ("Small", 50), ("Middle", 100), ("Big", 200)
+    ]
+    selected = [o.option_id for o in options if o.recommended]
+    assert len(selected) == 1
+    if len(picks) == 1:
+        assert selected == picks
 
 
 @pytest.mark.asyncio

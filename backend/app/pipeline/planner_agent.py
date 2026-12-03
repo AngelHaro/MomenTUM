@@ -147,7 +147,7 @@ def _build_three_options(
     settings: Settings,
     kimi_proposals: list[dict[str, Any]] | None = None,
 ) -> list[PlanOption]:
-    """Build 3 Verda-grounded priced options (Lean, Balanced, Max Accuracy) with guaranteed positive margin."""
+    """Build 3 Verda-grounded priced options (Lean, Balanced, Max Accuracy) with flat customer prices."""
     keenable_cost = 0.0 if seed_audit.is_sufficient else 0.65
     data_str_skip = f"Use your {seed_audit.clean_rows} clean seed examples only (skip Keenable · $0 data cost)"
     data_str_enrich = (
@@ -161,8 +161,7 @@ def _build_three_options(
     defaults = [
         {
             "option_id": "lean",
-            "label": "Lean & Ultra-Fast",
-            "recommended": False,
+            "label": "Small",
             "model_id": "Qwen/Qwen2.5-0.5B-Instruct"
             if task_spec.task_type == "classification"
             else "Qwen/Qwen2.5-1.5B-Instruct",
@@ -180,8 +179,7 @@ def _build_three_options(
         },
         {
             "option_id": "balanced",
-            "label": "Balanced · Recommended",
-            "recommended": True,
+            "label": "Middle",
             "model_id": "Qwen/Qwen2.5-1.5B-Instruct"
             if budget_usd < 18.0
             else "Qwen/Qwen2.5-3B-Instruct",
@@ -199,8 +197,7 @@ def _build_three_options(
         },
         {
             "option_id": "max_accuracy",
-            "label": "High-Accuracy Pro",
-            "recommended": False,
+            "label": "Big",
             "model_id": "Qwen/Qwen2.5-3B-Instruct"
             if budget_usd < 25.0
             else "Qwen/Qwen2.5-7B-Instruct",
@@ -249,19 +246,13 @@ def _build_three_options(
         blended_rate = (gpu.spot_hourly_usd * 0.4 + gpu.hourly_usd * 0.6) if use_spot else gpu.hourly_usd
         verda_training_usd = round(max(0.60, est_hours * blended_rate), 2)
 
-        # Keep Lean and Balanced comfortably inside user's max training budget when possible
-        target_cap = budget_usd * (0.60 if oid == "lean" else (0.95 if oid == "balanced" else 1.35))
-        # Reverse-calculate max COGS that stays under target_cap after 35% margin + CREEM fee
-        max_verda_for_cap = max(0.60, (target_cap * 0.94 - 0.40) / (1.0 + settings.platform_margin_pct) - keenable_cost - 0.25)
-        if oid in {"lean", "balanced"} and verda_training_usd > max_verda_for_cap:
-            verda_training_usd = round(max(0.60, max_verda_for_cap), 2)
-
         kimi_cost = round(0.15 if oid == "lean" else (0.28 if oid == "balanced" else 0.45), 2)
         serving_gpu_code = str(ov.get("serving_gpu") or recommend_serving_gpu(slm.params_b).code)
         if serving_gpu_code not in VERDA_GPU_CATALOG:
             serving_gpu_code = "L40S"
 
         pricing = compute_fixed_pricing(
+            option_id=oid,
             verda_training_usd=verda_training_usd,
             keenable_data_usd=keenable_cost,
             kimi_agent_usd=kimi_cost,
@@ -278,8 +269,7 @@ def _build_three_options(
         options.append(
             PlanOption(
                 option_id=oid,
-                label=str(ov.get("label") or base["label"]),
-                recommended=bool(ov.get("recommended", base["recommended"])),
+                label=base["label"],
                 model_id=model_id,
                 model_params_b=slm.params_b,
                 training_gpu=gpu.code,
@@ -301,6 +291,17 @@ def _build_three_options(
                 ),
             )
         )
+    picks = [oid for oid, proposal in prop_by_id.items() if proposal.get("recommended") is True]
+    if len(picks) == 1:
+        selected = picks[0]
+    elif task_spec.task_type == "classification" and task_spec.target_accuracy <= 0.88:
+        selected = "lean"
+    elif seed_audit.is_sufficient and task_spec.target_accuracy > 0.93:
+        selected = "max_accuracy"
+    else:
+        selected = "balanced"
+    best = next(option for option in options if option.option_id == selected)
+    best.recommended = True
     return options
 
 
@@ -483,7 +484,7 @@ class KimiPlannerAgent:
             if not assistant_reply:
                 assistant_reply = (
                     "Sample Input → Output format locked in! I've configured **3 Verda fine-tuning options** below "
-                    "(each with fixed upfront pricing covering Verda compute, data curation, 35% platform margin, and CREEM fees — zero surprise charges). "
+                    "with flat upfront training prices. "
                     "Select an option to pay via CREEM & launch training, or ask me to adjust any constraint."
                 )
         else:

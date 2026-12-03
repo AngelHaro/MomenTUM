@@ -1,10 +1,12 @@
-"""Guaranteed positive-margin pricing & multi-account CREEM split calculator (Boat, Verda, Us + Monthly Recurring)."""
+"""Flat training prices & multi-account CREEM split calculator (Boat, Verda, Us + Monthly Recurring)."""
 
 from __future__ import annotations
 
 from app.clients.verda_cloud import SLM_BY_ID, VERDA_GPU_CATALOG, VerdaGPUSpec
 from app.config import Settings
 from app.schemas import AccountSplitAllocation, PricingBreakdown, UsageProfile
+
+TRAINING_PRICES_USD = {"lean": 50, "balanced": 100, "max_accuracy": 200}
 
 
 def _build_three_way_split(
@@ -76,6 +78,7 @@ def estimate_monthly_inference_usd(
 
 def compute_fixed_pricing(
     *,
+    option_id: str,
     verda_training_usd: float,
     keenable_data_usd: float,
     kimi_agent_usd: float,
@@ -92,21 +95,18 @@ def compute_fixed_pricing(
     base_cogs = round(verda_cost + data_cost + kimi_cost, 2)
 
     margin_pct = settings.platform_margin_pct
-    platform_margin = round(base_cogs * margin_pct, 2)
-    subtotal = round(base_cogs + boat_cost + platform_margin, 2)
-
     split_pct = settings.creem_split_fee_pct if settings.creem_enable_splits else 0.0
     effective_fee_pct = settings.creem_fee_pct + split_pct
 
-    # Gross up CREEM fee (~3.9% + $0.40) + 2% split fee so net payout covers Verda + Boat + Keenable + 35% margin
-    gross = (subtotal + settings.creem_fee_fixed_usd) / max(0.5, 1.0 - effective_fee_pct)
-    fixed_customer_price = round(max(1.50, gross), 2)
+    fixed_customer_price = TRAINING_PRICES_USD[option_id]
     upfront_split, creem_fee, creem_split_fee = _build_three_way_split(
         gross_price_usd=fixed_customer_price,
         verda_target_usd=verda_cost + kimi_cost,
         boat_target_usd=boat_cost,
         settings=settings,
     )
+
+    platform_margin = round(fixed_customer_price - base_cogs - boat_cost - creem_fee - creem_split_fee, 2)
 
     serving_gpu = VERDA_GPU_CATALOG.get(serving_gpu_code) or VERDA_GPU_CATALOG["L40S"]
     monthly_inf, inf_notes = estimate_monthly_inference_usd(
@@ -135,7 +135,7 @@ def compute_fixed_pricing(
         kimi_agent_usd=kimi_cost,
         boat_hosting_usd=boat_cost,
         base_cogs_usd=base_cogs,
-        platform_margin_pct=round(margin_pct * 100.0, 1),
+        platform_margin_pct=round(platform_margin / fixed_customer_price * 100, 1),
         platform_margin_usd=platform_margin,
         creem_fee_usd=creem_fee,
         creem_split_fee_usd=creem_split_fee,

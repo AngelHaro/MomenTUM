@@ -19,7 +19,7 @@ Build a full-stack autonomous Small Language Model (SLM) fine-tuning and deploym
 - **Interactive Frontend Planning Agent (Powered by Kimi K3.1 Pro)**:
   - Inspects the user's inputs and seed data, then asks targeted clarifying questions back to optimally configure data curation, model choice, and fine-tuning.
   - **Input/Output Confirmation Step**: Generates 3–4 concrete sample `Input → Output` pairs representing the exact expected behavior and form factor, and asks the user to confirm them or give feedback on what should be changed (schema fields, tone, length, edge cases, language, etc.). Iterate until the user confirms.
-  - **3 Priced Options**: Once confirmed, presents 3 selectable fine-tuning plans (e.g., Lean/Fast, Balanced Recommended, High-Accuracy) grounded in real Verda GPU specs/rates, open-weight SLM capabilities/VRAM limits, and data requirements. Each option must clearly display:
+  - **3 Priced Options**: Once confirmed, presents 3 selectable fine-tuning plans (Small, Middle and Big) grounded in real Verda GPU specs/rates, open-weight SLM capabilities/VRAM limits, and data requirements. Each option must clearly display:
     - Base SLM model & parameter count
     - Training compute cost (Verda GPU type + small pilot / full run plan)
     - Data curation cost (Keenable + Kimi agent curation — `$0` if user seed data is already sufficient)
@@ -28,12 +28,10 @@ Build a full-stack autonomous Small Language Model (SLM) fine-tuning and deploym
     - **Fixed upfront customer price (USD)**
   - **Negotiation Loop**: Before paying, the user can ask follow-up questions in chat to adjust constraints (e.g., lower cost, lower latency, higher traffic, different model size) and regenerate the 3 options. Kimi must stay grounded in what models/GPUs are actually available on Verda, what works well for each task type, and what does not.
 
-### 2. Fixed Upfront Pricing, Markup & LIVE CREEM Checkout
-- **Pricing & Unit Economics Formula** (guaranteeing positive margin on every job):
-  - `base_cogs = verda_training_compute_cost + keenable_data_cost + kimi_orchestration_token_cost`
-  - `platform_margin = base_cogs * 0.35` (35% platform markup)
-  - `creem_fee` = grossed-up coverage for CREEM processing fee (`~3.9% + $0.40`)
-  - `fixed_customer_price = base_cogs + platform_margin + creem_fee`
+### 2. Flat Training Prices and CREEM Checkout
+
+Small costs $50, Middle costs $100 and Big costs $200 per training job. Kimi recommends one tier using the use case, model size, expected accuracy and training data. Internal cost estimates determine the projected margin. Hosting is priced separately.
+
 - **No Unforeseen Price Changes**: All planning happens during the chat before checkout so the customer pays one fixed upfront price via **LIVE CREEM Checkout** (create fixed-price product + checkout session via CREEM API, verify payment via CREEM webhook / checkout status API before starting compute).
 - **Early-Stopping Margin Rule**: If mid-training early stopping finishes under the estimated GPU time, the customer still pays the fixed quoted price (zero surprise bills) and the saved Verda compute stays as additional platform margin.
 - **Internal Verda Billing Ledger**: Track collected CREEM revenue, CREEM fees, and accrued Verda GPU & Kimi token costs across all customer jobs so we can reconcile and pay Verda for accrued compute.

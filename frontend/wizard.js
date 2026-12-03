@@ -292,6 +292,7 @@ function showTiers(options) {
         : `Verda GPU + Boat orchestration included`;
       for (const text of [
         `Train ${option.model_id} on Verda ${option.training_gpu}`,
+        ...(option.recommended ? [option.tradeoffs] : []),
         splitLine,
         `Managed hosting: ${money.format(monthlyPrice)}/mo (${dailyRequests.toLocaleString("en-US")} req/day)`,
       ]) {
