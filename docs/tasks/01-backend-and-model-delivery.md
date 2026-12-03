@@ -1,17 +1,24 @@
 # Person 1 · Training, data and model delivery
 
-[MomenTUM main at edcc1c9](https://github.com/JuliGH6/MomenTUM/tree/edcc1c9) · Implementation plan only
+[MomenTUM](https://github.com/JuliGH6/MomenTUM) · Parallel implementation plan
 
-## Agree once, then work in parallel
+## Start together
 
-Spend 30 minutes agreeing on these proposed additions to the existing API. Person 1 owns backend changes. Person 2 owns the browser experience and can start with fixtures immediately. Preserve existing clients and the adapter ZIP.
+Start from the same main commit. Person 1 owns backend, API schemas, training, exports and agent instructions. Person 2 owns browser behavior, API integration and functional browser tests. Person 3 owns interface design, markup, CSS, assets and visual accessibility tests. Send cross-owner changes to the owner.
 
-- **Progress** — Use the same snapshot for polling and server-sent events. Include run ID, increasing revision, state, stage number and count, stage label, overall percentage, last heartbeat and actionable error. Ignore stale revisions. Only successful completion earns 100%.
-- **Deployment** — Agree on deployment ID, readiness, endpoint, console link and error fields. Starting a deployment twice for the same request must reuse the original result.
-- **Mac export** — Report availability separately from training. Return state (unavailable, preparing, ready or failed), compatibility, byte size, checksum, download URL when ready and a reason when unavailable. Export failure must leave the original download usable.
-- **Integration** — Share fixtures for running, stale, failed and complete jobs on day one. Before release, use the same real training run to verify paid return, completion, Verda inference and offline Mac inference. Record run ID, timings and redacted evidence. Use test payments and agreed compute limits.
+On day one, agree on sample responses and a list of DOM IDs, state attributes and accessible labels. Person 2 publishes fixtures for pending payment, running, stale, failed, completed, exporting and hosted states. Person 3 can start with static mockups while Person 1 measures startup and Person 2 reproduces bugs. Preserve existing hooks during the redesign.
 
-**Branch** `feature/pipeline-optimization` · Own backend, API schemas, training images, export tooling, agent documentation and backend tests. Keep frontend edits with Person 2.
+- **Progress** — Polling and events share run ID, increasing revision, state, stage number/count, label, overall percentage, heartbeat and error. Reserve 100% for confirmed completion.
+- **Hosting** — One activation creates one deployment. Return ID, state, verified usage rates and units, endpoint, console URL and error. Restore the same deployment on refresh.
+- **Mac export** — Report state, compatibility, size, checksum, URL and failure reason separately from training. Keep the adapter ZIP available.
+- **Integration** — Use one real run to verify payment return, training, Verda inference and offline Mac inference. Use test payments and agreed compute limits. Record redacted evidence and clean up test resources.
+
+**Branch** `feature/pipeline-optimization`. Publish sample API responses and timing baselines first. Send contract updates to both frontend leads.
+
+### Verda usage billing · P0
+
+- [ ] Trace the current recurring subscription and deployment paths. Make hosting one idempotent activation. Reconcile verified usage records with billing, deduplicate retries and expose rates, billing units and estimates separately from the fixed training charge.
+- [ ] Test zero usage, duplicate events, failed activation and restored deployments. Document any provider limitation before enabling charges. Supply a verified console URL for the deployed resource.
 
 ## 1. Resolve the 6/6 stall and support Verda output · P0
 

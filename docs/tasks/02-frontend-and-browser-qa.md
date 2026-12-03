@@ -1,17 +1,29 @@
-# Person 2 · Checkout, results and real-browser QA
+# Person 2 · Customer flows and functional browser testing
 
-[MomenTUM main at edcc1c9](https://github.com/JuliGH6/MomenTUM/tree/edcc1c9) · Implementation plan only
+[MomenTUM](https://github.com/JuliGH6/MomenTUM) · Parallel implementation plan
 
-## Agree once, then work in parallel
+## Start together
 
-Spend 30 minutes agreeing on these proposed additions to the existing API. Person 1 owns backend changes. Person 2 owns the browser experience and can start with fixtures immediately. Preserve existing clients and the adapter ZIP.
+Start from the same main commit. Person 1 owns backend, API schemas, training, exports and agent instructions. Person 2 owns browser behavior, API integration and functional browser tests. Person 3 owns interface design, markup, CSS, assets and visual accessibility tests. Send cross-owner changes to the owner.
 
-- **Progress** — Use the same snapshot for polling and server-sent events. Include run ID, increasing revision, state, stage number and count, stage label, overall percentage, last heartbeat and actionable error. Ignore stale revisions. Only successful completion earns 100%.
-- **Deployment** — Agree on deployment ID, readiness, endpoint, console link and error fields. Starting a deployment twice for the same request must reuse the original result.
-- **Mac export** — Report availability separately from training. Return state (unavailable, preparing, ready or failed), compatibility, byte size, checksum, download URL when ready and a reason when unavailable. Export failure must leave the original download usable.
-- **Integration** — Share fixtures for running, stale, failed and complete jobs on day one. Before release, use the same real training run to verify paid return, completion, Verda inference and offline Mac inference. Record run ID, timings and redacted evidence. Use test payments and agreed compute limits.
+On day one, agree on sample responses and a list of DOM IDs, state attributes and accessible labels. Person 2 publishes fixtures for pending payment, running, stale, failed, completed, exporting and hosted states. Person 3 can start with static mockups while Person 1 measures startup and Person 2 reproduces bugs. Preserve existing hooks during the redesign.
 
-**Branch** `feature/customer-experience` · Own `frontend/`, browser tests and checkout branding. Send backend findings to Person 1 with reproduction steps and redacted request details.
+- **Progress** — Polling and events share run ID, increasing revision, state, stage number/count, label, overall percentage, heartbeat and error. Reserve 100% for confirmed completion.
+- **Hosting** — One activation creates one deployment. Return ID, state, verified usage rates and units, endpoint, console URL and error. Restore the same deployment on refresh.
+- **Mac export** — Report state, compatibility, size, checksum, URL and failure reason separately from training. Keep the adapter ZIP available.
+- **Integration** — Use one real run to verify payment return, training, Verda inference and offline Mac inference. Use test payments and agreed compute limits. Record redacted evidence and clean up test resources.
+
+Use **Claude Opus 5.5** as lead with **Sonnet subagents**. Give each subagent its own worktree and the scope below. The lead owns integration, resolves conflicts and verifies the combined result before merging. Each subagent returns changed files, tests, evidence and blockers. Use the shared contract above for cross-team requests.
+
+**Branch** `feature/customer-experience`. Own `frontend/wizard.js`, `frontend/app.js`, functional browser tests and fixtures. Coordinate dynamic markup with Person 3. The lead integrates all edits to wizard.js.
+
+| Sonnet assignment | Deliverable |
+|---|---|
+| Payment and restore | Isolated session restoration logic, payment test cases and Creem return handling |
+| Run and hosting state | Progress, deployment and export state transitions in a separate module with tests |
+| Browser journeys | Functional Playwright suite, fixtures and feature coverage matrix |
+
+Include the selected plan, fixed charge and optional usage estimate in checkout data. Verify the amount and billing terms through payment and receipt. Give Person 3 the real data and state hooks for each screen.
 
 ## 1. Restore the correct page after payment · P0
 
@@ -26,7 +38,7 @@ Spend 30 minutes agreeing on these proposed additions to the existing API. Perso
 
 ### One hosting action and usage-based pricing
 
-- [ ] Replace the separate Hosting and Push to Verda options with one **Host on Verda** section and one action. Explain that deploying the model starts hosting. Keep local downloads independent.
+- [ ] Wire Person 3’s unified hosting view in place of the separate Hosting and Push to Verda options with one **Host on Verda** section and one action. Explain that deploying the model starts hosting. Keep local downloads independent.
 - [ ] Separate the fixed training charge from usage-based hosting. Show verified billing units and rates before activation. Label any monthly projection as an estimate and state the usage assumptions. Check the existing subscription flow with Person 1. Reconcile any fixed recurring charge with actual metering before release. Never present a fixed charge as usage-based.
 - [ ] On click, immediately replace the action with **Starting…**, then **Deploying…**. Track the deployment ID until ready or failed. When ready, show **Live**, endpoint and console controls. Remove the original push button and any lingering “Deploy” label. Restore this state after refresh.
 - [ ] If status updates stop, recheck the existing deployment before offering a retry. Show an actionable error for a confirmed failure. Test double-clicks, slow responses, reconnects and refreshes. Verify a single deployment and billing activation.
@@ -56,24 +68,14 @@ The report does not uniquely identify the control. Trace both the final wizard a
 
 ## 4. Add Download for Mac · P0
 
-- [ ] Add a prominent **Download for Mac** action beside **Download adapter ZIP** on results surfaces. Explain that the Mac package includes the trained model and local app.
+- [ ] Connect Person 3’s **Download for Mac** action beside **Download adapter ZIP** on results surfaces. Explain that the Mac package includes the trained model and local app.
 - [ ] Show supported chip, minimum macOS, memory, disk space and download size from server metadata. Show preparing, ready, retry and unsupported states independently of training progress.
 - [ ] Give concise instructions to open the disk image, launch the app and enter a prompt. Avoid sending users to Terminal or asking them to disable macOS protections.
 - [ ] Test preparation, refresh, failed export, retry, successful download and original ZIP fallback. Verify downloaded size and checksum against the release candidate.
 
 **Done when** a tester downloads from the browser on a clean supported Mac, opens the app normally and gets an offline answer without installing dependencies. Record the native launch separately from browser automation.
 
-## 5. Improve Creem checkout · P1
-
-The application opens a [Creem-hosted checkout URL](https://docs.creem.io/skills/creem-api/REFERENCE). The pre-payment and return screens belong to MomenTUM.
-
-- [ ] Inventory available dashboard branding options and supported checkout layouts. Document provider-controlled limitations before redesigning.
-- [ ] Preview logo, colors, product title and description in test mode. Coordinate product metadata changes with Person 1.
-- [ ] Redesign the order summary around the selected model, fixed charge, estimated duration and optional usage-based Verda hosting. Match checkout and return screens on mobile and desktop.
-
-**Done when** the amount and billing frequency agree across the plan, checkout and receipt. Capture desktop and mobile screenshots of success, cancellation and failure.
-
-## 6. Cover every feature in a real browser · Start on day one
+## 5. Cover every feature in a real browser · Start on day one
 
 Keep `scripts/e2e_web_functional_suite.py` as complementary HTTP coverage. Build a Playwright suite and inventory every visible action on both the wizard and Studio. Map each to a test ID, expected result, browser, status and evidence.
 
