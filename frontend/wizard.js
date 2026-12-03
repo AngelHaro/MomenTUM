@@ -6,7 +6,32 @@ const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD
 let currentStep = 0;
 let brief;
 let session;
+let currentRun;
 let stream;
+let pollTimer;
+let pendingTimer;
+
+const STAGE_HINTS = {
+  brief: [
+    [0, "Analyzing your task & traffic profile with Kimi K3.1 Pro…"],
+    [4, "Designing strict Input → Output schema & 3 sample pairs…"],
+    [10, "Running quality checks on examples…"],
+  ],
+  approve: [
+    [0, "Matching base SLMs & Verda GPUs to your budget…"],
+    [5, "Calculating CREEM splits (Verda · Boat · VerdaForge) & monthly plans…"],
+    [11, "Finalizing 3 fixed-price quotes…"],
+  ],
+  chat: [
+    [0, "Updating examples & plan with Kimi K3.1 Pro…"],
+    [6, "Regenerating refined Input → Output pairs…"],
+  ],
+  checkout: [[0, "Creating CREEM checkout & attaching 3-way revenue split…"]],
+  verify: [[0, "Checking payment status with CREEM…"]],
+  train: [[0, "Starting strict real-data curation & acquiring Verda GPU…"]],
+  deploy: [[0, "Provisioning Verda Serverless vLLM container & API key…"]],
+  subscribe: [[0, "Creating recurring monthly CREEM subscription & split…"]],
+};
 
 function readBrief() {
   return {
@@ -23,8 +48,24 @@ function briefChanged() {
   return Object.keys(draft).some((field) => draft[field] !== brief?.[field]);
 }
 
+function selectedOption() {
+  if (!session?.options?.length) return null;
+  return (
+    session.options.find((o) => o.option_id === session.selected_option_id) ||
+    session.options.find((o) => o.recommended) ||
+    session.options[0]
+  );
+}
+
 function updateNavigation() {
-  const reached = session?.checkout_status === "completed" ? 3 : session?.options.length ? 2 : brief ? 1 : 0;
+  const reached =
+    session?.checkout_status === "completed"
+      ? 3
+      : session?.options?.length
+        ? 2
+        : brief
+          ? 1
+          : 0;
   steps.forEach((button, index) => {
     button.disabled = index > reached || (currentStep === 0 && index > 0 && briefChanged());
     if (index === currentStep) button.setAttribute("aria-current", "step");
@@ -35,7 +76,7 @@ function updateNavigation() {
 function goTo(step) {
   if (step === currentStep || steps[step].disabled) return;
   panes[currentStep].hidden = true;
-  panes[step].style.setProperty("--slide-from", step > currentStep ? "24px" : "-24px");
+  panes[step].style.setProperty("--slide-from", step > currentStep ? "20px" : "-20px");
   panes[step].hidden = false;
   currentStep = step;
   updateNavigation();
@@ -44,6 +85,7 @@ function goTo(step) {
 
 function showError(area, message = "") {
   const error = $(`${area}-error`);
+  if (!error) return;
   error.textContent = message;
   error.hidden = !message;
 }
@@ -57,10 +99,11 @@ function addMessage(text, fromUser = false) {
 }
 
 function focusHeading() {
-  const heading = currentStep === 2 && !$("checkout-view").hidden
-    ? $("checkout-title")
-    : panes[currentStep].querySelector("h1");
-  heading.focus({ preventScroll: true });
+  const heading =
+    currentStep === 2 && !$("checkout-view").hidden
+      ? $("checkout-title")
+      : panes[currentStep].querySelector("h1");
+  heading?.focus({ preventScroll: true });
 }
 
 function toggleEdits(open) {
@@ -70,112 +113,69 @@ function toggleEdits(open) {
   if (open) $("answer").focus();
 }
 
-function showExamples() {
-  $("examples").replaceChildren(...session.sample_io_pairs.map(({ input_text: input, output_text: output }, index) => {
-    const row = document.createElement("article");
-    row.className = "example";
-    row.setAttribute("aria-label", `Example ${index + 1}`);
-    for (const [label, value] of [["Input", input], ["Output", output]]) {
-      const field = document.createElement("div");
-      const heading = document.createElement("h2");
-      heading.textContent = label;
-      const text = document.createElement("p");
-      text.textContent = value;
-      field.append(heading, text);
-      row.append(field);
+function startPendingBanner(hintKey, fallbackText) {
+  clearInterval(pendingTimer);
+  const hints = STAGE_HINTS[hintKey] || [[0, fallbackText || "Working…"]];
+  const started = Date.now();
+  const tick = () => {
+    const sec = Math.floor((Date.now() - started) / 1000);
+    let label = hints[0][1];
+    for (const [atSec, text] of hints) {
+      if (sec >= atSec) label = text;
     }
-    return row;
-  }));
+    $("pending-text").textContent = label;
+    $("pending-elapsed").textContent = `${sec}s`;
+  };
+  tick();
+  $("pending-banner").hidden = false;
+  pendingTimer = setInterval(tick, 500);
 }
 
-function showCheckout(open) {
-  $("tiers-view").hidden = open;
-  $("checkout-view").hidden = !open;
-  if (currentStep === 2) {
-    const view = open ? $("checkout-view") : $("tiers-view");
-    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      view.animate(
-        [{ opacity: 0, transform: `translateX(${open ? 24 : -24}px)` }, { opacity: 1, transform: "translateX(0)" }],
-        { duration: 200, easing: "ease-out" },
-      );
-    }
-    focusHeading();
-  }
-}
-
-function showTiers(options) {
-  $("tiers").replaceChildren(...options.map((option) => {
-    const label = document.createElement("label");
-    label.className = "tier";
-    const radio = document.createElement("input");
-    radio.type = "radio";
-    radio.name = "tier";
-    radio.value = option.option_id;
-    radio.checked = session.selected_option_id ? session.selected_option_id === option.option_id : option.recommended;
-    const caption = document.createElement("div");
-    caption.textContent = option.label;
-    const details = document.createElement("ul");
-    details.className = "tier-details";
-    const dailyRequests = Number(brief.requestsPerDay);
-    const monthlyCost = option.pricing.estimated_monthly_inference_usd;
-    for (const text of [
-      `Train ${option.model_id} on ${option.training_gpu}`,
-      `Run on Verda: ~${money.format(monthlyCost)}/month at ${dailyRequests.toLocaleString("en-US")} requests/day`,
-    ]) {
-      const item = document.createElement("li");
-      item.textContent = text;
-      details.append(item);
-    }
-    caption.append(details);
-    const price = document.createElement("strong");
-    price.textContent = money.format(option.pricing.fixed_customer_price_usd);
-    label.append(radio, caption, price);
-    return label;
-  }));
-  showCheckout(false);
-}
-
-function showProgress(percent, label) {
-  $("progress").value = percent;
-  $("percent").textContent = `${percent}%`;
-  if ($("status-label").textContent !== label) $("status-label").textContent = label;
-}
-
-steps.forEach((button, index) => button.addEventListener("click", () => goTo(index)));
-document.querySelectorAll("[data-back]").forEach((button) => {
-  button.addEventListener("click", () => goTo(Number(button.dataset.back)));
-});
-for (const id of ["task", "equipment", "inference-budget", "requests-per-day", "training-data"]) {
-  $(id).addEventListener("input", updateNavigation);
+function stopPendingBanner() {
+  clearInterval(pendingTimer);
+  $("pending-banner").hidden = true;
 }
 
 async function request(path, body) {
-  const response = await fetch('/api/v1/' + path, body === undefined ? {} : {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const result = await response.json();
+  const response = await fetch(
+    "/api/v1/" + path,
+    body === undefined
+      ? {}
+      : {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        },
+  );
+  const text = await response.text();
+  let result = {};
+  try {
+    result = text ? JSON.parse(text) : {};
+  } catch {
+    result = { detail: text };
+  }
   if (!response.ok) {
     const detail = Array.isArray(result.detail)
-      ? result.detail.map(item => item.msg).join(". ")
+      ? result.detail.map((item) => item.msg).join(". ")
       : result.detail;
     throw new Error(detail || response.statusText);
   }
   return result;
 }
 
-const sessionPath = () => 'sessions/' + encodeURIComponent(session.session_id);
+const sessionPath = () => "sessions/" + encodeURIComponent(session.session_id);
 
-async function action(area, work, button) {
+async function action(area, work, button, hintKey) {
   const wizard = document.querySelector("main");
   if (wizard.inert) return;
-  const originalLabel = button && [...button.childNodes];
+  const originalLabel = button ? [...button.childNodes] : null;
+  const loadingLabel = button?.dataset?.loading || "Working…";
   if (button) {
     button.disabled = true;
-    button.textContent = button.dataset.loading;
-    $("action-status").textContent = button.dataset.loading;
+    button.textContent = loadingLabel;
+    $("action-status").textContent = loadingLabel;
   }
+  startPendingBanner(hintKey, loadingLabel);
   wizard.inert = true;
   wizard.setAttribute("aria-busy", "true");
   showError(area);
@@ -184,130 +184,230 @@ async function action(area, work, button) {
   } catch (error) {
     showError(area, error.message);
   } finally {
-    if (button) {
+    stopPendingBanner();
+    if (button && originalLabel) {
       button.replaceChildren(...originalLabel);
       button.disabled = false;
       $("action-status").textContent = "";
     }
     wizard.inert = false;
     wizard.removeAttribute("aria-busy");
-    focusHeading();
   }
+}
+
+function showExamples() {
+  $("examples").replaceChildren(
+    ...(session.sample_io_pairs || []).map(({ input_text: input, output_text: output }, index) => {
+      const row = document.createElement("article");
+      row.className = "example";
+      row.setAttribute("aria-label", `Example ${index + 1}`);
+      for (const [label, value] of [
+        ["Input", input],
+        ["Output", output],
+      ]) {
+        const field = document.createElement("div");
+        const heading = document.createElement("h2");
+        heading.textContent = label;
+        const text = document.createElement("p");
+        text.textContent = value;
+        field.append(heading, text);
+        row.append(field);
+      }
+      return row;
+    }),
+  );
+}
+
+function showCheckout(open) {
+  $("tiers-view").hidden = open;
+  $("checkout-view").hidden = !open;
+  if (currentStep === 2) focusHeading();
+}
+
+function renderSplitCard(option) {
+  const box = $("split-card");
+  if (!option?.pricing?.upfront_split) {
+    box.hidden = true;
+    return;
+  }
+  const sp = option.pricing.upfront_split;
+  const splitBadge = session.creem_split_id ? ` · Split ID: ${session.creem_split_id}` : "";
+  box.hidden = false;
+  box.innerHTML = "";
+  const title = document.createElement("div");
+  title.innerHTML = `<strong>Automatic CREEM 3-Account Revenue Split</strong><span class="subtle-line">${splitBadge}</span>`;
+  const grid = document.createElement("div");
+  grid.className = "split-grid";
+  for (const [who, acct, usd, pct] of [
+    ["Verda Compute", sp.verda_account, sp.verda_amount_usd, sp.verda_pct],
+    ["Boat Cloud", sp.boat_account, sp.boat_amount_usd, sp.boat_pct],
+    ["VerdaForge (Us)", sp.us_account, sp.us_amount_usd, sp.us_pct],
+  ]) {
+    const pill = document.createElement("div");
+    pill.className = "split-pill";
+    const top = document.createElement("span");
+    top.textContent = `${who} (${pct}%)`;
+    const val = document.createElement("strong");
+    val.textContent = money.format(usd);
+    const sub = document.createElement("span");
+    sub.textContent = acct;
+    pill.append(top, val, sub);
+    grid.append(pill);
+  }
+  box.append(title, grid);
+}
+
+function showTiers(options) {
+  const dailyRequests = Number(brief?.requestsPerDay || session?.request?.usage?.requests_per_day || 1000);
+  $("tiers").replaceChildren(
+    ...options.map((option) => {
+      const label = document.createElement("label");
+      label.className = "tier";
+      const radio = document.createElement("input");
+      radio.type = "radio";
+      radio.name = "tier";
+      radio.value = option.option_id;
+      radio.checked = session.selected_option_id
+        ? session.selected_option_id === option.option_id
+        : option.recommended;
+
+      const caption = document.createElement("div");
+      const titleRow = document.createElement("div");
+      titleRow.className = "tier-title";
+      titleRow.textContent = option.label;
+      if (option.recommended) {
+        const rec = document.createElement("span");
+        rec.className = "badge";
+        rec.textContent = "Recommended";
+        titleRow.append(rec);
+      }
+
+      const details = document.createElement("ul");
+      details.className = "tier-details";
+      const monthlyPrice =
+        option.pricing.monthly_subscription_price_usd || option.pricing.estimated_monthly_inference_usd;
+      const sp = option.pricing.upfront_split;
+      const splitLine = sp
+        ? `CREEM split → Verda ${money.format(sp.verda_amount_usd)} · Boat ${money.format(sp.boat_amount_usd)} · Us ${money.format(sp.us_amount_usd)}`
+        : `Verda GPU + Boat orchestration included`;
+      for (const text of [
+        `Train ${option.model_id} on Verda ${option.training_gpu}`,
+        splitLine,
+        `Managed hosting: ${money.format(monthlyPrice)}/mo (${dailyRequests.toLocaleString("en-US")} req/day)`,
+      ]) {
+        const item = document.createElement("li");
+        item.textContent = text;
+        details.append(item);
+      }
+      caption.append(titleRow, details);
+
+      const priceCol = document.createElement("div");
+      priceCol.className = "tier-price-col";
+      const price = document.createElement("strong");
+      price.textContent = money.format(option.pricing.fixed_customer_price_usd);
+      const sub = document.createElement("small");
+      sub.textContent = `+ ${money.format(monthlyPrice)}/mo host`;
+      priceCol.append(price, sub);
+
+      label.append(radio, caption, priceCol);
+      return label;
+    }),
+  );
+  showCheckout(false);
+}
+
+function renderMonthlyCard() {
+  const option = selectedOption();
+  if (!option || !session) return;
+  const monthlyUsd =
+    session.subscription_monthly_usd ||
+    option.pricing.monthly_subscription_price_usd ||
+    option.pricing.estimated_monthly_inference_usd;
+  const ms = option.pricing.monthly_split;
+  $("monthly-title").textContent = `Monthly Managed Hosting · ${money.format(monthlyUsd)}/mo`;
+  $("monthly-split-note").textContent = ms
+    ? `Recurring CREEM split each month → Verda ${money.format(ms.verda_amount_usd)} (${ms.verda_pct}%) · Boat ${money.format(ms.boat_amount_usd)} (${ms.boat_pct}%) · Us ${money.format(ms.us_amount_usd)} (${ms.us_pct}%)${session.subscription_split_id ? " · " + session.subscription_split_id : ""}`
+    : "Recurring monthly billing via CREEM.";
+
+  const st = session.subscription_status || "none";
+  $("monthly-status-pill").textContent =
+    st === "active" ? "Active subscription" : st === "pending" ? "Checkout pending" : "Optional";
+  $("start-monthly-btn").hidden = st === "active";
+  $("start-monthly-btn").textContent =
+    st === "pending" ? "Recreate monthly checkout" : `Subscribe ${money.format(monthlyUsd)}/mo`;
+  $("step4-sub-link").hidden = st !== "pending" || !session.subscription_checkout_url;
+  $("step4-sub-link").href = session.subscription_checkout_url || "";
+  $("step4-sub-verify").hidden = st !== "pending";
+  $("step4-sub-sandbox").hidden = st !== "pending" || session.creem_mode !== "test_sandbox";
+}
+
+function renderDeployment(dep) {
+  if (!dep) {
+    $("deployment-card").hidden = true;
+    return;
+  }
+  $("deployment-card").hidden = false;
+  $("deploy-status-pill").textContent = dep.status || "deploying";
+  $("deploy-api-url").textContent = dep.chat_completions_url;
+  $("deploy-api-key").textContent = dep.api_key;
+  $("deploy-verda-link").textContent = dep.verda_container_url;
+  $("deploy-verda-link").href = dep.verda_container_url;
+  $("deploy-console-link").href = dep.verda_console_url;
+  $("deploy-curl").textContent =
+    `curl -X POST "${dep.chat_completions_url}" \\\n` +
+    `  -H "Authorization: Bearer ${dep.api_key}" \\\n` +
+    `  -H "Content-Type: application/json" \\\n` +
+    `  -d '{"model":"${dep.model_name}","messages":[{"role":"user","content":"Test sample request"}]}'`;
 }
 
 function renderSession() {
   showExamples();
   $("chat").replaceChildren();
-  for (const turn of session.messages) addMessage(turn.content, turn.role === "user");
-  $("chat").hidden = !session.messages.length;
-  $("revise").hidden = Boolean(session.checkout_id);
+  for (const turn of session.messages || []) addMessage(turn.content, turn.role === "user");
+  $("chat").hidden = !(session.messages || []).length;
+  $("revise").hidden = Boolean(session.checkout_id && session.checkout_status === "completed");
   toggleEdits(false);
-  if (session.options.length) showTiers(session.options);
+
+  if (session.options?.length) showTiers(session.options);
   if (session.checkout_id) {
-    const option = session.options.find(o => o.option_id === session.selected_option_id);
+    const option = selectedOption();
     $("price").textContent = option ? money.format(option.pricing.fixed_customer_price_usd) : "";
+    renderSplitCard(option);
     $("creem-link").href = session.checkout_url || "";
     $("creem-link").hidden = session.checkout_status !== "pending" || !session.checkout_url;
+    $("sandbox-pay").hidden =
+      session.checkout_status !== "pending" || session.creem_mode !== "test_sandbox";
     $("sandbox").checked = session.creem_mode === "test_sandbox";
+
+    const hasSub = Boolean(session.subscription_checkout_id);
+    $("sub-checkout-box").hidden = !hasSub;
+    if (hasSub) {
+      $("sub-checkout-summary").textContent =
+        session.subscription_status === "active"
+          ? `Monthly hosting active (${money.format(session.subscription_monthly_usd)}/mo)`
+          : `Monthly hosting subscription: ${money.format(session.subscription_monthly_usd)}/mo (${session.subscription_status})`;
+      $("creem-sub-link").href = session.subscription_checkout_url || "";
+      $("creem-sub-link").hidden = session.subscription_status !== "pending";
+      $("sandbox-sub-pay").hidden =
+        session.subscription_status !== "pending" || session.creem_mode !== "test_sandbox";
+    }
     showCheckout(session.checkout_status !== "expired");
   }
+  renderMonthlyCard();
   updateNavigation();
 }
 
-$("brief-form").addEventListener("submit", event => {
-  event.preventDefault();
-  action("brief", async () => {
-    if (briefChanged()) {
-      const draft = readBrief();
-      const seed = draft.trainingFile ? await draft.trainingFile.text() : null;
-      if (seed && Array.from(seed).length > 1000000) throw new Error("Training data exceeds the limit of one million characters.");
-      // A file input cannot be restored after a page reload. Retain the saved seed on edits.
-      const saved = session?.request;
-      session = await request("sessions", {
-        prompt: draft.task,
-        usage: {
-          requests_per_day: Number(draft.requestsPerDay),
-          inference_budget_usd_per_month: Number(draft.inferenceBudget),
-          own_compute_notes: draft.equipment,
-        },
-        seed_data: seed ?? (brief && !brief.trainingFile ? saved?.seed_data : null),
-        seed_data_format: "auto",
-      });
-      stream?.close();
-      brief = draft;
-      const url = new URL(location.href);
-      url.search = new URLSearchParams({ session_id: session.session_id });
-      history.replaceState(null, "", url);
-      $("delivery").hidden = true;
-      $("train").hidden = false;
-      $("train").disabled = false;
-      $("train").textContent = "Train";
-      $("logs").replaceChildren();
-      $("answer").value = "";
-      showProgress(0, "Ready to train");
-      for (const area of ["consult", "payment", "train"]) showError(area);
-      renderSession();
-    }
-    goTo(1);
-  }, $("brief-form").querySelector("button[type=submit]"));
-});
-
-$("chat-form").addEventListener("submit", event => {
-  event.preventDefault();
-  const message = $("answer").value.trim();
-  if (!message) return;
-  action("consult", async () => {
-    session = await request(sessionPath() + "/chat", { message });
-    $("answer").value = "";
-    renderSession();
-  });
-});
-$("answer").addEventListener("keydown", event => {
-  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
-    event.preventDefault();
-    $("chat-form").requestSubmit();
-  }
-});
-$("revise").addEventListener("click", () => toggleEdits($("chat-form").hidden));
-$("approve").addEventListener("click", () => action("consult", async () => {
-  if (!session.options.length) session = await request(sessionPath() + "/confirm-io", {});
-  renderSession();
-  goTo(2);
-}));
-
-$("open-checkout").addEventListener("click", () => action("payment", async () => {
-  if (session.checkout_status === "completed") return goTo(3);
-  const picked = $("tiers").querySelector("input:checked")?.value;
-  if (!picked) throw new Error("Choose a plan to continue.");
-  const sandbox = $("sandbox").checked;
-  if (session.checkout_status !== "pending" || picked !== session.selected_option_id ||
-      sandbox !== (session.creem_mode === "test_sandbox")) {
-    session = await request(sessionPath() + "/checkout", { option_id: picked, use_test_sandbox: sandbox });
-  }
-  renderSession();
-}, $("open-checkout")));
-$("back-to-tiers").addEventListener("click", () => showCheckout(false));
-
-async function verifyPayment() {
-  session = await request(sessionPath() + "/checkout/status");
-  renderSession();
-  if (session.checkout_status === "completed") {
-    goTo(3);
-    if (session.run_id) watchRun(session.run_id);
-  } else {
-    showError("payment", session.checkout_status === "expired"
-      ? "Checkout expired. Choose a plan to open a new checkout."
-      : "Payment is still pending. Complete checkout in Creem, then check again.");
+function showProgress(percent, label) {
+  const clamped = Math.max(0, Math.min(100, Math.round(percent || 0)));
+  $("progress").value = clamped;
+  $("percent").textContent = `${clamped}%`;
+  if (label && $("status-label").textContent !== label) {
+    $("status-label").textContent = label;
   }
 }
-$("payment-form").addEventListener("submit", event => {
-  event.preventDefault();
-  action("payment", verifyPayment);
-});
 
-function updateProgress(progress) {
-  const label = progress.status_text || "Training";
-  showProgress(Math.round(progress.progress_pct || 0), label);
+function appendLog(label) {
+  if (!label) return;
   const logs = $("logs");
   if (logs.lastElementChild?.textContent !== label) {
     const entry = document.createElement("li");
@@ -317,57 +417,402 @@ function updateProgress(progress) {
   }
 }
 
-function watchRun(runId) {
-  stream?.close();
-  const path = '/api/v1/runs/' + encodeURIComponent(runId);
-  const job = new EventSource(path + '/stream');
-  stream = job;
-  $("train").disabled = true;
-  function snapshot(event) {
-    const run = JSON.parse(event.data);
-    updateProgress(run.progress);
-    if (run.status === "failed") {
-      job.close();
-      showError("train", run.error_message || "Training failed.");
-      $("train").textContent = "Try again";
-      $("train").disabled = false;
-    } else if (run.status === "completed") {
-      job.close();
-      showProgress(100, "Training complete");
-      $("train").hidden = true;
-      $("delivery").hidden = !run.artifact_ready;
-      if (run.artifact_ready) $("download-model").href = path + "/download";
-      else showError("train", "Training finished without a downloadable model.");
-    }
+function applyRunState(run) {
+  if (!run) return;
+  currentRun = run;
+  if (run.reused_warm_gpu) {
+    $("warm-gpu-badge").hidden = false;
+    $("warm-gpu-badge").textContent = "⚡ Warm GPU reused (skipped CUDA/PyTorch download)";
   }
-  for (const name of ["run_snapshot", "run_complete", "run_failed"]) job.addEventListener(name, snapshot);
-  job.addEventListener("progress", event => updateProgress(JSON.parse(event.data)));
-  job.onopen = () => showError("train");
-  job.onerror = () => showError("train", "Training updates disconnected. Reconnecting…");
+  if (run.progress) {
+    const label = run.progress.status_text || "Training";
+    showProgress(run.progress.progress_pct, label);
+    appendLog(label);
+  }
+  if (run.status === "failed") {
+    stopWatchingRun();
+    const reason =
+      run.error_message ||
+      run.attempts?.[run.attempts.length - 1]?.stop_reason ||
+      run.progress?.status_text ||
+      "Training failed.";
+    showError("train", reason);
+    $("train").hidden = false;
+    $("train").textContent = "Try again";
+    $("train").disabled = false;
+  } else if (run.status === "completed") {
+    stopWatchingRun();
+    showError("train");
+    showProgress(100, run.progress?.status_text || "Training complete");
+    $("train").hidden = true;
+    $("delivery-panel").hidden = false;
+    renderMonthlyCard();
+    if (run.artifact_ready) {
+      $("download-model").hidden = false;
+      $("download-model").href = `/api/v1/runs/${encodeURIComponent(run.run_id)}/download`;
+    } else {
+      $("download-model").hidden = true;
+    }
+    if (run.deployment) renderDeployment(run.deployment);
+  }
 }
 
-$("train").addEventListener("click", () => action("train", async () => {
-  const run = await request(sessionPath() + "/start", {});
-  session.run_id = run.run_id;
-  $("logs").replaceChildren();
-  showProgress(0, "Starting training");
-  watchRun(run.run_id);
-}));
+function stopWatchingRun() {
+  stream?.close();
+  stream = null;
+  clearInterval(pollTimer);
+  pollTimer = null;
+}
 
-const params = new URLSearchParams(location.search);
-if (params.get("session_id")) {
-  await action("brief", async () => {
-    session = await request("sessions/" + encodeURIComponent(params.get("session_id")));
-    $("task").value = session.request.prompt;
-    $("equipment").value = session.request.usage.own_compute_notes;
-    $("requests-per-day").value = session.request.usage.requests_per_day;
-    $("inference-budget").value = session.request.usage.inference_budget_usd_per_month ?? "";
-    brief = readBrief();
-    renderSession();
-    goTo(session.checkout_status === "completed" ? 3 : session.options.length ? 2 : 1);
-    if (session.run_id) watchRun(session.run_id);
-    else if (session.checkout_status === "pending" && params.has("paid")) {
-      try { await verifyPayment(); } catch (error) { showError("payment", error.message); }
+function watchRun(runId) {
+  stopWatchingRun();
+  const path = "/api/v1/runs/" + encodeURIComponent(runId);
+  $("train").disabled = true;
+  showError("train");
+
+  const job = new EventSource(path + "/stream");
+  stream = job;
+
+  const onRunSnapshot = (event) => applyRunState(JSON.parse(event.data));
+  for (const name of ["run_snapshot", "run_complete", "run_failed"]) {
+    job.addEventListener(name, onRunSnapshot);
+  }
+  job.addEventListener("progress", (event) => {
+    const p = JSON.parse(event.data);
+    showProgress(p.progress_pct, p.status_text || "Training");
+    appendLog(p.status_text);
+  });
+  job.addEventListener("telemetry", (event) => {
+    const data = JSON.parse(event.data);
+    if (data.progress) {
+      showProgress(data.progress.progress_pct, data.progress.status_text);
+      appendLog(data.progress.status_text);
     }
   });
+  job.addEventListener("artifacts_ready", (event) => {
+    const data = JSON.parse(event.data);
+    $("download-model").hidden = false;
+    $("download-model").href = data.download_url || path + "/download";
+  });
+
+  // Resilient HTTP poll fallback every 3s so proxy SSE buffering/reconnects NEVER freeze at 30%
+  pollTimer = setInterval(async () => {
+    try {
+      const latest = await request("runs/" + encodeURIComponent(runId));
+      applyRunState(latest);
+    } catch {
+      /* ignore transient poll blips */
+    }
+  }, 3000);
 }
+
+// Navigation & Copy Helpers
+steps.forEach((button, index) => button.addEventListener("click", () => goTo(index)));
+document.querySelectorAll("[data-back]").forEach((button) => {
+  button.addEventListener("click", () => goTo(Number(button.dataset.back)));
+});
+for (const id of ["task", "equipment", "inference-budget", "requests-per-day", "training-data"]) {
+  $(id).addEventListener("input", updateNavigation);
+}
+document.addEventListener("click", async (event) => {
+  const copyBtn = event.target.closest("[data-copy]");
+  if (!copyBtn) return;
+  const target = $(copyBtn.dataset.copy);
+  if (!target) return;
+  try {
+    await navigator.clipboard.writeText(target.textContent);
+    const prev = copyBtn.textContent;
+    copyBtn.textContent = "Copied!";
+    setTimeout(() => (copyBtn.textContent = prev), 1500);
+  } catch {
+    /* ignore clipboard permissions */
+  }
+});
+
+$("fill-demo").addEventListener("click", () => {
+  $("task").value =
+    "Classify e-commerce customer support emails about returns, damaged items, late deliveries, and chargebacks into strict JSON with intent, priority (low|medium|high|urgent), and recommended_action.";
+  $("inference-budget").value = "35";
+  $("requests-per-day").value = "2500";
+  $("equipment").value = "None — host on Verda";
+  updateNavigation();
+});
+
+// Step 1: Submit Brief
+$("brief-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  action(
+    "brief",
+    async () => {
+      if (briefChanged()) {
+        const draft = readBrief();
+        const seed = draft.trainingFile ? await draft.trainingFile.text() : null;
+        if (seed && Array.from(seed).length > 1000000) {
+          throw new Error("Training data exceeds the limit of one million characters.");
+        }
+        const saved = session?.request;
+        session = await request("sessions", {
+          prompt: draft.task,
+          usage: {
+            requests_per_day: Number(draft.requestsPerDay),
+            inference_budget_usd_per_month: Number(draft.inferenceBudget),
+            own_compute_notes: draft.equipment || "None — host on Verda",
+          },
+          seed_data: seed ?? (brief && !brief.trainingFile ? saved?.seed_data : null),
+          seed_data_format: "auto",
+        });
+        stopWatchingRun();
+        brief = draft;
+        const url = new URL(location.href);
+        url.search = new URLSearchParams({ session_id: session.session_id });
+        history.replaceState(null, "", url);
+        $("delivery-panel").hidden = true;
+        $("deployment-card").hidden = true;
+        $("train").hidden = false;
+        $("train").disabled = false;
+        $("train").textContent = "Train";
+        $("logs").replaceChildren();
+        $("answer").value = "";
+        showProgress(0, "Ready to train");
+        for (const area of ["consult", "payment", "train"]) showError(area);
+        renderSession();
+      }
+      goTo(1);
+    },
+    $("continue-brief"),
+    "brief",
+  );
+});
+
+// Step 2: Consult & Confirm
+$("chat-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const message = $("answer").value.trim();
+  if (!message) return;
+  action(
+    "consult",
+    async () => {
+      session = await request(sessionPath() + "/chat", { message });
+      $("answer").value = "";
+      renderSession();
+    },
+    $("regenerate"),
+    "chat",
+  );
+});
+$("answer").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    $("chat-form").requestSubmit();
+  }
+});
+$("revise").addEventListener("click", () => toggleEdits($("chat-form").hidden));
+$("approve").addEventListener("click", () =>
+  action(
+    "consult",
+    async () => {
+      if (!session.options?.length) session = await request(sessionPath() + "/confirm-io", {});
+      renderSession();
+      goTo(2);
+    },
+    $("approve"),
+    "approve",
+  ),
+);
+
+// Step 3: Checkout, Sandbox Confirm & Payment Verification
+$("open-checkout").addEventListener("click", () =>
+  action(
+    "payment",
+    async () => {
+      if (session.checkout_status === "completed") return goTo(3);
+      const picked = $("tiers").querySelector("input:checked")?.value;
+      if (!picked) throw new Error("Choose a plan to continue.");
+      const sandbox = $("sandbox").checked;
+      const includeMonthly = $("include-monthly").checked;
+      if (
+        session.checkout_status !== "pending" ||
+        picked !== session.selected_option_id ||
+        sandbox !== (session.creem_mode === "test_sandbox") ||
+        (includeMonthly && !session.subscription_checkout_id)
+      ) {
+        session = await request(sessionPath() + "/checkout", {
+          option_id: picked,
+          use_test_sandbox: sandbox,
+          include_monthly_subscription: includeMonthly,
+        });
+      }
+      renderSession();
+    },
+    $("open-checkout"),
+    "checkout",
+  ),
+);
+$("back-to-tiers").addEventListener("click", () => showCheckout(false));
+
+async function verifyPayment() {
+  session = await request(sessionPath() + "/checkout/status");
+  renderSession();
+  if (session.checkout_status === "completed") {
+    goTo(3);
+    if (session.run_id) watchRun(session.run_id);
+  } else {
+    showError(
+      "payment",
+      session.checkout_status === "expired"
+        ? "Checkout expired. Choose a plan to open a new checkout."
+        : "Payment is still pending. Complete checkout in Creem, then check again.",
+    );
+  }
+}
+
+$("payment-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  action("payment", verifyPayment, $("pay"), "verify");
+});
+
+$("sandbox-pay").addEventListener("click", () =>
+  action(
+    "payment",
+    async () => {
+      session = await request(sessionPath() + "/sandbox-confirm?kind=training", {});
+      renderSession();
+      if (session.checkout_status === "completed") goTo(3);
+    },
+    $("sandbox-pay"),
+    "verify",
+  ),
+);
+
+$("sandbox-sub-pay").addEventListener("click", () =>
+  action(
+    "payment",
+    async () => {
+      session = await request(sessionPath() + "/sandbox-confirm?kind=subscription", {});
+      renderSession();
+    },
+    $("sandbox-sub-pay"),
+    "verify",
+  ),
+);
+
+// Step 4: Train, Push to Verda, and Monthly Subscription
+$("train").addEventListener("click", () =>
+  action(
+    "train",
+    async () => {
+      const run = await request(sessionPath() + "/start", {});
+      session.run_id = run.run_id;
+      $("logs").replaceChildren();
+      showProgress(5, "Starting strict real-data curation…");
+      watchRun(run.run_id);
+    },
+    $("train"),
+    "train",
+  ),
+);
+
+$("deploy-verda").addEventListener("click", () =>
+  action(
+    "train",
+    async () => {
+      const runId = currentRun?.run_id || session?.run_id;
+      if (!runId) throw new Error("Train a model before deploying to Verda.");
+      const dep = await request(`runs/${encodeURIComponent(runId)}/deploy`, {
+        min_replicas: 0,
+        max_replicas: 2,
+        is_spot: true,
+      });
+      renderDeployment(dep);
+    },
+    $("deploy-verda"),
+    "deploy",
+  ),
+);
+
+$("start-monthly-btn").addEventListener("click", () =>
+  action(
+    "train",
+    async () => {
+      session = await request(sessionPath() + "/subscribe", {
+        option_id: session.selected_option_id,
+        use_test_sandbox: session.creem_mode === "test_sandbox" || $("sandbox").checked,
+      });
+      renderMonthlyCard();
+    },
+    $("start-monthly-btn"),
+    "subscribe",
+  ),
+);
+
+$("step4-sub-verify").addEventListener("click", () =>
+  action(
+    "train",
+    async () => {
+      session = await request(sessionPath() + "/subscribe/status");
+      renderMonthlyCard();
+    },
+    $("step4-sub-verify"),
+    "verify",
+  ),
+);
+
+$("step4-sub-sandbox").addEventListener("click", () =>
+  action(
+    "train",
+    async () => {
+      session = await request(sessionPath() + "/sandbox-confirm?kind=subscription", {});
+      renderMonthlyCard();
+    },
+    $("step4-sub-sandbox"),
+    "verify",
+  ),
+);
+
+// Check warm GPU badge on load & restore session from URL if present
+(async function init() {
+  try {
+    const st = await request("status");
+    if (st.warm_gpu_worker?.env_ready) {
+      $("warm-gpu-badge").hidden = false;
+      $("warm-gpu-badge").textContent = `⚡ Warm ${st.warm_gpu_worker.gpu_code} ready`;
+    }
+  } catch {
+    /* ignore initial status error */
+  }
+
+  const params = new URLSearchParams(location.search);
+  if (params.get("session_id")) {
+    await action(
+      "brief",
+      async () => {
+        session = await request("sessions/" + encodeURIComponent(params.get("session_id")));
+        $("task").value = session.request.prompt;
+        $("equipment").value = session.request.usage.own_compute_notes;
+        $("requests-per-day").value = session.request.usage.requests_per_day;
+        $("inference-budget").value = session.request.usage.inference_budget_usd_per_month ?? "50";
+        brief = readBrief();
+        renderSession();
+        goTo(session.checkout_status === "completed" ? 3 : session.options?.length ? 2 : 1);
+        if (session.run_id) watchRun(session.run_id);
+        else if (session.checkout_status === "pending" && params.has("paid")) {
+          try {
+            await verifyPayment();
+          } catch (error) {
+            showError("payment", error.message);
+          }
+        }
+        if (session.subscription_status === "pending" && params.has("sub_paid")) {
+          try {
+            session = await request(sessionPath() + "/subscribe/status");
+            renderMonthlyCard();
+          } catch {
+            /* ignore */
+          }
+        }
+      },
+      null,
+      "verify",
+    );
+  }
+})();

@@ -231,3 +231,42 @@ async def download_curated_dataset(
         media_type="application/x-ndjson",
         filename=f"{run.task_spec.slug}-train.jsonl",
     )
+
+
+# ------------------------------------------------------------------
+# Persistent Warm Verda GPU Worker Pool Endpoints
+# ------------------------------------------------------------------
+
+
+@router.post("/api/v1/workers/{worker_id}/poll")
+async def poll_warm_worker_jobs(
+    worker_id: str,
+    payload: dict[str, Any],
+    authorization: str | None = Header(default=None),
+    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+) -> dict[str, Any]:
+    """Authenticated long-lived Verda GPU daemon heartbeat & next-job dispatch."""
+    try:
+        return await orchestrator.handle_worker_poll(
+            worker_id=worker_id,
+            worker_secret=_extract_bearer(authorization),
+            payload=payload,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+
+@router.get("/api/v1/workers/warm")
+async def get_warm_worker_status(
+    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+) -> dict[str, Any]:
+    return {"warm_worker": orchestrator.get_warm_worker_info()}
+
+
+@router.delete("/api/v1/workers/warm")
+async def release_warm_worker(
+    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+) -> dict[str, Any]:
+    released = await orchestrator.release_warm_worker()
+    return {"released": released}
+

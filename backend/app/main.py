@@ -71,6 +71,7 @@ def create_app(
         try:
             yield
         finally:
+            await app.state.orchestrator.shutdown()
             if keenable_client is None:
                 await keenable.aclose()
             if hf_client is None:
@@ -83,12 +84,12 @@ def create_app(
                 await creem.aclose()
 
     app = FastAPI(
-        title="VerdaForge API (Neon-attempt)",
-        version="0.2.0",
+        title="VerdaForge API (Neon-v2)",
+        version="0.3.0",
         description=(
             "Autonomous SLM fine-tuning studio powered by Kimi K3.1 Pro on Verda Inference, "
-            "live Verda Cloud GPUs & Serverless Containers, live Keenable & Hugging Face real-data curation, "
-            "and live CREEM fixed-price checkout."
+            "warm-reused Verda Cloud GPUs & Serverless Containers, Keenable & Hugging Face real-data curation, "
+            "and CREEM upfront + monthly recurring multi-party splits (Boat, Verda, VerdaForge)."
         ),
         lifespan=lifespan,
     )
@@ -112,6 +113,10 @@ def create_app(
 
         @app.get("/", include_in_schema=False)
         async def serve_frontend() -> FileResponse:
+            return FileResponse(FRONTEND_DIR / "wizard.html")
+
+        @app.get("/studio", include_in_schema=False)
+        async def serve_classic_studio() -> FileResponse:
             return FileResponse(FRONTEND_DIR / "index.html")
 
     return app

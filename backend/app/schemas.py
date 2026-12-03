@@ -53,6 +53,13 @@ class SessionCheckoutRequest(BaseModel):
     option_id: Literal["lean", "balanced", "max_accuracy"]
     customer_email: str | None = Field(default=None, max_length=180)
     use_test_sandbox: bool = False
+    include_monthly_subscription: bool = False
+
+
+class CreateSubscriptionRequest(BaseModel):
+    option_id: Literal["lean", "balanced", "max_accuracy"] | None = None
+    customer_email: str | None = Field(default=None, max_length=180)
+    use_test_sandbox: bool = False
 
 
 class DeployRequest(BaseModel):
@@ -137,17 +144,37 @@ class Hyperparams(BaseModel):
     eval_steps: int = 10
 
 
+class AccountSplitAllocation(BaseModel):
+    verda_account: str = "settlements@verda.com"
+    verda_amount_usd: float = 0.0
+    verda_pct: int = 0
+    boat_account: str = "settlements@boat.dev"
+    boat_amount_usd: float = 0.0
+    boat_pct: int = 0
+    us_account: str = "VerdaForge (Merchant)"
+    us_amount_usd: float = 0.0
+    us_pct: int = 100
+    creem_fee_usd: float = 0.0
+    creem_split_fee_usd: float = 0.0
+    creem_split_id: str | None = None
+
+
 class PricingBreakdown(BaseModel):
     verda_training_usd: float
     keenable_data_usd: float
     kimi_agent_usd: float
+    boat_hosting_usd: float = 0.25
     base_cogs_usd: float
     platform_margin_pct: float = 35.0
     platform_margin_usd: float
     creem_fee_usd: float
+    creem_split_fee_usd: float = 0.0
     fixed_customer_price_usd: float
     estimated_monthly_inference_usd: float
+    monthly_subscription_price_usd: float = 0.0
     monthly_inference_notes: str = ""
+    upfront_split: AccountSplitAllocation | None = None
+    monthly_split: AccountSplitAllocation | None = None
 
 
 class PlanOption(BaseModel):
@@ -202,6 +229,14 @@ class PlanningSession(BaseModel):
     checkout_product_id: str | None = None
     checkout_status: Literal["none", "pending", "completed", "expired"] = "none"
     creem_mode: str | None = None
+    creem_split_id: str | None = None
+    subscription_checkout_id: str | None = None
+    subscription_checkout_url: str | None = None
+    subscription_product_id: str | None = None
+    subscription_id: str | None = None
+    subscription_status: Literal["none", "pending", "active", "canceled", "expired"] = "none"
+    subscription_monthly_usd: float = 0.0
+    subscription_split_id: str | None = None
     run_id: str | None = None
 
 
@@ -368,14 +403,21 @@ class BillingLedgerEntry(BaseModel):
     session_id: str
     run_id: str | None = None
     option_label: str
+    billing_type: Literal["onetime", "recurring_monthly"] = "onetime"
     creem_checkout_id: str
     creem_mode: str
+    creem_split_id: str | None = None
     collected_customer_usd: float
     creem_fee_usd: float
+    creem_split_fee_usd: float = 0.0
     quoted_verda_usd: float
     accrued_verda_usd: float = 0.0
+    boat_usd: float = 0.0
     kimi_token_usd: float = 0.0
     keenable_usd: float = 0.0
+    payout_verda_usd: float = 0.0
+    payout_boat_usd: float = 0.0
+    payout_us_usd: float = 0.0
     early_stop_savings_usd: float = 0.0
     net_profit_usd: float = 0.0
     verda_settlement_status: Literal["accrued", "settled"] = "accrued"
@@ -401,6 +443,8 @@ class FineTuneRun(BaseModel):
     total_kimi_usd: float = 0.0
     early_stop_savings_usd: float = 0.0
     final_accuracy: float | None = None
+    reused_warm_gpu: bool = False
+    sfs_synced: bool = False
     artifact_ready: bool = False
     artifact_files: list[str] = Field(default_factory=list)
     artifact_size_bytes: int = 0

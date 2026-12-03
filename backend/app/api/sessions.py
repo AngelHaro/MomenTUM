@@ -9,6 +9,7 @@ from app.clients.creem import CreemError
 from app.pipeline.orchestrator import VerdaForgeOrchestrator
 from app.schemas import (
     CreateSessionRequest,
+    CreateSubscriptionRequest,
     PlanningSession,
     SessionChatRequest,
     SessionCheckoutRequest,
@@ -91,7 +92,7 @@ async def create_creem_checkout_for_option(
     request: Request,
     orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
 ) -> PlanningSession:
-    """Create a LIVE CREEM Checkout session for the selected fixed-price option."""
+    """Create a LIVE CREEM Checkout session (with Boat/Verda/Us split) for the selected fixed-price option."""
     try:
         return await orchestrator.create_session_checkout(
             session_id=session_id,
@@ -99,6 +100,7 @@ async def create_creem_checkout_for_option(
             public_origin=_public_origin(request),
             customer_email=payload.customer_email,
             use_test_sandbox=payload.use_test_sandbox,
+            include_monthly_subscription=payload.include_monthly_subscription,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -118,3 +120,67 @@ async def check_creem_checkout_status(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except CreemError as exc:
         raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+
+
+@router.post("/{session_id}/subscribe", response_model=PlanningSession)
+async def create_monthly_subscription_checkout(
+    session_id: str,
+    payload: CreateSubscriptionRequest,
+    request: Request,
+    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+) -> PlanningSession:
+    """Create a recurring monthly CREEM subscription checkout (auto-split across Verda, Boat, and VerdaForge)."""
+    try:
+        return await orchestrator.create_session_subscription_checkout(
+            session_id=session_id,
+            public_origin=_public_origin(request),
+            option_id=payload.option_id,
+            customer_email=payload.customer_email,
+            use_test_sandbox=payload.use_test_sandbox,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except CreemError as exc:
+        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+
+
+@router.get("/{session_id}/subscribe/status", response_model=PlanningSession)
+async def check_monthly_subscription_status(
+    session_id: str,
+    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+) -> PlanningSession:
+    """Verify live CREEM monthly recurring subscription status."""
+    try:
+        return await orchestrator.verify_subscription_and_mark_active(session_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except CreemError as exc:
+        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+
+
+@router.post("/{session_id}/sandbox-confirm", response_model=PlanningSession)
+async def confirm_test_sandbox_payment(
+    session_id: str,
+    kind: str = "training",
+    store: RunStore = Depends(get_store),
+    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+) -> PlanningSession:
+    """Simulate checkout.completed strictly for test_sandbox checkouts during interactive UI testing."""
+    session = await store.get_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail=f"Session {session_id!r} not found.")
+    if session.creem_mode != "test_sandbox":
+        raise HTTPException(
+            status_code=403,
+            detail="Sandbox confirmation is only permitted when creem_mode is 'test_sandbox'.",
+        )
+    if kind == "subscription":
+        if not session.subscription_checkout_id:
+            raise HTTPException(status_code=400, detail="No subscription checkout created yet.")
+        return await orchestrator.mark_subscription_active(
+            session, subscription_id=f"sub_sandbox_{session.session_id[-8:]}"
+        )
+    if not session.checkout_id:
+        raise HTTPException(status_code=400, detail="No training checkout created yet.")
+    return await orchestrator.mark_session_paid(session)
+

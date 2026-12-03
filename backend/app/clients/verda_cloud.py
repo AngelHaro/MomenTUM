@@ -6,6 +6,7 @@ import asyncio
 import logging
 import tempfile
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -284,7 +285,7 @@ def build_vllm_deployment_payload(
     if sfs_volume_id:
         container_spec["volume_mounts"] = [
             {
-                "type": "sfs",
+                "type": "shared",
                 "volume_id": sfs_volume_id,
                 "mount_path": sfs_mount_path,
             }
@@ -293,6 +294,9 @@ def build_vllm_deployment_payload(
     return {
         "name": deployment_name,
         "is_spot": is_spot,
+        "container_registry_settings": {
+            "is_private": False,
+        },
         "compute": {
             "name": gpu.container_compute_name,
             "size": 1,
@@ -304,7 +308,9 @@ def build_vllm_deployment_payload(
             "concurrent_requests_per_replica": 10,
             "scale_down_policy": {"delay_seconds": 300},
             "scale_up_policy": {"delay_seconds": 10},
-            "queue_load": {"threshold": 1},
+            "scaling_triggers": {
+                "queue_load": {"threshold": 1},
+            },
         },
         "containers": [container_spec],
     }
@@ -437,7 +443,14 @@ class VerdaCloudClient:
         if preferred_image in supported_images:
             return preferred_image
 
-        for fallback in ("24.04.cuda13.4.docker", "24.04.cuda12.9-v100.docker"):
+        for fallback in (
+            "24.04.cuda12.9.docker",
+            "24.04.cuda12.9-v100.docker",
+            "24.04.cuda13.0.docker",
+            "24.04.cuda13.4.docker",
+            "ubuntu-24.04-cuda-12.6-docker",
+            "26.04.cuda13.4.docker",
+        ):
             if fallback in supported_images:
                 logger.warning(
                     "Verda does not support image %s on %s. Using %s.",
@@ -452,6 +465,28 @@ class VerdaCloudClient:
             "Set VERDA_CUDA_IMAGE to a supported Ubuntu CUDA image. "
             f"Verda lists: {', '.join(supported_images) or 'no images'}."
         )
+
+    async def get_sfs_nfs_target(self, volume_id: str | None = None) -> str | None:
+        """Look up the NFS mount target (e.g. nfs.fin-01.datacrunch.io:/one-...) for a Shared NVMe volume."""
+        vid = (volume_id or self._settings.verda_sfs_volume_id or "").strip()
+        if not vid:
+            return None
+        try:
+            vols = await self._request("GET", "/volumes")
+            items = vols if isinstance(vols, list) else vols.get("data", [])
+            for vol in items:
+                if isinstance(vol, dict) and str(vol.get("id") or "") == vid:
+                    target = str(vol.get("target") or "").strip()
+                    if target:
+                        return target
+        except Exception:
+            return None
+        return None
+
+    async def list_instances(self) -> list[dict[str, Any]]:
+        """GET /v1/instances — list active GPU VMs in the account."""
+        data = await self._request("GET", "/instances")
+        return data if isinstance(data, list) else data.get("data", [])
 
     async def list_container_types(self) -> list[dict[str, Any]]:
         data = await self._request("GET", "/container-types")
@@ -493,8 +528,6 @@ class VerdaCloudClient:
 
         # Auto-generate an automation public key via ssh-keygen (zero user SSH friction)
         try:
-            import asyncio
-
             with tempfile.TemporaryDirectory() as tmpdir:
                 key_path = Path(tmpdir) / "vf_auto"
                 proc = await asyncio.create_subprocess_exec(
@@ -536,6 +569,29 @@ class VerdaCloudClient:
             return data.strip().strip('"')
         return str(data.get("id") or data.get("raw", "")).strip().strip('"')
 
+    @staticmethod
+    def _is_capacity_error(exc: VerdaCloudError) -> bool:
+        msg = str(exc).casefold()
+        return exc.status_code in {429, 502, 503, 504} and (
+            exc.status_code in {429, 502, 504}
+            or "not enough resources" in msg
+            or "capacity" in msg
+            or "unavailable" in msg
+            or "out of stock" in msg
+        )
+
+    def parse_retry_delays(self) -> tuple[int, ...]:
+        parts = [p.strip() for p in (self._settings.verda_capacity_retry_delays or "").split(",") if p.strip()]
+        parsed: list[int] = []
+        for p in parts:
+            try:
+                val = int(p)
+                if val > 0:
+                    parsed.append(val)
+            except ValueError:
+                continue
+        return tuple(parsed) or (5, 10, 15, 20, 30, 45, 60, 60)
+
     async def create_training_instance(
         self,
         *,
@@ -547,6 +603,7 @@ class VerdaCloudClient:
         location_code: str | None = None,
         sfs_volume_id: str | None = None,
         image: str | None = None,
+        retry_delays: tuple[int, ...] = (5, 15, 30),
     ) -> dict[str, Any]:
         """POST /v1/instances — provision a live Verda GPU VM for QLoRA fine-tuning."""
         payload: dict[str, Any] = {
@@ -566,16 +623,13 @@ class VerdaCloudClient:
         if vol_id:
             payload["existing_volumes"] = [vol_id]
 
-        for delay in (5, 15, 30, None):
+        schedule: tuple[int | None, ...] = (*retry_delays, None)
+        for delay in schedule:
             try:
                 data = await self._request("POST", "/instances", json_body=payload)
                 break
             except VerdaCloudError as exc:
-                if (
-                    delay is None
-                    or exc.status_code != 503
-                    or "not enough resources to deploy" not in str(exc).casefold()
-                ):
+                if delay is None or not self._is_capacity_error(exc):
                     raise
                 logger.info("Verda capacity unavailable for %s. Retrying in %ds.", gpu.instance_type, delay)
                 await asyncio.sleep(delay)
@@ -584,6 +638,99 @@ class VerdaCloudClient:
         if isinstance(data, dict) and not data.get("id") and data.get("raw"):
             return {"id": str(data["raw"]).strip().strip('"'), "payload": payload}
         return data
+
+    async def provision_training_instance_with_fallback(
+        self,
+        *,
+        hostname: str,
+        description: str,
+        preferred_gpu: VerdaGPUSpec,
+        preferred_spot: bool = True,
+        min_vram_gb: int = 8,
+        startup_script_id: str | None = None,
+        location_code: str | None = None,
+        sfs_volume_id: str | None = None,
+        retry_delays: tuple[int, ...] | None = None,
+        on_status: Callable[[str], Awaitable[None]] | None = None,
+    ) -> tuple[dict[str, Any], VerdaGPUSpec, bool]:
+        """Provision a GPU VM with multi-round backoff retries and automatic Spot/On-Demand/GPU fallback."""
+        loc = location_code or self._settings.verda_location_code
+        delays = self.parse_retry_delays() if retry_delays is None else retry_delays
+
+        avail_spot: set[str] = set()
+        avail_od: set[str] = set()
+        try:
+            avail_spot = set(await self.get_instance_availability(location_code=loc, is_spot=True))
+            avail_od = set(await self.get_instance_availability(location_code=loc, is_spot=False))
+        except Exception as exc:
+            logger.debug("Availability precheck note: %s", exc)
+
+        # Build prioritized candidate list: preferred first, then VRAM-compatible GPUs sorted by price
+        raw_candidates: list[tuple[VerdaGPUSpec, bool]] = [(preferred_gpu, preferred_spot)]
+        if preferred_spot:
+            raw_candidates.append((preferred_gpu, False))
+        compatible = sorted(
+            (g for g in VERDA_GPU_CATALOG.values() if g.vram_gb >= min_vram_gb),
+            key=lambda g: g.spot_hourly_usd,
+        )
+        for g in compatible:
+            for sp in (True, False):
+                if (g.code, sp) not in {(c[0].code, c[1]) for c in raw_candidates}:
+                    raw_candidates.append((g, sp))
+
+        # If Verda returned non-empty availability, try currently in-stock SKUs first each round
+        if avail_spot or avail_od:
+            in_stock = [
+                (g, sp)
+                for (g, sp) in raw_candidates
+                if g.instance_type in (avail_spot if sp else avail_od)
+            ]
+            out_of_stock = [c for c in raw_candidates if c not in in_stock]
+            candidates = in_stock + out_of_stock
+        else:
+            candidates = raw_candidates
+
+        last_exc: VerdaCloudError | None = None
+        schedule: tuple[int | None, ...] = (*delays, None)
+        for round_idx, delay in enumerate(schedule):
+            for cand_gpu, cand_spot in candidates:
+                try:
+                    if (cand_gpu.code, cand_spot) != (preferred_gpu.code, preferred_spot) and on_status:
+                        mode_lbl = "spot" if cand_spot else "on-demand"
+                        await on_status(
+                            f"{preferred_gpu.instance_type} busy in {loc} — trying {cand_gpu.instance_type} ({mode_lbl})..."
+                        )
+                    created = await self.create_training_instance(
+                        hostname=hostname,
+                        description=description,
+                        gpu=cand_gpu,
+                        startup_script_id=startup_script_id,
+                        is_spot=cand_spot,
+                        location_code=loc,
+                        sfs_volume_id=sfs_volume_id,
+                        retry_delays=(),
+                    )
+                    return created, cand_gpu, cand_spot
+                except VerdaCloudError as exc:
+                    last_exc = exc
+                    # If instance_type isn't listed in supported_os (e.g. partial test mock), skip to next candidate
+                    if self._is_capacity_error(exc) or "does not list training instance type" in str(exc):
+                        continue
+                    raise
+            if delay is None:
+                break
+            msg = (
+                f"All compatible Verda GPUs in {loc} are currently at capacity — "
+                f"retry {round_idx + 1}/{len(delays)} in {delay}s..."
+            )
+            logger.info(msg)
+            if on_status:
+                await on_status(msg)
+            await asyncio.sleep(delay)
+
+        if last_exc is not None:
+            raise last_exc
+        raise VerdaCloudError(f"No compatible Verda GPU available in {loc}.", status_code=503)
 
     async def get_instance(self, instance_id: str) -> dict[str, Any]:
         """GET /v1/instances/{instance_id} — poll live GPU VM provisioning & status."""

@@ -7,7 +7,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends
 
-from app.api.deps import get_app_settings, get_verda_cloud
+from app.api.deps import get_app_settings, get_orchestrator, get_verda_cloud
 from app.clients.verda_cloud import (
     SLM_CATALOG,
     VERDA_GPU_CATALOG,
@@ -15,6 +15,7 @@ from app.clients.verda_cloud import (
     VerdaCloudError,
 )
 from app.config import Settings
+from app.pipeline.orchestrator import VerdaForgeOrchestrator
 
 router = APIRouter(tags=["health"])
 
@@ -28,6 +29,7 @@ async def healthcheck() -> dict[str, str]:
 async def system_status(
     settings: Settings = Depends(get_app_settings),
     verda_cloud: VerdaCloudClient = Depends(get_verda_cloud),
+    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
 ) -> dict[str, Any]:
     fast_model, strong_model = settings.active_llm_models
     verda_balance_usd: float | None = None
@@ -41,18 +43,25 @@ async def system_status(
 
     return {
         "app_name": settings.app_name,
-        "branch": "Neon-attempt",
+        "branch": "Neon-v2",
         "keenable_mode": settings.keenable_mode,
         "active_llm_provider": settings.active_llm_provider,
         "active_llm_models": {"fast": fast_model, "strong": strong_model},
         "verda_cloud_configured": settings.verda_cloud_configured,
         "verda_balance_usd": verda_balance_usd,
         "verda_location_code": settings.verda_location_code,
+        "verda_cuda_image": settings.verda_cuda_image,
         "verda_sfs_volume_id": settings.verda_sfs_volume_id,
         "verda_sfs_mount_path": settings.verda_sfs_mount_path,
         "verda_console_url": settings.verda_console_url,
+        "warm_gpu_worker": orchestrator.get_warm_worker_info(),
         "creem_configured": bool(settings.creem_api_key),
         "creem_mode": "test" if settings.creem_test_mode else "live_production",
+        "creem_split_accounts": {
+            "verda": settings.creem_verda_recipient,
+            "boat": settings.creem_boat_recipient,
+            "us": settings.creem_us_account_label,
+        },
         "platform_margin_pct": round(settings.platform_margin_pct * 100, 1),
         "gpu_catalog": [asdict(g) for g in VERDA_GPU_CATALOG.values()],
         "slm_catalog": [asdict(m) for m in SLM_CATALOG],

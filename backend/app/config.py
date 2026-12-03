@@ -58,11 +58,13 @@ class Settings(BaseSettings):
     verda_sfs_volume_id: str = ""
     verda_sfs_mount_path: str = "/mnt/one"
     verda_ssh_key_id: str = ""
-    verda_cuda_image: str = "26.04.cuda13.4.docker"
+    verda_cuda_image: str = "24.04.cuda12.9.docker"
     verda_console_url: str = "https://console.verda.com"
     verda_vllm_image: str = "docker.io/vllm/vllm-openai:v0.29.0"
     verda_poll_interval_seconds: float = 5.0
     verda_max_training_minutes: int = 90
+    verda_keep_warm_seconds: int = 1800
+    verda_capacity_retry_delays: str = "5,10,15,20,30,45,60,60"
 
     # Hugging Face Hub (optional token for gated SLMs like Llama-3.2)
     hf_token: str = ""
@@ -70,19 +72,26 @@ class Settings(BaseSettings):
     # Boat Cloud Sandboxes (public backend hosting)
     boat_api_base_url: str = "https://boat.dev/api/v1"
     boat_api_key: str = ""
+    boat_job_cost_usd: float = 0.25
+    boat_monthly_hosting_usd: float = 4.00
 
-    # CREEM Merchant of Record (Live Checkout & Webhooks)
+    # CREEM Merchant of Record (Live Checkout, Multi-Account Splits & Monthly Subscriptions)
     creem_enabled: bool = True
     creem_test_mode: bool = False
     creem_api_key: str = ""
     creem_webhook_secret: str = ""
     creem_product_id: str = ""
     creem_credits_per_verify: int = 1
+    creem_verda_recipient: str = "settlements@verda.com"
+    creem_boat_recipient: str = "settlements@boat.dev"
+    creem_us_account_label: str = "VerdaForge (Merchant)"
+    creem_enable_splits: bool = True
 
-    # Pricing & Unit Economics (fixed upfront marked-up price; never negative)
+    # Pricing & Unit Economics (fixed upfront marked-up price + monthly recurring; never negative)
     platform_margin_pct: float = 0.35
     creem_fee_pct: float = 0.039
     creem_fee_fixed_usd: float = 0.40
+    creem_split_fee_pct: float = 0.02
 
     # Strict Real-Data Policy Thresholds
     user_seed_sufficient_count: int = 50

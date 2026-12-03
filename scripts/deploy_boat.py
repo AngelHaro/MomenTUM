@@ -67,6 +67,8 @@ async def deploy(repo_url: str, branch: str, name: str, port: int, ttl_seconds: 
             "VERDA_SFS_MOUNT_PATH": settings.verda_sfs_mount_path,
             "VERDA_CUDA_IMAGE": settings.verda_cuda_image,
             "VERDA_VLLM_IMAGE": settings.verda_vllm_image,
+            "VERDA_KEEP_WARM_SECONDS": str(settings.verda_keep_warm_seconds),
+            "VERDA_CAPACITY_RETRY_DELAYS": settings.verda_capacity_retry_delays,
             "VERDA_INFERENCE_API_KEY": settings.verda_inference_api_key,
             "VERDA_FAST_MODEL": settings.verda_fast_model,
             "VERDA_STRONG_MODEL": settings.verda_strong_model,
@@ -78,6 +80,10 @@ async def deploy(repo_url: str, branch: str, name: str, port: int, ttl_seconds: 
             "CREEM_TEST_MODE": str(settings.creem_test_mode).lower(),
             "CREEM_API_KEY": settings.creem_api_key,
             "CREEM_WEBHOOK_SECRET": settings.creem_webhook_secret,
+            "CREEM_ENABLE_SPLITS": str(settings.creem_enable_splits).lower(),
+            "CREEM_VERDA_RECIPIENT": settings.creem_verda_recipient,
+            "CREEM_BOAT_RECIPIENT": settings.creem_boat_recipient,
+            "CREEM_US_ACCOUNT_LABEL": settings.creem_us_account_label,
         }
         start_cmd = (
             f"cd ~/MomenTUM && PYTHONPATH=backend .venv/bin/uvicorn app.main:app "

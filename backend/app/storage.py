@@ -126,12 +126,22 @@ class RunStore:
             return PlanningSession.model_validate_json(row[0]) if row else None
 
     async def get_session_by_checkout(self, checkout_id: str) -> PlanningSession | None:
-        async with (
-            aiosqlite.connect(self._db_path) as db,
-            db.execute("SELECT payload_json FROM sessions WHERE checkout_id = ?", (checkout_id,)) as cur,
-        ):
-            row = await cur.fetchone()
-            return PlanningSession.model_validate_json(row[0]) if row else None
+        async with aiosqlite.connect(self._db_path) as db:
+            async with db.execute(
+                "SELECT payload_json FROM sessions WHERE checkout_id = ?", (checkout_id,)
+            ) as cur:
+                row = await cur.fetchone()
+                if row:
+                    return PlanningSession.model_validate_json(row[0])
+            async with db.execute(
+                "SELECT payload_json FROM sessions ORDER BY created_at DESC LIMIT 50"
+            ) as cur:
+                rows = await cur.fetchall()
+                for r in rows:
+                    sess = PlanningSession.model_validate_json(r[0])
+                    if sess.subscription_checkout_id == checkout_id:
+                        return sess
+        return None
 
     async def list_sessions(self, *, limit: int = 25) -> list[PlanningSession]:
         async with (
@@ -309,16 +319,22 @@ class RunStore:
             )
             await db.commit()
 
-    async def get_ledger_by_session(self, session_id: str) -> BillingLedgerEntry | None:
+    async def get_ledger_by_session(
+        self, session_id: str, *, billing_type: str = "onetime"
+    ) -> BillingLedgerEntry | None:
         async with (
             aiosqlite.connect(self._db_path) as db,
             db.execute(
-                "SELECT payload_json FROM billing_ledger WHERE session_id = ? ORDER BY created_at DESC LIMIT 1",
+                "SELECT payload_json FROM billing_ledger WHERE session_id = ? ORDER BY created_at DESC",
                 (session_id,),
             ) as cur,
         ):
-            row = await cur.fetchone()
-            return BillingLedgerEntry.model_validate_json(row[0]) if row else None
+            rows = await cur.fetchall()
+            for r in rows:
+                entry = BillingLedgerEntry.model_validate_json(r[0])
+                if entry.billing_type == billing_type:
+                    return entry
+            return None
 
     async def list_ledger(self, *, limit: int = 50) -> list[BillingLedgerEntry]:
         async with (

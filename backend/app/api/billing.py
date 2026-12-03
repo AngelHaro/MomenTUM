@@ -32,23 +32,38 @@ class CreateCheckoutRequest(BaseModel):
 
 @router.get("/ledger")
 async def get_billing_ledger(store: RunStore = Depends(get_store)) -> dict[str, Any]:
-    """Internal P&L and Verda billing reconciliation across all paid customer jobs."""
+    """Internal P&L, 3-account revenue split (Verda, Boat, Us), and recurring MRR reconciliation."""
     entries = await store.list_ledger(limit=100)
     total_collected = round(sum(e.collected_customer_usd for e in entries), 2)
     total_creem_fees = round(sum(e.creem_fee_usd for e in entries), 2)
+    total_split_fees = round(sum(e.creem_split_fee_usd for e in entries), 2)
     total_verda_accrued = round(sum(e.accrued_verda_usd for e in entries), 2)
     total_verda_quoted = round(sum(e.quoted_verda_usd for e in entries), 2)
+    total_boat = round(sum(e.boat_usd for e in entries), 2)
     total_kimi = round(sum(e.kimi_token_usd for e in entries), 2)
+    total_payout_verda = round(sum(e.payout_verda_usd for e in entries), 2)
+    total_payout_boat = round(sum(e.payout_boat_usd for e in entries), 2)
+    total_payout_us = round(sum(e.payout_us_usd for e in entries), 2)
     total_early_stop_savings = round(sum(e.early_stop_savings_usd for e in entries), 2)
     total_net_profit = round(sum(e.net_profit_usd for e in entries), 2)
+    recurring_entries = [e for e in entries if e.billing_type == "recurring_monthly"]
+    monthly_mrr_usd = round(sum(e.collected_customer_usd for e in recurring_entries), 2)
     return {
         "summary": {
             "jobs_count": len(entries),
+            "onetime_jobs_count": len([e for e in entries if e.billing_type == "onetime"]),
+            "active_subscriptions_count": len(recurring_entries),
+            "monthly_mrr_usd": monthly_mrr_usd,
             "collected_creem_usd": total_collected,
             "creem_fees_usd": total_creem_fees,
+            "creem_split_fees_usd": total_split_fees,
             "verda_quoted_usd": total_verda_quoted,
             "verda_accrued_bill_usd": total_verda_accrued,
+            "boat_hosting_usd": total_boat,
             "kimi_tokens_usd": total_kimi,
+            "payout_verda_account_usd": total_payout_verda,
+            "payout_boat_account_usd": total_payout_boat,
+            "payout_us_account_usd": total_payout_us,
             "early_stop_margin_bonus_usd": total_early_stop_savings,
             "net_profit_usd": total_net_profit,
         },
@@ -64,7 +79,7 @@ async def creem_webhook(
     store: RunStore = Depends(get_store),
     orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
 ) -> dict[str, Any]:
-    """Receive LIVE CREEM checkout.completed webhooks and mark the planning session as paid."""
+    """Receive LIVE CREEM one-time & monthly recurring subscription webhooks and settle splits."""
     raw_body = await request.body()
     if not creem.verify_webhook_signature(raw_body, creem_signature):
         raise HTTPException(status_code=401, detail="Invalid CREEM webhook signature.")
@@ -77,8 +92,10 @@ async def creem_webhook(
     event_type = str(event.get("eventType") or event.get("type") or "").lower()
     obj = event.get("object") or event.get("data") or {}
     checkout_id = str(obj.get("id") or obj.get("checkout_id") or "")
+    sub_id = str(obj.get("subscription_id") or (obj.get("subscription", {}) if isinstance(obj.get("subscription"), dict) else {}).get("id") or "")
     metadata = obj.get("metadata") or {}
     session_id = str(metadata.get("session_id") or "")
+    billing_kind = str(metadata.get("billing_kind") or "")
 
     session = None
     if session_id:
@@ -86,9 +103,25 @@ async def creem_webhook(
     if session is None and checkout_id:
         session = await store.get_session_by_checkout(checkout_id)
 
-    if session is not None and event_type in {"checkout.completed", "payment.succeeded", "order.paid"}:
-        await orchestrator.mark_session_paid(session)
-        return {"received": True, "session_id": session.session_id, "status": "paid"}
+    if session is not None:
+        is_sub_event = (
+            event_type in {"subscription.active", "subscription.paid", "subscription.trialing"}
+            or billing_kind == "monthly_hosting"
+            or (checkout_id and checkout_id == session.subscription_checkout_id)
+        )
+        if is_sub_event and event_type in {
+            "checkout.completed",
+            "payment.succeeded",
+            "order.paid",
+            "subscription.active",
+            "subscription.paid",
+            "subscription.trialing",
+        }:
+            await orchestrator.mark_subscription_active(session, subscription_id=sub_id or checkout_id or None)
+            return {"received": True, "session_id": session.session_id, "status": "subscription_active"}
+        if event_type in {"checkout.completed", "payment.succeeded", "order.paid"}:
+            await orchestrator.mark_session_paid(session)
+            return {"received": True, "session_id": session.session_id, "status": "paid"}
 
     return {"received": True, "event_type": event_type}
 

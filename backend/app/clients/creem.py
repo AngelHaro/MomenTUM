@@ -97,6 +97,7 @@ class CreemClient:
         price: int,
         currency: str = "USD",
         billing_type: str = "onetime",
+        billing_period: str | None = None,
         description: str | None = None,
         tax_mode: str = "exclusive",
         tax_category: str = "saas",
@@ -112,12 +113,72 @@ class CreemClient:
             "tax_mode": tax_mode,
             "tax_category": tax_category,
         }
+        if billing_type == "recurring":
+            payload["billing_period"] = billing_period or "every-month"
         if description:
             payload["description"] = description[:450]
         resp = await self._http.post(url, headers=self._headers(api_key), json=payload)
         if resp.status_code >= 400:
             raise CreemError(
                 f"CREEM create_product failed ({resp.status_code}): {resp.text[:300]}",
+                status_code=resp.status_code,
+            )
+        return resp.json()
+
+    @staticmethod
+    def _recipient_entry(reference: str, pct: int) -> dict[str, Any]:
+        ref = reference.strip()
+        rtype = "store" if ref.startswith(("sto_", "store_")) else "email"
+        return {
+            "recipient_type": rtype,
+            "recipient_reference": ref,
+            "amount": max(1, min(95, int(pct))),
+        }
+
+    async def create_revenue_split(
+        self,
+        *,
+        product_id: str,
+        verda_recipient: str,
+        verda_pct: int,
+        boat_recipient: str,
+        boat_pct: int,
+        description: str = "VerdaForge multi-party split (Verda + Boat + VerdaForge)",
+        api_key: str | None = None,
+        use_test_sandbox: bool = False,
+    ) -> dict[str, Any]:
+        """POST /v1/splits — attach a CREEM revenue split distributing payments to Verda, Boat, and Merchant (Us)."""
+        url = f"{self._base_url(use_test_sandbox=use_test_sandbox)}/v1/splits"
+        recipients: list[dict[str, Any]] = []
+        if verda_recipient and verda_pct >= 1:
+            recipients.append(self._recipient_entry(verda_recipient, verda_pct))
+        if boat_recipient and boat_pct >= 1 and boat_recipient.strip().lower() != verda_recipient.strip().lower():
+            recipients.append(self._recipient_entry(boat_recipient, boat_pct))
+        payload: dict[str, Any] = {
+            "description": description[:180],
+            "type": "product",
+            "type_reference": product_id,
+            "recipients": recipients,
+        }
+        resp = await self._http.post(url, headers=self._headers(api_key), json=payload)
+        if resp.status_code >= 400:
+            raise CreemError(
+                f"CREEM create_revenue_split failed ({resp.status_code}): {resp.text[:300]}",
+                status_code=resp.status_code,
+            )
+        return resp.json()
+
+    async def list_revenue_splits(
+        self,
+        *,
+        api_key: str | None = None,
+        use_test_sandbox: bool = False,
+    ) -> dict[str, Any]:
+        url = f"{self._base_url(use_test_sandbox=use_test_sandbox)}/v1/splits"
+        resp = await self._http.get(url, headers=self._headers(api_key))
+        if resp.status_code >= 400:
+            raise CreemError(
+                f"CREEM list_revenue_splits failed ({resp.status_code}): {resp.text[:300]}",
                 status_code=resp.status_code,
             )
         return resp.json()
@@ -184,6 +245,53 @@ class CreemClient:
             )
         return resp.json()
 
+    async def get_subscription(
+        self,
+        subscription_id: str,
+        *,
+        api_key: str | None = None,
+        use_test_sandbox: bool = False,
+    ) -> dict[str, Any]:
+        url = f"{self._base_url(use_test_sandbox=use_test_sandbox)}/v1/subscriptions"
+        resp = await self._http.get(
+            url,
+            params={"subscription_id": subscription_id},
+            headers=self._headers(api_key),
+        )
+        if resp.status_code >= 400:
+            raise CreemError(
+                f"CREEM get_subscription failed ({resp.status_code}): {resp.text[:300]}",
+                status_code=resp.status_code,
+            )
+        return resp.json()
+
+    async def _try_attach_split(
+        self,
+        *,
+        product_id: str,
+        verda_pct: int,
+        boat_pct: int,
+        description: str,
+        api_key: str,
+        is_test: bool,
+    ) -> str | None:
+        if not self._settings.creem_enable_splits:
+            return None
+        try:
+            split = await self.create_revenue_split(
+                product_id=product_id,
+                verda_recipient=self._settings.creem_verda_recipient,
+                verda_pct=verda_pct,
+                boat_recipient=self._settings.creem_boat_recipient,
+                boat_pct=boat_pct,
+                description=description,
+                api_key=api_key,
+                use_test_sandbox=is_test,
+            )
+            return str(split.get("id") or "") or None
+        except Exception:
+            return None
+
     async def create_option_checkout(
         self,
         *,
@@ -194,8 +302,10 @@ class CreemClient:
         customer_email: str | None = None,
         metadata: dict[str, Any] | None = None,
         use_test_sandbox: bool = False,
+        verda_split_pct: int = 50,
+        boat_split_pct: int = 8,
     ) -> dict[str, Any]:
-        """End-to-end live CREEM flow: ensure key -> create fixed-price product -> create checkout."""
+        """End-to-end live CREEM flow: ensure key -> create fixed-price product -> attach Boat/Verda/Us split -> create checkout."""
         api_key, mode = await self.ensure_live_api_key(force_test_sandbox=use_test_sandbox)
         is_test = mode == "test_sandbox"
         price_cents = max(100, round(amount_usd * 100))
@@ -212,6 +322,15 @@ class CreemClient:
         if not product_id:
             raise CreemError("CREEM create_product returned no product id.", status_code=502)
 
+        split_id = await self._try_attach_split(
+            product_id=product_id,
+            verda_pct=verda_split_pct,
+            boat_pct=boat_split_pct,
+            description=f"Training split (Verda {verda_split_pct}% / Boat {boat_split_pct}% / Merchant): {title[:90]}",
+            api_key=api_key,
+            is_test=is_test,
+        )
+
         checkout = await self.create_checkout(
             product_id=product_id,
             customer_email=customer_email,
@@ -226,7 +345,69 @@ class CreemClient:
             "checkout_url": str(checkout.get("checkout_url") or ""),
             "status": str(checkout.get("status") or "pending"),
             "product_id": product_id,
+            "split_id": split_id,
             "amount_usd": round(price_cents / 100.0, 2),
+            "creem_mode": mode,
+        }
+
+    async def create_monthly_subscription_checkout(
+        self,
+        *,
+        title: str,
+        description: str,
+        monthly_amount_usd: float,
+        success_url: str,
+        customer_email: str | None = None,
+        metadata: dict[str, Any] | None = None,
+        use_test_sandbox: bool = False,
+        verda_split_pct: int = 55,
+        boat_split_pct: int = 12,
+    ) -> dict[str, Any]:
+        """Create a recurring monthly CREEM subscription product + Boat/Verda/Us revenue split + checkout."""
+        api_key, mode = await self.ensure_live_api_key(force_test_sandbox=use_test_sandbox)
+        is_test = mode == "test_sandbox"
+        price_cents = max(100, round(monthly_amount_usd * 100))
+        product = await self.create_product(
+            name=title,
+            price=price_cents,
+            currency="USD",
+            billing_type="recurring",
+            billing_period="every-month",
+            description=description,
+            api_key=api_key,
+            use_test_sandbox=is_test,
+        )
+        product_id = str(product.get("id") or "")
+        if not product_id:
+            raise CreemError("CREEM recurring create_product returned no product id.", status_code=502)
+
+        split_id = await self._try_attach_split(
+            product_id=product_id,
+            verda_pct=verda_split_pct,
+            boat_pct=boat_split_pct,
+            description=f"Monthly hosting split (Verda {verda_split_pct}% / Boat {boat_split_pct}% / Merchant): {title[:80]}",
+            api_key=api_key,
+            is_test=is_test,
+        )
+
+        checkout = await self.create_checkout(
+            product_id=product_id,
+            customer_email=customer_email,
+            success_url=success_url,
+            metadata=metadata,
+            request_id=f"vf_sub_{uuid.uuid4().hex[:12]}",
+            api_key=api_key,
+            use_test_sandbox=is_test,
+        )
+        return {
+            "checkout_id": str(checkout.get("id") or ""),
+            "checkout_url": str(checkout.get("checkout_url") or ""),
+            "status": str(checkout.get("status") or "pending"),
+            "product_id": product_id,
+            "split_id": split_id,
+            "monthly_amount_usd": round(price_cents / 100.0, 2),
+            "billing_type": "recurring",
+            "billing_period": "every-month",
             "creem_mode": mode,
         }
 
