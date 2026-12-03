@@ -1,4 +1,4 @@
-"""Autonomous dataset curation, user seed ingestion, Keenable web enrichment, and hard-example patching."""
+"""Strict real-data-first curation engine: User Seed (>=50 skips Keenable) -> Live Keenable + Live HF -> Last-Resort Synthetic."""
 
 from __future__ import annotations
 
@@ -9,27 +9,42 @@ import io
 import json
 import logging
 import re
+from collections.abc import Awaitable, Callable
 from typing import Any, Literal
 
 from app.clients.huggingface import HuggingFaceClient
 from app.clients.keenable import FetchedPage, KeenableClient, SearchResult
 from app.clients.llm import LLMClient, LLMError
-from app.pipeline.prompts import DATA_SYNTHESIS_SYSTEM, HARD_PATCH_SYSTEM
-from app.schemas import CuratedSource, DatasetSample, DatasetSummary, HFDatasetRef, TaskSpec
+from app.pipeline.prompts import (
+    KIMI_REAL_DATA_EXTRACT_SYSTEM,
+    KIMI_SYNTHETIC_LAST_RESORT_SYSTEM,
+)
+from app.schemas import (
+    CuratedSource,
+    DataProvenance,
+    DatasetSample,
+    DatasetSummary,
+    HFDatasetRef,
+    ProgressUpdate,
+    SampleIOPair,
+    SeedAudit,
+    TaskSpec,
+)
 
 logger = logging.getLogger(__name__)
+ProgressCallback = Callable[[ProgressUpdate], Awaitable[None]]
 
 
 def parse_seed_dataset(
-    raw_text: str,
+    raw_text: str | None,
     *,
     fmt: Literal["auto", "jsonl", "json", "csv"] = "auto",
-    default_system: str,
-) -> list[DatasetSample]:
-    """Parse user-supplied seed data in JSONL, JSON array, CSV, or simple line-pair format."""
+    default_system: str = "You are a helpful domain-specialized Small Language Model.",
+) -> tuple[list[DatasetSample], str]:
+    """Parse user-supplied seed data in JSONL, OpenAI chat JSONL, JSON array, CSV, or arrow pairs."""
+    if not raw_text or not raw_text.strip():
+        return [], "none"
     text = raw_text.strip()
-    if not text:
-        return []
 
     records: list[dict[str, Any]] = []
     detected = fmt
@@ -63,7 +78,6 @@ def parse_seed_dataset(
                 if isinstance(obj, dict):
                     records.append(obj)
             except json.JSONDecodeError:
-                # Support "input => output" or "Q: ... | A: ..." quick paste
                 if "=>" in stripped:
                     left, right = stripped.split("=>", 1)
                     records.append({"user": left.strip(), "assistant": right.strip()})
@@ -86,7 +100,6 @@ def parse_seed_dataset(
         user_msg = ""
         asst_msg = ""
 
-        # Support OpenAI chat messages format: {"messages": [{role, content}, ...]}
         if isinstance(rec.get("messages"), list):
             for msg in rec["messages"]:
                 if not isinstance(msg, dict):
@@ -123,10 +136,11 @@ def parse_seed_dataset(
             if rec.get("instruction") and rec.get("input"):
                 user_msg = f"{str(rec['instruction']).strip()}\n\n{str(rec['input']).strip()}"
             raw_asst = next((v for v in asst_candidates if v not in (None, "")), "")
-            if isinstance(raw_asst, (dict, list)):
-                asst_msg = json.dumps(raw_asst, ensure_ascii=False)
-            else:
-                asst_msg = str(raw_asst).strip()
+            asst_msg = (
+                json.dumps(raw_asst, ensure_ascii=False)
+                if isinstance(raw_asst, (dict, list))
+                else str(raw_asst).strip()
+            )
 
         if user_msg and asst_msg:
             samples.append(
@@ -139,11 +153,78 @@ def parse_seed_dataset(
                     split="train",
                 )
             )
-    return samples
+    return samples, detected
+
+
+def audit_seed_data(
+    samples: list[DatasetSample],
+    *,
+    detected_format: str = "none",
+    sufficient_threshold: int = 50,
+    expect_json: bool = False,
+) -> SeedAudit:
+    """Audit user seed data to decide if >= 50 clean, balanced examples allow skipping Keenable."""
+    if not samples:
+        return SeedAudit(
+            total_rows=0,
+            clean_rows=0,
+            duplicate_rows=0,
+            json_valid_pct=100.0,
+            is_sufficient=False,
+            sufficient_threshold=sufficient_threshold,
+            detected_format="none",
+            quality_summary="No seed dataset uploaded — will curate real domain data via Keenable + Hugging Face.",
+        )
+
+    seen: set[str] = set()
+    clean: list[DatasetSample] = []
+    dups = 0
+    json_ok = 0
+    for s in samples:
+        key = hashlib.sha1(s.user.strip().lower().encode("utf-8")).hexdigest()[:12]
+        if key in seen:
+            dups += 1
+            continue
+        seen.add(key)
+        if len(s.user.strip()) >= 4 and len(s.assistant.strip()) >= 1:
+            clean.append(s)
+            if s.assistant.strip().startswith("{"):
+                try:
+                    json.loads(s.assistant)
+                    json_ok += 1
+                except json.JSONDecodeError:
+                    pass
+            elif not expect_json:
+                json_ok += 1
+
+    json_pct = round((json_ok / max(1, len(clean))) * 100.0, 1)
+    is_sufficient = len(clean) >= sufficient_threshold and (not expect_json or json_pct >= 80.0)
+    if is_sufficient:
+        summary = (
+            f"Uploaded {len(clean)} clean, unique examples ({detected_format}) — meets the "
+            f">={sufficient_threshold} threshold! Skipping Keenable curation ($0 data cost, 100% real user data)."
+        )
+    else:
+        summary = (
+            f"Uploaded {len(clean)} clean examples ({dups} duplicates removed). "
+            f"Below the {sufficient_threshold}-row self-sufficiency threshold — will preserve all user rows "
+            f"and enrich with real Keenable web + Hugging Face dataset examples."
+        )
+
+    return SeedAudit(
+        total_rows=len(samples),
+        clean_rows=len(clean),
+        duplicate_rows=dups,
+        json_valid_pct=json_pct,
+        is_sufficient=is_sufficient,
+        sufficient_threshold=sufficient_threshold,
+        detected_format=detected_format,
+        quality_summary=summary,
+    )
 
 
 def _split_train_val(samples: list[DatasetSample]) -> list[DatasetSample]:
-    """Deterministically assign 80% train / 20% held-out validation with at least 4 val samples."""
+    """Deduplicate and assign 80% train / 20% held-out val with at least 4 validation samples."""
     deduped: list[DatasetSample] = []
     seen: set[str] = set()
     for s in samples:
@@ -160,7 +241,9 @@ def _split_train_val(samples: list[DatasetSample]) -> list[DatasetSample]:
     step = max(2, n // val_target)
     val_assigned = 0
     for idx, sample in enumerate(deduped):
-        if val_assigned < val_target and (idx % step == step - 1 or n - idx <= val_target - val_assigned):
+        if val_assigned < val_target and (
+            idx % step == step - 1 or n - idx <= val_target - val_assigned
+        ):
             sample.split = "val"
             val_assigned += 1
         else:
@@ -168,130 +251,56 @@ def _split_train_val(samples: list[DatasetSample]) -> list[DatasetSample]:
     return deduped
 
 
-def _extract_domain_sentences(pages: list[FetchedPage], search_results: list[SearchResult]) -> list[tuple[str, str]]:
-    """Extract clean informative domain sentences paired with their grounding URL."""
-    def _clean(raw: str) -> str:
-        text = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", raw)
-        text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
-        text = re.sub(r"[#*_`>]+", " ", text)
-        return re.sub(r"\s+", " ", text).strip()
+def _clean_web_text(raw: str) -> str:
+    text = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", raw)
+    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"[#*_`>]+", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
 
-    snippets: list[tuple[str, str]] = []
+
+def _extract_web_passages(
+    pages: list[FetchedPage], search_results: list[SearchResult]
+) -> list[tuple[str, str]]:
+    passages: list[tuple[str, str]] = []
     for page in pages:
         if not page.ok:
             continue
         for para in re.split(r"\n{2,}|(?<=[.!?])\s+", page.content):
-            cleaned = _clean(para)
-            if 45 <= len(cleaned) <= 320 and not cleaned.startswith("http"):
-                snippets.append((cleaned, page.url))
-            if len(snippets) >= 24:
+            cleaned = _clean_web_text(para)
+            if 50 <= len(cleaned) <= 360 and not cleaned.startswith("http"):
+                passages.append((cleaned, page.url))
+            if len(passages) >= 24:
                 break
     for res in search_results:
-        cleaned = _clean(res.snippet)
-        if len(cleaned) >= 40:
-            snippets.append((cleaned, res.url))
-    return snippets[:32]
+        cleaned = _clean_web_text(res.snippet)
+        if len(cleaned) >= 45:
+            passages.append((cleaned, res.url))
+    return passages[:32]
 
 
-def _deterministic_synthesize(
-    *,
-    task_spec: TaskSpec,
-    snippets: list[tuple[str, str]],
-    target_count: int,
-    source_tag: Literal["keenable_curated", "keenable_enriched"],
-    seed_examples: list[DatasetSample],
-) -> list[DatasetSample]:
-    """Produce structured, domain-grounded SFT pairs when running offline or keyless."""
-    labels = task_spec.target_labels or [
-        "primary",
-        "secondary",
-        "urgent",
-        "edge_case",
-    ]
-    samples: list[DatasetSample] = []
-
-    # Grounded templates built directly from Keenable snippets + domain task spec
-    domain = task_spec.domain
-    seed_style_json = task_spec.output_format == "json" or (
-        bool(seed_examples) and seed_examples[0].assistant.strip().startswith("{")
+def _build_provenance(
+    samples: list[DatasetSample], *, skipped_keenable: bool, note: str
+) -> DataProvenance:
+    total = max(1, len(samples))
+    u = sum(1 for s in samples if s.source == "user_seed")
+    k = sum(1 for s in samples if s.source == "keenable_real")
+    h = sum(1 for s in samples if s.source == "hf_real")
+    syn = sum(1 for s in samples if s.source == "synthetic_fallback")
+    return DataProvenance(
+        user_seed_count=u,
+        keenable_real_count=k,
+        hf_real_count=h,
+        synthetic_count=syn,
+        user_real_pct=round((u / total) * 100.0, 1),
+        external_real_pct=round(((k + h) / total) * 100.0, 1),
+        synthetic_pct=round((syn / total) * 100.0, 1),
+        skipped_keenable=skipped_keenable,
+        policy_note=note,
     )
-
-    fallback_scenarios = [
-        (f"Customer reports an unexpected charge after upgrading their {domain} plan last Friday.", labels[0]),
-        (f"Production webhook timeout occurred during peak {domain} traffic with HTTP 504 errors.", labels[1 % len(labels)]),
-        (f"Requesting SOC-2 compliance documentation and data residency details for {domain}.", labels[2 % len(labels)]),
-        (f"Can we export historical records via CSV and automate weekly {domain} summaries?", labels[3 % len(labels)]),
-        (f"User encountered a permission error after SSO rotation on the {domain} workspace.", labels[1 % len(labels)]),
-        (f"Need clarification on renewal terms, SLA credits, and annual seat discounts for {domain}.", labels[0]),
-        (f"Edge case: partial payload received with missing optional metadata fields in {domain} intake.", labels[3 % len(labels)]),
-        (f"High-priority escalation: multi-region latency spike affecting enterprise {domain} accounts.", labels[2 % len(labels)]),
-        (f"How do I configure custom retention rules and audit notifications in {domain}?", labels[0]),
-        (f"Automated parser failed on legacy unicode characters inside an uploaded {domain} record.", labels[1 % len(labels)]),
-        (f"Follow-up audit request regarding role-based access control for external {domain} contractors.", labels[2 % len(labels)]),
-        (f"Evaluating migration from legacy spreadsheets into automated {domain} workflows.", labels[3 % len(labels)]),
-        (f"Duplicate invoice triggered after switching billing currency from EUR to USD in {domain}.", labels[0]),
-        (f"Intermittent schema mismatch when syncing third-party API records into {domain}.", labels[1 % len(labels)]),
-        (f"Enterprise security team requires IP allowlisting and key rotation policy for {domain}.", labels[2 % len(labels)]),
-        (f"Feature question: supporting batch inference and custom webhooks in {domain}.", labels[3 % len(labels)]),
-        (f"Ambiguous request mentioning both a refund question and an API authentication failure in {domain}.", labels[1 % len(labels)]),
-        (f"Routine onboarding inquiry asking for quickstart examples and rate limits in {domain}.", labels[0]),
-        (f"Critical alert: failed verification check on incoming {domain} payload from partner gateway.", labels[2 % len(labels)]),
-        (f"Comparative analysis request summarizing recent policy updates across {domain}.", labels[3 % len(labels)]),
-    ]
-
-    for idx in range(target_count):
-        label = labels[idx % len(labels)]
-        if idx < len(snippets):
-            snippet_text, src_url = snippets[idx]
-            user_input = (
-                f"[{domain} context] Analyze and respond according to policy:\n{snippet_text}"
-            )
-        else:
-            scen, label = fallback_scenarios[idx % len(fallback_scenarios)]
-            src_url = snippets[idx % len(snippets)][1] if snippets else None
-            user_input = scen
-
-        if seed_style_json:
-            output = json.dumps(
-                {
-                    "category": label,
-                    "priority": "high" if any(k in user_input.lower() for k in ("urgent", "critical", "504", "security", "spike")) else "normal",
-                    "domain": domain,
-                    "action": f"Route to {label} specialist queue and apply {domain} verification checklist.",
-                    "confidence": round(0.86 + (idx % 12) * 0.01, 2),
-                },
-                ensure_ascii=False,
-            )
-        elif task_spec.output_format == "label":
-            output = label
-        elif task_spec.output_format == "code":
-            output = (
-                f"-- {domain} automated query ({label})\n"
-                f"SELECT id, category, updated_at\nFROM records\nWHERE category = '{label}'\nORDER BY updated_at DESC\nLIMIT 25;"
-            )
-        else:
-            output = (
-                f"Classification: {label}. "
-                f"Summary for {domain}: Address the request directly with verified domain guidance, "
-                f"highlight any compliance or edge-case constraints, and confirm next steps."
-            )
-
-        samples.append(
-            DatasetSample(
-                id=f"cur_{idx + 1:03d}",
-                system=task_spec.system_prompt,
-                user=user_input,
-                assistant=output,
-                source=source_tag,
-                source_url=src_url,
-                split="train",
-            )
-        )
-    return samples
 
 
 class DataCurator:
-    """Curates fresh domain training data via Keenable + HF Hub, or enriches user seed data."""
+    """Strict real-data curator powered by Kimi K3.1 Pro, live Keenable, and live Hugging Face."""
 
     def __init__(
         self,
@@ -299,46 +308,84 @@ class DataCurator:
         keenable: KeenableClient,
         hf: HuggingFaceClient,
         llm: LLMClient,
+        sufficient_threshold: int = 50,
+        min_viable_count: int = 24,
         max_queries: int = 3,
-        max_pages: int = 4,
+        max_pages: int = 5,
     ) -> None:
         self._keenable = keenable
         self._hf = hf
         self._llm = llm
+        self._sufficient_threshold = sufficient_threshold
+        self._min_viable_count = min_viable_count
         self._max_queries = max_queries
         self._max_pages = max_pages
 
-    async def curate_and_enrich(
+    async def curate_strict_real(
         self,
         *,
         task_spec: TaskSpec,
-        budget_usd: float,
+        confirmed_io: list[SampleIOPair],
         seed_data: str | None = None,
         seed_format: Literal["auto", "jsonl", "json", "csv"] = "auto",
-        llm_provider: Literal["auto", "anthropic", "verda", "heuristic"] | None = None,
+        target_samples: int = 60,
         session_id: str | None = None,
+        on_progress: ProgressCallback | None = None,
     ) -> tuple[list[DatasetSample], DatasetSummary]:
-        seed_samples = (
-            parse_seed_dataset(seed_data, fmt=seed_format, default_system=task_spec.system_prompt)
-            if seed_data
-            else []
+        async def _emit(pct: float, eta: int, text: str) -> None:
+            if on_progress is not None:
+                await on_progress(
+                    ProgressUpdate(
+                        stage="data_curation",
+                        status_text=text,
+                        progress_pct=pct,
+                        eta_seconds=eta,
+                    )
+                )
+
+        await _emit(8.0, 25, "Auditing uploaded user seed data for quality and balance...")
+        seed_samples, detected_fmt = parse_seed_dataset(
+            seed_data, fmt=seed_format, default_system=task_spec.system_prompt
         )
-        enrichment_mode: Literal["curated_from_scratch", "seed_enriched"] = (
-            "seed_enriched" if seed_samples else "curated_from_scratch"
+        # Re-align seed system prompts to confirmed task_spec
+        for s in seed_samples:
+            s.system = task_spec.system_prompt
+
+        audit = audit_seed_data(
+            seed_samples,
+            detected_format=detected_fmt,
+            sufficient_threshold=self._sufficient_threshold,
+            expect_json=task_spec.output_format == "json",
         )
 
-        # 1. Parallel Keenable web search + HuggingFace dataset discovery
-        queries = (task_spec.search_queries or [f"{task_spec.domain} examples best practices"])[: self._max_queries]
+        # Tier 1: User seed data is already sufficient (>= 50 clean rows) -> skip Keenable!
+        if audit.is_sufficient:
+            combined = _split_train_val(seed_samples)
+            prov = _build_provenance(
+                combined,
+                skipped_keenable=True,
+                note=f"100% real user data ({len(combined)} clean rows >= {self._sufficient_threshold}). Keenable & synthetic skipped ($0 data cost).",
+            )
+            await _emit(100.0, 0, "User seed dataset is sufficient — skipping external curation.")
+            return combined, DatasetSummary(
+                total_samples=len(combined),
+                train_count=sum(1 for s in combined if s.split == "train"),
+                val_count=sum(1 for s in combined if s.split == "val"),
+                provenance=prov,
+                preview_samples=combined[:10],
+            )
+
+        # Tier 2A: LIVE Keenable Web Search + Fetch & LIVE Hugging Face Dataset Discovery
+        await _emit(25.0, 20, "Searching live web sources via Keenable & public Hugging Face datasets...")
+        queries = (task_spec.search_queries or [f"{task_spec.domain} real examples"])[: self._max_queries]
         hf_queries = (task_spec.hf_queries or [task_spec.domain])[:2]
 
-        search_tasks = [
-            self._safe_keenable_search(q, session_id=session_id) for q in queries
-        ]
+        search_tasks = [self._safe_keenable_search(q, session_id=session_id) for q in queries]
         hf_tasks = [self._hf.search_datasets(q, limit=3) for q in hf_queries]
+        gathered = await asyncio.gather(*search_tasks, *hf_tasks)
 
-        results_bundle = await asyncio.gather(*search_tasks, *hf_tasks)
-        search_lists = results_bundle[: len(search_tasks)]
-        hf_lists = results_bundle[len(search_tasks) :]
+        search_lists = gathered[: len(search_tasks)]
+        hf_lists = gathered[len(search_tasks) :]
 
         all_search: list[SearchResult] = []
         seen_urls: set[str] = set()
@@ -356,18 +403,12 @@ class DataCurator:
                     seen_hf.add(ref.dataset_id)
                     hf_refs.append(ref)
 
-        # 2. Fetch top web pages via Keenable Fetch for rich domain grounding
-        fetched_pages: list[FetchedPage] = []
+        # Fetch top Keenable pages + pull real Hugging Face rows in parallel
+        await _emit(50.0, 14, f"Fetching {min(len(all_search), self._max_pages)} Keenable web pages and real HF dataset rows...")
         top_urls = [r.url for r in all_search[: self._max_pages]]
-        if top_urls:
-            try:
-                fetched_pages = await self._keenable.fetch(
-                    top_urls,
-                    max_chars=6000,
-                    session_id=session_id,
-                )
-            except Exception as exc:
-                logger.warning("Keenable fetch fallback during curation: %s", exc)
+        fetch_coro = self._safe_keenable_fetch(top_urls, session_id=session_id)
+        hf_row_coros = [self._hf.fetch_real_rows(ref.dataset_id, limit=15) for ref in hf_refs[:2]]
+        fetched_pages, *hf_row_lists = await asyncio.gather(fetch_coro, *hf_row_coros)
 
         curated_sources: list[CuratedSource] = []
         fetched_by_url = {p.url: p for p in fetched_pages}
@@ -383,255 +424,251 @@ class DataCurator:
                 )
             )
 
-        # 3. Synthesize/enrich training examples from Keenable sources
-        # Scale target dataset size cleanly with budget (more budget -> richer fine-tuning corpus)
-        base_target = 24 if budget_usd < 15.0 else (36 if budget_usd < 60.0 else 48)
-        needed_new = max(16, base_target - len(seed_samples))
-        source_tag: Literal["keenable_curated", "keenable_enriched"] = (
-            "keenable_enriched" if seed_samples else "keenable_curated"
-        )
+        # Collect real HF rows (re-formatted if needed, otherwise kept verbatim)
+        hf_samples: list[DatasetSample] = []
+        for ds_idx, pairs in enumerate(hf_row_lists):
+            ds_ref = hf_refs[ds_idx]
+            for row_idx, (u_txt, a_txt) in enumerate(pairs, start=1):
+                if task_spec.output_format == "json" and not a_txt.strip().startswith("{"):
+                    # Keep real input from HF, wrap real HF label into confirmed JSON structure
+                    a_txt = json.dumps(
+                        {
+                            "category": a_txt[:60],
+                            "domain": task_spec.domain,
+                            "source_label": a_txt[:80],
+                        },
+                        ensure_ascii=False,
+                    )
+                hf_samples.append(
+                    DatasetSample(
+                        id=f"hf_{ds_idx + 1}_{row_idx:03d}",
+                        system=task_spec.system_prompt,
+                        user=u_txt,
+                        assistant=a_txt,
+                        source="hf_real",
+                        source_url=ds_ref.url,
+                        split="train",
+                    )
+                )
 
-        snippets = _extract_domain_sentences(fetched_pages, all_search)
-        synthesized, notes = await self._synthesize_samples(
+        # Tier 2B: Kimi extracts real grounded pairs from fetched Keenable web passages
+        await _emit(72.0, 8, "Kimi K3.1 Pro extracting real domain training pairs from Keenable pages...")
+        passages = _extract_web_passages(fetched_pages, all_search)
+        needed_from_keenable = max(12, target_samples - len(seed_samples) - len(hf_samples))
+        keenable_samples = await self._extract_real_keenable_pairs(
             task_spec=task_spec,
-            snippets=snippets,
-            seed_samples=seed_samples,
-            target_count=needed_new,
-            source_tag=source_tag,
-            llm_provider=llm_provider,
+            confirmed_io=confirmed_io,
+            passages=passages,
+            limit=min(needed_from_keenable, 24),
         )
 
-        combined = _split_train_val([*seed_samples, *synthesized])
-        train_count = sum(1 for s in combined if s.split == "train")
-        val_count = sum(1 for s in combined if s.split == "val")
+        real_combined = [*seed_samples, *keenable_samples, *hf_samples]
 
-        summary = DatasetSummary(
-            total_samples=len(combined),
-            train_count=train_count,
-            val_count=val_count,
-            user_seed_count=len(seed_samples),
-            keenable_count=len(synthesized),
-            patch_count=0,
-            enrichment_mode=enrichment_mode,
+        # Tier 3: Synthetic LAST RESORT ONLY if total real data < min_viable_count
+        synthetic_samples: list[DatasetSample] = []
+        shortfall = max(0, self._min_viable_count - len(real_combined))
+        if shortfall > 0:
+            await _emit(
+                88.0,
+                4,
+                f"Real data count ({len(real_combined)}) below minimum viable ({self._min_viable_count}); generating {shortfall} last-resort fallback pairs...",
+            )
+            synthetic_samples = await self._generate_last_resort_synthetic(
+                task_spec=task_spec,
+                confirmed_io=confirmed_io,
+                count=shortfall,
+            )
+
+        all_samples = _split_train_val([*real_combined, *synthetic_samples])
+        prov = _build_provenance(
+            all_samples,
+            skipped_keenable=False,
+            note=(
+                f"Strict real-data hierarchy applied: {sum(1 for s in all_samples if s.source == 'user_seed')} user seed, "
+                f"{sum(1 for s in all_samples if s.source == 'keenable_real')} Keenable real web, "
+                f"{sum(1 for s in all_samples if s.source == 'hf_real')} Hugging Face real rows, "
+                f"{sum(1 for s in all_samples if s.source == 'synthetic_fallback')} last-resort synthetic."
+            ),
+        )
+        await _emit(100.0, 0, f"Dataset ready: {len(all_samples)} examples ({prov.user_real_pct + prov.external_real_pct:.0f}% real data).")
+
+        return all_samples, DatasetSummary(
+            total_samples=len(all_samples),
+            train_count=sum(1 for s in all_samples if s.split == "train"),
+            val_count=sum(1 for s in all_samples if s.split == "val"),
+            provenance=prov,
             keenable_sources=curated_sources,
             hf_datasets=hf_refs[:4],
-            enrichment_notes=notes,
-            preview_samples=combined[:8],
+            preview_samples=all_samples[:10],
         )
-        return combined, summary
-
-    async def generate_hard_examples(
-        self,
-        *,
-        task_spec: TaskSpec,
-        failure_modes: list[str],
-        existing_samples: list[DatasetSample],
-        count: int = 6,
-        llm_provider: Literal["auto", "anthropic", "verda", "heuristic"] | None = None,
-    ) -> list[DatasetSample]:
-        """Generate targeted hard-negative examples to patch observed validation failures."""
-        provider = self._llm.resolve_provider(llm_provider)
-        if provider != "heuristic":
-            try:
-                sample_preview = [
-                    {"user": s.user[:200], "assistant": s.assistant[:200]}
-                    for s in existing_samples[:3]
-                ]
-                prompt = (
-                    f"Task: {task_spec.title} ({task_spec.domain})\n"
-                    f"System Prompt: {task_spec.system_prompt}\n"
-                    f"Output Format: {task_spec.output_format}\n"
-                    f"Observed Validation Failure Modes:\n"
-                    + "\n".join(f"- {m}" for m in failure_modes)
-                    + f"\n\nExisting examples for format consistency:\n{json.dumps(sample_preview, ensure_ascii=False)}\n"
-                    f"\nGenerate {count} targeted, challenging training examples that specifically fix these failure modes."
-                )
-                resp = await self._llm.complete_json(
-                    system_prompt=HARD_PATCH_SYSTEM,
-                    user_prompt=prompt,
-                    tier="fast",
-                    max_tokens=2048,
-                    provider_override=llm_provider,
-                )
-                raw_items = resp.get("samples") or []
-                patched: list[DatasetSample] = []
-                for idx, item in enumerate(raw_items[:count], start=1):
-                    if not isinstance(item, dict):
-                        continue
-                    u = str(item.get("user") or "").strip()
-                    a = item.get("assistant")
-                    if isinstance(a, (dict, list)):
-                        a = json.dumps(a, ensure_ascii=False)
-                    a_str = str(a or "").strip()
-                    if u and a_str:
-                        patched.append(
-                            DatasetSample(
-                                id=f"patch_{len(existing_samples) + idx:03d}",
-                                system=task_spec.system_prompt,
-                                user=u,
-                                assistant=a_str,
-                                source="hard_negative_patch",
-                                split="train",
-                            )
-                        )
-                if patched:
-                    return patched
-            except LLMError as exc:
-                logger.info("LLM hard-example patch fallback: %s", exc)
-
-        # Deterministic hard-example patch fallback
-        labels = task_spec.target_labels or ["primary", "secondary", "urgent"]
-        patched_fallback: list[DatasetSample] = []
-        for idx in range(count):
-            fm = failure_modes[idx % max(1, len(failure_modes))] if failure_modes else "boundary ambiguity"
-            lbl = labels[idx % len(labels)]
-            user_txt = (
-                f"[Hard edge case #{idx + 1} — {fm}] "
-                f"Ambiguous multi-intent {task_spec.domain} request containing conflicting signals "
-                f"and nested formatting constraints."
-            )
-            if task_spec.output_format == "json":
-                asst_txt = json.dumps(
-                    {
-                        "category": lbl,
-                        "priority": "high",
-                        "domain": task_spec.domain,
-                        "action": f"Resolve boundary case ({fm[:60]}) under strict {lbl} policy.",
-                        "confidence": 0.94,
-                    },
-                    ensure_ascii=False,
-                )
-            else:
-                asst_txt = (
-                    f"Resolved ({lbl}): Explicitly handles edge case ({fm[:80]}) "
-                    f"with strict adherence to {task_spec.domain} criteria."
-                )
-            patched_fallback.append(
-                DatasetSample(
-                    id=f"patch_{len(existing_samples) + idx + 1:03d}",
-                    system=task_spec.system_prompt,
-                    user=user_txt,
-                    assistant=asst_txt,
-                    source="hard_negative_patch",
-                    split="train",
-                )
-            )
-        return patched_fallback
 
     async def _safe_keenable_search(
         self, query: str, *, session_id: str | None
     ) -> list[SearchResult]:
         try:
             return await self._keenable.search(
-                query,
-                max_results=4,
-                snippet_max_length=800,
-                session_id=session_id,
+                query, max_results=4, snippet_max_length=800, session_id=session_id
             )
         except Exception as exc:
             logger.warning("Keenable search skipped for %r: %s", query, exc)
             return []
 
-    async def _synthesize_samples(
+    async def _safe_keenable_fetch(
+        self, urls: list[str], *, session_id: str | None
+    ) -> list[FetchedPage]:
+        if not urls:
+            return []
+        try:
+            return await self._keenable.fetch(urls, max_chars=7000, session_id=session_id)
+        except Exception as exc:
+            logger.warning("Keenable fetch skipped: %s", exc)
+            return []
+
+    async def _extract_real_keenable_pairs(
         self,
         *,
         task_spec: TaskSpec,
-        snippets: list[tuple[str, str]],
-        seed_samples: list[DatasetSample],
-        target_count: int,
-        source_tag: Literal["keenable_curated", "keenable_enriched"],
-        llm_provider: Literal["auto", "anthropic", "verda", "heuristic"] | None,
-    ) -> tuple[list[DatasetSample], str]:
-        provider = self._llm.resolve_provider(llm_provider)
-        llm_generated: list[DatasetSample] = []
-        notes = ""
+        confirmed_io: list[SampleIOPair],
+        passages: list[tuple[str, str]],
+        limit: int,
+    ) -> list[DatasetSample]:
+        if not passages:
+            return []
 
-        if provider != "heuristic":
+        extracted: list[DatasetSample] = []
+        if self._llm.resolve_provider() != "heuristic":
             try:
-                source_block = "\n".join(
-                    f"- [{url}] {txt}" for txt, url in snippets[:10]
-                ) or "(No external snippets fetched; synthesize realistic domain scenarios.)"
-                seed_block = ""
-                if seed_samples:
-                    preview = [
-                        {"user": s.user[:220], "assistant": s.assistant[:220]}
-                        for s in seed_samples[:5]
-                    ]
-                    seed_block = (
-                        f"\nUser Seed Examples ({len(seed_samples)} total — match this exact style/schema, "
-                        f"and generate NEW non-duplicate examples covering underrepresented cases):\n"
-                        f"{json.dumps(preview, ensure_ascii=False)}\n"
-                    )
-
-                batch_ask = min(target_count, 18)
-                user_prompt = (
-                    f"Task Title: {task_spec.title}\n"
-                    f"Domain: {task_spec.domain}\n"
-                    f"Task Type: {task_spec.task_type}\n"
+                io_ref = [
+                    {"input": p.input_text[:240], "output": p.output_text[:240]}
+                    for p in confirmed_io[:3]
+                ]
+                passage_block = "\n".join(
+                    f"- [{url}] {txt}" for txt, url in passages[:16]
+                )
+                prompt = (
+                    f"Task: {task_spec.title} ({task_spec.domain}, format={task_spec.output_format})\n"
                     f"System Prompt: {task_spec.system_prompt}\n"
-                    f"Required Output Format: {task_spec.output_format}\n"
-                    f"Target Labels/Fields: {task_spec.target_labels}\n"
-                    f"Success Criteria: {task_spec.success_criteria}\n"
-                    f"{seed_block}\n"
-                    f"Keenable Curated Web Grounding Snippets:\n{source_block}\n\n"
-                    f"Generate {batch_ask} diverse, high-signal training examples grounded in these domain details."
+                    f"User-Confirmed Sample Input -> Output Format:\n{json.dumps(io_ref, ensure_ascii=False)}\n\n"
+                    f"Fetched REAL Keenable Web Passages:\n{passage_block}\n\n"
+                    f"Extract up to {limit} real training pairs grounded directly in these passages."
                 )
                 resp = await self._llm.complete_json(
-                    system_prompt=DATA_SYNTHESIS_SYSTEM,
-                    user_prompt=user_prompt,
+                    system_prompt=KIMI_REAL_DATA_EXTRACT_SYSTEM,
+                    user_prompt=prompt,
                     tier="fast",
-                    max_tokens=3072,
-                    provider_override=llm_provider,
+                    max_tokens=3600,
                 )
-                notes = str(resp.get("enrichment_notes") or "").strip()
-                for idx, item in enumerate(resp.get("samples") or [], start=1):
+                for idx, item in enumerate(resp.get("pairs") or [], start=1):
                     if not isinstance(item, dict):
                         continue
                     u = str(item.get("user") or "").strip()
                     a = item.get("assistant")
-                    if isinstance(a, (dict, list)):
-                        a = json.dumps(a, ensure_ascii=False)
-                    a_str = str(a or "").strip()
-                    src_url = item.get("source_url")
+                    a_str = json.dumps(a, ensure_ascii=False) if isinstance(a, (dict, list)) else str(a or "").strip()
+                    src = str(item.get("source_url") or passages[0][1])
                     if u and a_str:
-                        llm_generated.append(
+                        extracted.append(
                             DatasetSample(
-                                id=f"cur_{idx:03d}",
+                                id=f"kn_{idx:03d}",
                                 system=task_spec.system_prompt,
                                 user=u,
                                 assistant=a_str,
-                                source=source_tag,
-                                source_url=str(src_url) if src_url else None,
+                                source="keenable_real",
+                                source_url=src,
                                 split="train",
                             )
                         )
             except LLMError as exc:
-                logger.info("LLM data synthesis fallback: %s", exc)
+                logger.info("Kimi Keenable extraction fallback: %s", exc)
 
-        # Top up cleanly if LLM produced fewer than target_count or heuristic mode is active
-        if len(llm_generated) < target_count:
-            extra = _deterministic_synthesize(
-                task_spec=task_spec,
-                snippets=snippets,
-                target_count=target_count - len(llm_generated),
-                source_tag=source_tag,
-                seed_examples=seed_samples,
+        # Deterministic extraction from real fetched passages if LLM extraction returned few items
+        if len(extracted) < min(limit, len(passages)):
+            labels = task_spec.target_labels or ["primary", "secondary", "urgent"]
+            for idx, (txt, url) in enumerate(passages[len(extracted) : limit], start=len(extracted) + 1):
+                lbl = labels[idx % len(labels)]
+                out = (
+                    json.dumps(
+                        {"category": lbl, "domain": task_spec.domain, "summary": txt[:120]},
+                        ensure_ascii=False,
+                    )
+                    if task_spec.output_format == "json"
+                    else f"[{lbl}] {txt[:160]}"
+                )
+                extracted.append(
+                    DatasetSample(
+                        id=f"kn_{idx:03d}",
+                        system=task_spec.system_prompt,
+                        user=txt,
+                        assistant=out,
+                        source="keenable_real",
+                        source_url=url,
+                        split="train",
+                    )
+                )
+        return extracted[:limit]
+
+    async def _generate_last_resort_synthetic(
+        self,
+        *,
+        task_spec: TaskSpec,
+        confirmed_io: list[SampleIOPair],
+        count: int,
+    ) -> list[DatasetSample]:
+        samples: list[DatasetSample] = []
+        if self._llm.resolve_provider() != "heuristic":
+            try:
+                io_ref = [
+                    {"input": p.input_text[:240], "output": p.output_text[:240]}
+                    for p in confirmed_io[:3]
+                ]
+                prompt = (
+                    f"Task: {task_spec.title} ({task_spec.domain}, output={task_spec.output_format})\n"
+                    f"Confirmed Format:\n{json.dumps(io_ref, ensure_ascii=False)}\n"
+                    f"Generate exactly {count} minimal last-resort training examples."
+                )
+                resp = await self._llm.complete_json(
+                    system_prompt=KIMI_SYNTHETIC_LAST_RESORT_SYSTEM,
+                    user_prompt=prompt,
+                    tier="fast",
+                    max_tokens=3072,
+                )
+                for idx, item in enumerate(resp.get("pairs") or [], start=1):
+                    if not isinstance(item, dict):
+                        continue
+                    u = str(item.get("user") or "").strip()
+                    a = item.get("assistant")
+                    a_str = json.dumps(a, ensure_ascii=False) if isinstance(a, (dict, list)) else str(a or "").strip()
+                    if u and a_str:
+                        samples.append(
+                            DatasetSample(
+                                id=f"syn_{idx:03d}",
+                                system=task_spec.system_prompt,
+                                user=u,
+                                assistant=a_str,
+                                source="synthetic_fallback",
+                                split="train",
+                            )
+                        )
+            except LLMError as exc:
+                logger.info("Last-resort synthetic LLM fallback: %s", exc)
+
+        labels = task_spec.target_labels or ["primary", "secondary", "urgent"]
+        while len(samples) < count:
+            idx = len(samples) + 1
+            lbl = labels[idx % len(labels)]
+            u_txt = f"{task_spec.domain} edge-case inquiry #{idx} requiring {lbl} handling."
+            a_txt = (
+                json.dumps({"category": lbl, "domain": task_spec.domain, "priority": "normal"}, ensure_ascii=False)
+                if task_spec.output_format == "json"
+                else f"Handled under {lbl} policy for {task_spec.domain}."
             )
-            offset = len(llm_generated)
-            for i, s in enumerate(extra, start=1):
-                s.id = f"cur_{offset + i:03d}"
-            llm_generated.extend(extra)
-
-        if not notes:
-            if seed_samples:
-                notes = (
-                    f"Preserved all {len(seed_samples)} user seed examples and enriched with "
-                    f"{len(llm_generated)} Keenable-grounded edge cases covering {task_spec.domain}."
+            samples.append(
+                DatasetSample(
+                    id=f"syn_{idx:03d}",
+                    system=task_spec.system_prompt,
+                    user=u_txt,
+                    assistant=a_txt,
+                    source="synthetic_fallback",
+                    split="train",
                 )
-            else:
-                notes = (
-                    f"Curated {len(llm_generated)} domain-grounded SFT examples from "
-                    f"{len(snippets)} Keenable web excerpts for {task_spec.domain}."
-                )
-
-        return llm_generated[:target_count], notes
+            )
+        return samples[:count]

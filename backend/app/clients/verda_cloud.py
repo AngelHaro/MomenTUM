@@ -1,10 +1,12 @@
-"""Async client for Verda Cloud Platform API (GPU instances, SFS volumes, Serverless Containers)."""
+"""Live Verda Cloud Platform API client — verified FIN-01 GPU instances, SFS, and Serverless Containers."""
 
 from __future__ import annotations
 
 import logging
+import tempfile
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -30,6 +32,8 @@ class VerdaGPUSpec:
     vram_gb: int
     hourly_usd: float
     spot_hourly_usd: float
+    serverless_hourly_usd: float
+    serverless_spot_usd: float
     tflops_bf16: float
     instance_type: str
 
@@ -43,6 +47,7 @@ class SLMCandidate:
     vram_serve_gb: int
     base_tokens_per_sec: float
     strengths: str
+    gated: bool = False
     lora_target_modules: tuple[str, ...] = (
         "q_proj",
         "k_proj",
@@ -54,35 +59,53 @@ class SLMCandidate:
     )
 
 
-# Verified Verda Cloud NVIDIA GPU catalog (Finland data centers: FIN-01 / FIN-02)
+# Verified live against GET https://api.verda.com/v1/instance-types & /v1/container-types
 VERDA_GPU_CATALOG: dict[str, VerdaGPUSpec] = {
-    "RTX6000ADA": VerdaGPUSpec(
-        code="RTX6000ADA",
-        display_name="1x NVIDIA RTX 6000 Ada (48GB)",
-        container_compute_name="General Compute",
-        vram_gb=48,
-        hourly_usd=1.61,
-        spot_hourly_usd=0.89,
-        tflops_bf16=364.0,
-        instance_type="1RTX6000ADA.10V",
+    "V100": VerdaGPUSpec(
+        code="V100",
+        display_name="1x NVIDIA Tesla V100 (16GB)",
+        container_compute_name="L40S",
+        vram_gb=16,
+        hourly_usd=0.271,
+        spot_hourly_usd=0.136,
+        serverless_hourly_usd=2.29,
+        serverless_spot_usd=1.14,
+        tflops_bf16=125.0,
+        instance_type="1V100.4V",
+    ),
+    "A100_40GB": VerdaGPUSpec(
+        code="A100_40GB",
+        display_name="1x NVIDIA A100 SXM (40GB)",
+        container_compute_name="L40S",
+        vram_gb=40,
+        hourly_usd=1.768,
+        spot_hourly_usd=0.884,
+        serverless_hourly_usd=2.29,
+        serverless_spot_usd=1.14,
+        tflops_bf16=312.0,
+        instance_type="1A100.40S.22V",
     ),
     "L40S": VerdaGPUSpec(
         code="L40S",
         display_name="1x NVIDIA L40S (48GB)",
         container_compute_name="L40S",
         vram_gb=48,
-        hourly_usd=2.02,
-        spot_hourly_usd=1.11,
+        hourly_usd=2.079,
+        spot_hourly_usd=1.040,
+        serverless_hourly_usd=2.29,
+        serverless_spot_usd=1.14,
         tflops_bf16=362.0,
         instance_type="1L40S.20V",
     ),
-    "A100": VerdaGPUSpec(
-        code="A100",
+    "A100_80GB": VerdaGPUSpec(
+        code="A100_80GB",
         display_name="1x NVIDIA A100 SXM (80GB)",
-        container_compute_name="A100",
+        container_compute_name="RTX PRO 6000",
         vram_gb=80,
-        hourly_usd=2.39,
-        spot_hourly_usd=1.31,
+        hourly_usd=2.558,
+        spot_hourly_usd=1.279,
+        serverless_hourly_usd=3.38,
+        serverless_spot_usd=1.69,
         tflops_bf16=312.0,
         instance_type="1A100.22V",
     ),
@@ -91,24 +114,28 @@ VERDA_GPU_CATALOG: dict[str, VerdaGPUSpec] = {
         display_name="1x NVIDIA RTX PRO 6000 (96GB)",
         container_compute_name="RTX PRO 6000",
         vram_gb=96,
-        hourly_usd=2.84,
-        spot_hourly_usd=1.56,
+        hourly_usd=3.071,
+        spot_hourly_usd=1.536,
+        serverless_hourly_usd=3.38,
+        serverless_spot_usd=1.69,
         tflops_bf16=500.0,
-        instance_type="1RTXPRO6000.20V",
+        instance_type="1RTXPRO6000.30V",
     ),
     "H100": VerdaGPUSpec(
         code="H100",
-        display_name="1x NVIDIA H100 SXM (80GB)",
+        display_name="1x NVIDIA H100 SXM5 (80GB)",
         container_compute_name="H100",
         vram_gb=80,
-        hourly_usd=5.24,
-        spot_hourly_usd=2.88,
+        hourly_usd=5.563,
+        spot_hourly_usd=2.782,
+        serverless_hourly_usd=6.12,
+        serverless_spot_usd=3.06,
         tflops_bf16=989.0,
-        instance_type="1H100.20V",
+        instance_type="1H100.80S.30V",
     ),
 }
 
-# Curated open-weight Small Language Model catalog ideal for Verda QLoRA & vLLM
+# Curated open-weight SLM catalog (un-gated Qwen2.5 & SmolLM2 preferred when HF_TOKEN is unset)
 SLM_CATALOG: list[SLMCandidate] = [
     SLMCandidate(
         model_id="Qwen/Qwen2.5-0.5B-Instruct",
@@ -116,8 +143,44 @@ SLM_CATALOG: list[SLMCandidate] = [
         params_b=0.5,
         vram_qlora_gb=8,
         vram_serve_gb=6,
-        base_tokens_per_sec=210.0,
-        strengths="Ultra-low latency routing, classification, and edge deployment",
+        base_tokens_per_sec=220.0,
+        strengths="Ultra-low latency routing, classification, and high-volume JSON tagging",
+    ),
+    SLMCandidate(
+        model_id="Qwen/Qwen2.5-1.5B-Instruct",
+        short_name="Qwen2.5-1.5B",
+        params_b=1.5,
+        vram_qlora_gb=12,
+        vram_serve_gb=10,
+        base_tokens_per_sec=150.0,
+        strengths="Best accuracy-per-dollar for structured JSON, classification, and extraction",
+    ),
+    SLMCandidate(
+        model_id="HuggingFaceTB/SmolLM2-1.7B-Instruct",
+        short_name="SmolLM2-1.7B",
+        params_b=1.7,
+        vram_qlora_gb=12,
+        vram_serve_gb=10,
+        base_tokens_per_sec=142.0,
+        strengths="Compact instruction following and concise domain Q&A",
+    ),
+    SLMCandidate(
+        model_id="Qwen/Qwen2.5-3B-Instruct",
+        short_name="Qwen2.5-3B",
+        params_b=3.1,
+        vram_qlora_gb=18,
+        vram_serve_gb=14,
+        base_tokens_per_sec=108.0,
+        strengths="High reasoning fidelity, multi-field extraction, SQL, and strict schema outputs",
+    ),
+    SLMCandidate(
+        model_id="Qwen/Qwen2.5-7B-Instruct",
+        short_name="Qwen2.5-7B",
+        params_b=7.6,
+        vram_qlora_gb=28,
+        vram_serve_gb=22,
+        base_tokens_per_sec=70.0,
+        strengths="Near-frontier domain reasoning, coding, legal/clinical synthesis",
     ),
     SLMCandidate(
         model_id="meta-llama/Llama-3.2-1B-Instruct",
@@ -126,34 +189,8 @@ SLM_CATALOG: list[SLMCandidate] = [
         vram_qlora_gb=10,
         vram_serve_gb=8,
         base_tokens_per_sec=165.0,
-        strengths="Fast instruction following, entity extraction, summarization",
-    ),
-    SLMCandidate(
-        model_id="Qwen/Qwen2.5-1.5B-Instruct",
-        short_name="Qwen2.5-1.5B",
-        params_b=1.5,
-        vram_qlora_gb=12,
-        vram_serve_gb=10,
-        base_tokens_per_sec=145.0,
-        strengths="Best accuracy-per-dollar for structured JSON, classification, and code",
-    ),
-    SLMCandidate(
-        model_id="HuggingFaceTB/SmolLM2-1.7B-Instruct",
-        short_name="SmolLM2-1.7B",
-        params_b=1.7,
-        vram_qlora_gb=12,
-        vram_serve_gb=10,
-        base_tokens_per_sec=140.0,
-        strengths="Strong instruction tuning and concise domain Q&A",
-    ),
-    SLMCandidate(
-        model_id="Qwen/Qwen2.5-3B-Instruct",
-        short_name="Qwen2.5-3B",
-        params_b=3.1,
-        vram_qlora_gb=18,
-        vram_serve_gb=14,
-        base_tokens_per_sec=105.0,
-        strengths="High reasoning fidelity, multi-field extraction, SQL & structured outputs",
+        strengths="Fast multilingual instruction following (requires HF_TOKEN)",
+        gated=True,
     ),
     SLMCandidate(
         model_id="meta-llama/Llama-3.2-3B-Instruct",
@@ -162,25 +199,8 @@ SLM_CATALOG: list[SLMCandidate] = [
         vram_qlora_gb=18,
         vram_serve_gb=14,
         base_tokens_per_sec=102.0,
-        strengths="Balanced multilingual dialogue, policy analysis, and nuance",
-    ),
-    SLMCandidate(
-        model_id="Qwen/Qwen2.5-7B-Instruct",
-        short_name="Qwen2.5-7B",
-        params_b=7.6,
-        vram_qlora_gb=28,
-        vram_serve_gb=22,
-        base_tokens_per_sec=68.0,
-        strengths="Near-frontier domain reasoning, coding, and complex multi-step extraction",
-    ),
-    SLMCandidate(
-        model_id="mistralai/Mistral-7B-Instruct-v0.3",
-        short_name="Mistral-7B-v0.3",
-        params_b=7.2,
-        vram_qlora_gb=28,
-        vram_serve_gb=22,
-        base_tokens_per_sec=72.0,
-        strengths="Strong legal, medical, and enterprise synthesis",
+        strengths="Balanced enterprise dialogue & policy analysis (requires HF_TOKEN)",
+        gated=True,
     ),
 ]
 
@@ -188,12 +208,10 @@ SLM_BY_ID: dict[str, SLMCandidate] = {m.model_id: m for m in SLM_CATALOG}
 
 
 def recommend_serving_gpu(params_b: float) -> VerdaGPUSpec:
-    """Pick the most cost-effective Verda GPU for serving an SLM on vLLM."""
-    if params_b <= 3.5:
-        return VERDA_GPU_CATALOG["RTX6000ADA"]
+    """Pick the best live Verda Serverless Container GPU for serving an SLM on vLLM."""
     if params_b <= 8.0:
         return VERDA_GPU_CATALOG["L40S"]
-    return VERDA_GPU_CATALOG["A100"]
+    return VERDA_GPU_CATALOG["RTXPRO6000"]
 
 
 def build_vllm_deployment_payload(
@@ -207,7 +225,8 @@ def build_vllm_deployment_payload(
     max_replicas: int = 2,
     is_spot: bool = False,
     sfs_volume_id: str | None = None,
-    sfs_mount_path: str = "/mnt/verdaforge-weights",
+    sfs_mount_path: str = "/mnt/one",
+    lora_module_spec: str | None = None,
     hf_token_secret: str | None = None,
 ) -> dict[str, Any]:
     """Build an official Verda Serverless Containers /v1/container-deployments payload."""
@@ -220,10 +239,12 @@ def build_vllm_deployment_payload(
         "0.9",
         "--max-model-len",
         "4096",
-        "--enable-lora",
         "--model-loader-extra-config",
         '{"enable_multithread_load": true}',
     ]
+    if lora_module_spec:
+        cmd.extend(["--enable-lora", "--lora-modules", lora_module_spec])
+
     env_vars: list[dict[str, str]] = [
         {
             "type": "plain",
@@ -300,6 +321,7 @@ class VerdaCloudClient:
         )
         self._access_token: str | None = None
         self._token_expires_at: float = 0.0
+        self._cached_ssh_key_id: str | None = settings.verda_ssh_key_id or None
 
     async def aclose(self) -> None:
         if self._owns_client:
@@ -313,7 +335,8 @@ class VerdaCloudClient:
         """Obtain and cache an OAuth2 client_credentials bearer token from Verda."""
         if not self.configured:
             raise VerdaCloudError(
-                "VERDA_CLIENT_ID and VERDA_CLIENT_SECRET are required for live Verda Cloud API calls."
+                "VERDA_CLIENT_ID and VERDA_CLIENT_SECRET are required for live Verda Cloud API calls.",
+                status_code=428,
             )
         now = time.monotonic()
         if self._access_token and now < self._token_expires_at - 30:
@@ -368,7 +391,7 @@ class VerdaCloudClient:
 
         if resp.status_code >= 400:
             raise VerdaCloudError(
-                f"Verda API {method} {path} failed ({resp.status_code}): {resp.text[:300]}",
+                f"Verda API {method} {path} failed ({resp.status_code}): {resp.text[:350]}",
                 status_code=resp.status_code,
             )
         if not resp.text.strip():
@@ -378,10 +401,82 @@ class VerdaCloudClient:
         except ValueError:
             return {"raw": resp.text}
 
+    async def get_balance(self) -> dict[str, Any]:
+        """GET /v1/balance — live project balance in USD."""
+        data = await self._request("GET", "/balance")
+        return data if isinstance(data, dict) else {"amount": 0.0, "currency": "usd"}
+
+    async def get_instance_availability(
+        self, *, location_code: str = "FIN-01", is_spot: bool = True
+    ) -> list[str]:
+        """GET /v1/instance-availability — live GPU types available in the region right now."""
+        data = await self._request(
+            "GET",
+            "/instance-availability",
+            params={"is_spot": str(is_spot).lower()},
+        )
+        if isinstance(data, list):
+            for entry in data:
+                if isinstance(entry, dict) and entry.get("location_code") == location_code:
+                    return list(entry.get("availabilities") or [])
+        return []
+
     async def list_instance_types(self) -> list[dict[str, Any]]:
-        """GET /v1/instance-types — live GPU availability & pricing."""
-        data = await self._request("GET", "/instance-types")
+        data = await self._request("GET", "/instance-types", params={"currency": "usd"})
         return data if isinstance(data, list) else data.get("data", [])
+
+    async def list_container_types(self) -> list[dict[str, Any]]:
+        data = await self._request("GET", "/container-types")
+        return data if isinstance(data, list) else data.get("data", [])
+
+    async def ensure_ssh_key_id(self) -> str | None:
+        """Return an existing Verda SSH key ID, or auto-register an automation key so VM creation never fails."""
+        if self._cached_ssh_key_id:
+            return self._cached_ssh_key_id
+        try:
+            existing = await self._request("GET", "/ssh-keys")
+            if isinstance(existing, list) and existing:
+                kid = str(existing[0].get("id") or "")
+                if kid:
+                    self._cached_ssh_key_id = kid
+                    return kid
+        except VerdaCloudError:
+            return None
+
+        # Auto-generate an automation public key via ssh-keygen (zero user SSH friction)
+        try:
+            import asyncio
+
+            with tempfile.TemporaryDirectory() as tmpdir:
+                key_path = Path(tmpdir) / "vf_auto"
+                proc = await asyncio.create_subprocess_exec(
+                    "ssh-keygen",
+                    "-t",
+                    "ed25519",
+                    "-N",
+                    "",
+                    "-f",
+                    str(key_path),
+                    "-q",
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+                rc = await proc.wait()
+                if rc != 0:
+                    return None
+                pub_key = (Path(f"{key_path}.pub")).read_text(encoding="utf-8").strip()
+            created = await self._request(
+                "POST",
+                "/ssh-keys",
+                json_body={"name": "verdaforge-auto", "key": pub_key},
+            )
+            kid = created.strip('"') if isinstance(created, str) else str(created.get("id") or "")
+            if kid:
+                self._cached_ssh_key_id = kid
+                return kid
+        except Exception as exc:
+            logger.warning("Could not auto-register automation SSH key: %s", exc)
+        return None
 
     async def create_startup_script(self, *, name: str, script: str) -> str:
         """POST /v1/scripts — upload a training startup script to Verda."""
@@ -400,18 +495,20 @@ class VerdaCloudClient:
         is_spot: bool = True,
         location_code: str | None = None,
         sfs_volume_id: str | None = None,
+        image: str | None = None,
     ) -> dict[str, Any]:
-        """POST /v1/instances — provision a Verda GPU VM for QLoRA fine-tuning."""
+        """POST /v1/instances — provision a live Verda GPU VM for QLoRA fine-tuning."""
         payload: dict[str, Any] = {
             "instance_type": gpu.instance_type,
-            "image": "ubuntu-24.04-cuda-12.8-open-docker",
+            "image": image or self._settings.verda_cuda_image,
             "hostname": hostname[:63],
             "description": description[:200],
             "location_code": location_code or self._settings.verda_location_code,
             "is_spot": is_spot,
         }
-        if self._settings.verda_ssh_key_id:
-            payload["ssh_key_ids"] = [self._settings.verda_ssh_key_id]
+        ssh_id = await self.ensure_ssh_key_id()
+        if ssh_id:
+            payload["ssh_key_ids"] = [ssh_id]
         if startup_script_id:
             payload["startup_script_id"] = startup_script_id
         vol_id = sfs_volume_id or self._settings.verda_sfs_volume_id
@@ -422,6 +519,11 @@ class VerdaCloudClient:
         if isinstance(data, str):
             return {"id": data.strip('"'), "payload": payload}
         return data
+
+    async def get_instance(self, instance_id: str) -> dict[str, Any]:
+        """GET /v1/instances/{instance_id} — poll live GPU VM provisioning & status."""
+        data = await self._request("GET", f"/instances/{instance_id}")
+        return data if isinstance(data, dict) else {"id": instance_id, "status": str(data)}
 
     async def delete_instance(self, instance_id: str) -> dict[str, Any]:
         """PUT /v1/instances — terminate a Verda GPU VM immediately after training."""
@@ -439,6 +541,38 @@ class VerdaCloudClient:
         """GET /v1/container-deployments/{deployment_name}."""
         return await self._request("GET", f"/container-deployments/{deployment_name}")
 
+    async def get_container_logs(self, deployment_name: str) -> Any:
+        """GET /v1/container-deployments/{deployment_name}/logs."""
+        return await self._request("GET", f"/container-deployments/{deployment_name}/logs")
+
     async def delete_container_deployment(self, deployment_name: str) -> dict[str, Any]:
         """DELETE /v1/container-deployments/{deployment_name}."""
         return await self._request("DELETE", f"/container-deployments/{deployment_name}")
+
+    async def forward_inference(
+        self,
+        *,
+        container_chat_url: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Forward an OpenAI chat completion request to a live Verda Serverless Container."""
+        api_key = self._settings.verda_inference_api_key
+        if not api_key:
+            raise VerdaCloudError(
+                "VERDA_INFERENCE_API_KEY is required to call live Verda Serverless Container endpoints.",
+                status_code=401,
+            )
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        }
+        try:
+            resp = await self._http.post(container_chat_url, json=payload, headers=headers)
+            if resp.status_code >= 400:
+                raise VerdaCloudError(
+                    f"Verda Container inference failed ({resp.status_code}): {resp.text[:300]}",
+                    status_code=resp.status_code,
+                )
+            return resp.json()
+        except httpx.HTTPError as exc:
+            raise VerdaCloudError(f"Network error calling Verda Container: {exc}") from exc

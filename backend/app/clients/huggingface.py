@@ -1,7 +1,8 @@
-"""Lightweight async Hugging Face Hub dataset discovery client."""
+"""Async Hugging Face Hub dataset discovery and real row fetcher (Datasets Server API)."""
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
@@ -13,12 +14,12 @@ logger = logging.getLogger(__name__)
 
 
 class HuggingFaceClient:
-    """Queries public Hugging Face Hub dataset metadata to enrich fine-tuning curation."""
+    """Discovers public Hugging Face datasets and pulls real labeled rows to avoid synthetic data."""
 
     def __init__(self, http_client: httpx.AsyncClient | None = None, token: str = "") -> None:
         self._owns_client = http_client is None
         self._http = http_client or httpx.AsyncClient(
-            timeout=httpx.Timeout(10.0, connect=5.0),
+            timeout=httpx.Timeout(12.0, connect=6.0),
             follow_redirects=True,
         )
         self._token = token
@@ -27,14 +28,16 @@ class HuggingFaceClient:
         if self._owns_client:
             await self._http.aclose()
 
-    async def search_datasets(self, query: str, *, limit: int = 4) -> list[HFDatasetRef]:
-        """Search public Hugging Face datasets by keyword (non-fatal on failure)."""
-        cleaned = query.strip()
-        if not cleaned:
-            return []
+    def _headers(self) -> dict[str, str]:
         headers: dict[str, str] = {"Accept": "application/json"}
         if self._token:
             headers["Authorization"] = f"Bearer {self._token}"
+        return headers
+
+    async def search_datasets(self, query: str, *, limit: int = 4) -> list[HFDatasetRef]:
+        cleaned = query.strip()
+        if not cleaned:
+            return []
         params: dict[str, Any] = {
             "search": cleaned,
             "sort": "downloads",
@@ -45,7 +48,7 @@ class HuggingFaceClient:
             resp = await self._http.get(
                 "https://huggingface.co/api/datasets",
                 params=params,
-                headers=headers,
+                headers=self._headers(),
             )
             if resp.status_code != 200:
                 return []
@@ -62,7 +65,11 @@ class HuggingFaceClient:
             if not ds_id:
                 continue
             raw_tags = item.get("tags") or []
-            clean_tags = [str(t) for t in raw_tags if isinstance(t, str) and not t.startswith("region:")][:5]
+            clean_tags = [
+                str(t)
+                for t in raw_tags
+                if isinstance(t, str) and not t.startswith("region:")
+            ][:5]
             refs.append(
                 HFDatasetRef(
                     dataset_id=ds_id,
@@ -73,3 +80,108 @@ class HuggingFaceClient:
                 )
             )
         return refs
+
+    async def fetch_real_rows(
+        self, dataset_id: str, *, limit: int = 20
+    ) -> list[tuple[str, str]]:
+        """Pull real (input, output) pairs from Hugging Face Datasets Server API."""
+        try:
+            splits_resp = await self._http.get(
+                "https://datasets-server.huggingface.co/splits",
+                params={"dataset": dataset_id},
+                headers=self._headers(),
+            )
+            if splits_resp.status_code != 200:
+                return []
+            splits = splits_resp.json().get("splits") or []
+            if not splits:
+                return []
+            chosen = next((s for s in splits if s.get("split") == "train"), splits[0])
+            config = chosen.get("config", "default")
+            split = chosen.get("split", "train")
+
+            rows_resp = await self._http.get(
+                "https://datasets-server.huggingface.co/rows",
+                params={
+                    "dataset": dataset_id,
+                    "config": config,
+                    "split": split,
+                    "offset": 0,
+                    "length": max(1, min(limit, 50)),
+                },
+                headers=self._headers(),
+            )
+            if rows_resp.status_code != 200:
+                return []
+            rows_data = rows_resp.json().get("rows") or []
+        except Exception as exc:
+            logger.debug("HF real row fetch skipped for %s: %s", dataset_id, exc)
+            return []
+
+        pairs: list[tuple[str, str]] = []
+        input_keys = (
+            "instruction",
+            "input",
+            "prompt",
+            "question",
+            "text",
+            "query",
+            "utterance",
+            "user",
+            "context",
+        )
+        output_keys = (
+            "output",
+            "response",
+            "answer",
+            "completion",
+            "assistant",
+            "label",
+            "category",
+            "intent",
+            "sql",
+            "target",
+        )
+
+        for wrapper in rows_data:
+            row = wrapper.get("row") if isinstance(wrapper, dict) else None
+            if not isinstance(row, dict):
+                continue
+            if isinstance(row.get("messages"), list):
+                u = next(
+                    (
+                        str(m.get("content", "")).strip()
+                        for m in row["messages"]
+                        if isinstance(m, dict) and m.get("role") == "user"
+                    ),
+                    "",
+                )
+                a = next(
+                    (
+                        str(m.get("content", "")).strip()
+                        for m in row["messages"]
+                        if isinstance(m, dict) and m.get("role") == "assistant"
+                    ),
+                    "",
+                )
+                if u and a:
+                    pairs.append((u[:1200], a[:1200]))
+                continue
+
+            u_val = next((row[k] for k in input_keys if row.get(k) not in (None, "")), None)
+            a_val = next((row[k] for k in output_keys if row.get(k) not in (None, "")), None)
+            if u_val is None or a_val is None:
+                continue
+            u_str = (
+                json.dumps(u_val, ensure_ascii=False)
+                if isinstance(u_val, (dict, list))
+                else str(u_val).strip()
+            )
+            a_str = (
+                json.dumps(a_val, ensure_ascii=False)
+                if isinstance(a_val, (dict, list))
+                else str(a_val).strip()
+            )
+            if len(u_str) >= 12 and len(a_str) >= 1:
+                pairs.append((u_str[:1200], a_str[:1200]))
+        return pairs

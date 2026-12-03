@@ -1,69 +1,161 @@
-"""Unit tests for BudgetPlanner, BudgetLedger hard-cap enforcement, and seed dataset parsing."""
+"""Unit tests for positive-margin CREEM pricing, seed sufficiency (>=50 skips Keenable), and real-data provenance."""
 
 from __future__ import annotations
 
 import json
 
-from app.pipeline.budget import BudgetLedger, BudgetPlanner
-from app.pipeline.curator import parse_seed_dataset
-from app.pipeline.orchestrator import _heuristic_task_spec
+import httpx
+import pytest
+import respx
+
+from app.clients.huggingface import HuggingFaceClient
+from app.clients.keenable import KeenableClient
+from app.clients.llm import LLMClient
+from app.config import Settings
+from app.pipeline.curator import DataCurator, audit_seed_data, parse_seed_dataset
+from app.pipeline.planner_agent import _fallback_sample_io, _fallback_task_spec
+from app.pipeline.pricing import compute_fixed_pricing
+from app.schemas import UsageProfile
 
 
-def test_budget_plan_respects_hard_cap_and_splits_explore_vs_final() -> None:
-    task_spec = _heuristic_task_spec(
-        "Fine-tune a fast JSON classifier for SaaS customer support billing and security tickets."
+def test_fixed_pricing_guarantees_positive_margin_after_verda_and_creem() -> None:
+    cfg = Settings(platform_margin_pct=0.35, creem_fee_pct=0.039, creem_fee_fixed_usd=0.40)
+    usage = UsageProfile(requests_per_day=10000, avg_output_tokens=150)
+
+    p = compute_fixed_pricing(
+        verda_training_usd=4.0,
+        keenable_data_usd=0.65,
+        kimi_agent_usd=0.25,
+        usage=usage,
+        model_id="Qwen/Qwen2.5-1.5B-Instruct",
+        serving_gpu_code="L40S",
+        settings=cfg,
     )
-    for budget in (5.0, 20.0, 75.0, 200.0):
-        plan = BudgetPlanner.build_plan(budget_usd=budget, task_spec=task_spec)
-        total_alloc = round(
-            plan.data_curation_usd
-            + plan.exploration_usd
-            + plan.final_training_usd
-            + plan.reserve_usd,
-            2,
+    assert p.base_cogs_usd == 4.9
+    assert p.platform_margin_usd == round(4.9 * 0.35, 2)
+    # Net payout after CREEM fee (3.9% + $0.40) must cover COGS + full 35% margin
+    creem_actual_fee = p.fixed_customer_price_usd * 0.039 + 0.40
+    net_received = p.fixed_customer_price_usd - creem_actual_fee
+    assert net_received >= p.base_cogs_usd + p.platform_margin_usd - 0.02
+    assert p.estimated_monthly_inference_usd > 0.0
+
+
+@pytest.mark.asyncio
+async def test_sufficient_user_seed_data_skips_keenable_completely() -> None:
+    rows = [
+        json.dumps(
+            {
+                "user": f"Customer ticket #{i}: billing inquiry regarding workspace invoice {1000 + i}",
+                "assistant": json.dumps({"category": "billing", "priority": "normal"}),
+            }
         )
-        assert abs(total_alloc - budget) <= 0.05
-        assert plan.final_training_usd > plan.exploration_usd
-        assert plan.planned_exploration_trials >= 2
-        assert plan.remaining_usd == budget
+        for i in range(55)
+    ]
+    raw_seed = "\n".join(rows)
+    samples, fmt = parse_seed_dataset(raw_seed)
+    audit = audit_seed_data(samples, detected_format=fmt, sufficient_threshold=50, expect_json=True)
+    assert audit.is_sufficient is True
+    assert audit.clean_rows == 55
+
+    cfg = Settings(llm_provider="heuristic")
+    keenable = KeenableClient(cfg)
+    hf = HuggingFaceClient()
+    llm = LLMClient(cfg)
+    try:
+        curator = DataCurator(keenable=keenable, hf=hf, llm=llm, sufficient_threshold=50)
+        task_spec = _fallback_task_spec("Classify SaaS billing tickets into JSON", UsageProfile())
+        all_samples, summary = await curator.curate_strict_real(
+            task_spec=task_spec,
+            confirmed_io=_fallback_sample_io(task_spec),
+            seed_data=raw_seed,
+        )
+        assert summary.provenance.skipped_keenable is True
+        assert summary.provenance.user_real_pct == 100.0
+        assert summary.provenance.synthetic_pct == 0.0
+        assert len(all_samples) == 55
+    finally:
+        await keenable.aclose()
+        await hf.aclose()
+        await llm.aclose()
 
 
-def test_budget_ledger_never_exceeds_user_budget() -> None:
-    task_spec = _heuristic_task_spec("Build a medical symptom extractor SLM.")
-    plan = BudgetPlanner.build_plan(budget_usd=10.0, task_spec=task_spec)
-    ledger = BudgetLedger(plan)
-
-    ledger.record(phase="data_curation", description="Keenable search", cost_usd=1.0)
-    ledger.record(phase="exploration", description="Pilot 1", cost_usd=3.0, gpu_type="RTX6000ADA")
-    # Attempt to overspend beyond $10 -> must clamp cleanly to remaining $6.00
-    entry = ledger.record(phase="final_training", description="Final run", cost_usd=99.0, gpu_type="L40S")
-
-    assert entry.cost_usd == 6.0
-    assert ledger.spent == 10.0
-    assert ledger.remaining == 0.0
-
-
-def test_parse_seed_dataset_supports_jsonl_csv_and_chat_messages() -> None:
-    jsonl = "\n".join(
-        [
-            json.dumps({"user": "Charged twice on invoice", "assistant": '{"category":"billing"}'}),
-            json.dumps(
-                {
-                    "messages": [
-                        {"role": "system", "content": "Custom sys"},
-                        {"role": "user", "content": "SSO broken with 500"},
-                        {"role": "assistant", "content": '{"category":"security"}'},
-                    ]
-                }
-            ),
-        ]
+@pytest.mark.asyncio
+@respx.mock
+async def test_small_seed_enriches_with_real_keenable_and_hf_rows() -> None:
+    respx.post("https://api.keenable.ai/v1/search/public").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "title": "Enterprise Support Runbook",
+                        "url": "https://example.com/runbook",
+                        "snippet": "Production SSO outages and leaked API tokens require immediate SecOps escalation and key revocation.",
+                    }
+                ]
+            },
+        )
     )
-    parsed = parse_seed_dataset(jsonl, default_system="Default sys")
-    assert len(parsed) == 2
-    assert parsed[0].source == "user_seed"
-    assert parsed[1].system == "Custom sys"
+    respx.post("https://api.keenable.ai/v1/fetch/public").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "url": "https://example.com/runbook",
+                        "title": "Enterprise Support Runbook",
+                        "content": (
+                            "Duplicate Stripe invoices should be refunded within 24 hours with prorated credit. "
+                            "Production webhook 504 timeouts after certificate rotation must escalate to Infrastructure SRE."
+                        ),
+                        "total_chars": 210,
+                    }
+                ]
+            },
+        )
+    )
+    respx.get("https://huggingface.co/api/datasets").mock(
+        return_value=httpx.Response(
+            200,
+            json=[{"id": "demo/support-tickets", "downloads": 9000, "likes": 40, "tags": ["support"]}],
+        )
+    )
+    respx.get("https://datasets-server.huggingface.co/splits").mock(
+        return_value=httpx.Response(
+            200, json={"splits": [{"config": "default", "split": "train"}]}
+        )
+    )
+    respx.get("https://datasets-server.huggingface.co/rows").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "rows": [
+                    {"row": {"text": f"Real customer support question number {i} about account access", "label": "security"}}
+                    for i in range(12)
+                ]
+            },
+        )
+    )
 
-    csv_raw = "input,output\nPassword reset failed,auth_bug\nNeed annual invoice,billing\n"
-    parsed_csv = parse_seed_dataset(csv_raw, fmt="csv", default_system="Default sys")
-    assert len(parsed_csv) == 2
-    assert parsed_csv[0].assistant == "auth_bug"
+    cfg = Settings(llm_provider="heuristic")
+    keenable = KeenableClient(cfg)
+    hf = HuggingFaceClient()
+    llm = LLMClient(cfg)
+    try:
+        curator = DataCurator(keenable=keenable, hf=hf, llm=llm, sufficient_threshold=50, min_viable_count=16)
+        task_spec = _fallback_task_spec("Classify SaaS support tickets into JSON", UsageProfile())
+        seed = json.dumps({"user": "Duplicate charge on Pro invoice", "assistant": '{"category":"billing"}'})
+        _, summary = await curator.curate_strict_real(
+            task_spec=task_spec,
+            confirmed_io=_fallback_sample_io(task_spec),
+            seed_data=seed,
+        )
+        assert summary.provenance.skipped_keenable is False
+        assert summary.provenance.user_seed_count == 1
+        assert summary.provenance.hf_real_count >= 10
+        assert summary.provenance.keenable_real_count >= 1
+        assert summary.provenance.external_real_pct > 50.0
+    finally:
+        await keenable.aclose()
+        await hf.aclose()
+        await llm.aclose()
