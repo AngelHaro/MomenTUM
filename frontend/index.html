@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LiveVerify — Real-Time Web Fact-Checking & Historical Diff Engine</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="bg-glow"></div>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark">LV</div>
+        <div>
+          <div class="brand-name">LiveVerify</div>
+          <div class="brand-sub">Forensic Web Claim &amp; Time Machine Fact-Checker</div>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div id="statusBadges" class="status-badges">
+          <span class="pill pill-muted">Loading providers...</span>
+        </div>
+        <button id="toggleHistoryBtn" class="btn btn-ghost" type="button">Recent Reports</button>
+        <a href="/docs" target="_blank" rel="noopener" class="btn btn-ghost">API Docs</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Hero & Input Console -->
+    <section class="console-card">
+      <div class="console-tabs" role="tablist">
+        <button class="tab-btn active" data-tab="page" type="button">Verify Webpage (Live Stream)</button>
+        <button class="tab-btn" data-tab="claim" type="button">Quick Single-Claim Check</button>
+      </div>
+
+      <!-- Tab 1: Page Verification -->
+      <form id="verifyPageForm" class="tab-panel active" data-panel="page">
+        <div class="url-row">
+          <input
+            id="urlInput"
+            type="text"
+            placeholder="https://example.com/pricing — paste any product, sale, ToS, news, or political page"
+            autocomplete="off"
+            required
+          />
+          <button id="verifyBtn" class="btn btn-primary" type="submit">
+            <span class="btn-label">Verify Live</span>
+          </button>
+        </div>
+
+        <div class="presets-row">
+          <span class="presets-label">Try live:</span>
+          <button type="button" class="preset-chip" data-url="https://linear.app/pricing.md">Linear Pricing</button>
+          <button type="button" class="preset-chip" data-url="https://www.nike.com/de/w/black-friday-2phlm">Nike DE Black Friday</button>
+          <button type="button" class="preset-chip" data-url="https://openai.com/api/pricing/">OpenAI API Pricing</button>
+          <button type="button" class="preset-chip" data-url="https://www.notion.so/terms">Notion ToS</button>
+          <button type="button" class="preset-chip preset-demo" id="fakeSaleDemoBtn">Demo: Fake 50% Sale + Silent ToS Change</button>
+        </div>
+
+        <div class="controls-grid">
+          <label class="control-item">
+            <span>AI Adjudicator</span>
+            <select id="llmProviderSelect">
+              <option value="auto">Auto (Default)</option>
+              <option value="anthropic">Anthropic Claude</option>
+              <option value="verda">Verda Kimi K3.1 Pro</option>
+            </select>
+          </label>
+          <label class="control-item">
+            <span>Keenable Search</span>
+            <select id="searchModeSelect">
+              <option value="realtime">Realtime (&lt;250ms)</option>
+              <option value="pro">Pro (Deep Ranking)</option>
+            </select>
+          </label>
+          <label class="control-item">
+            <span>JS Storefront Render</span>
+            <select id="renderJsSelect">
+              <option value="auto">Auto (Smart Fallback)</option>
+              <option value="always">Always Render JS</option>
+              <option value="never">Static Fetch Only</option>
+            </select>
+          </label>
+          <label class="control-item">
+            <span>History Lookback</span>
+            <select id="historyMonthsSelect">
+              <option value="3">3 Months</option>
+              <option value="12" selected>12 Months</option>
+              <option value="24">24 Months</option>
+            </select>
+          </label>
+          <label class="control-item">
+            <span>Max Claims</span>
+            <select id="maxClaimsSelect">
+              <option value="4">4 Claims (Fast)</option>
+              <option value="6" selected>6 Claims</option>
+              <option value="10">10 Claims</option>
+            </select>
+          </label>
+        </div>
+
+        <details id="rawContentDetails" class="raw-details">
+          <summary>Optional: Paste rendered page text / DOM (ideal for logged-in or JS-heavy pages)</summary>
+          <div class="raw-fields">
+            <input id="pageTitleInput" type="text" placeholder="Optional page title (e.g. AcmeStore Black Friday Sale)" />
+            <textarea
+              id="rawContentInput"
+              rows="4"
+              placeholder="Paste visible page text here. LiveVerify will verify these exact claims while still checking past snapshots of the URL and independent external web pages."
+            ></textarea>
+          </div>
+        </details>
+      </form>
+
+      <!-- Tab 2: Single Claim Check -->
+      <form id="verifyClaimForm" class="tab-panel" data-panel="claim">
+        <div class="claim-form-stack">
+          <textarea
+            id="singleClaimInput"
+            rows="3"
+            placeholder="Paste any factual claim, price claim, political statement, or policy quote (e.g. 'Finland joined NATO in April 2023 and shares a 1,340 km border with Russia')"
+            required
+          ></textarea>
+          <div class="url-row">
+            <input
+              id="singleClaimUrlInput"
+              type="text"
+              placeholder="Optional source URL (enables Time Machine comparison & excludes self-citation)"
+            />
+            <button id="verifySingleBtn" class="btn btn-primary" type="submit">Fact-Check Claim</button>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <!-- Live Pipeline Stepper -->
+    <section id="progressSection" class="progress-card hidden">
+      <div class="progress-header">
+        <div>
+          <div id="progressTitle" class="progress-title">Analyzing webpage...</div>
+          <div id="progressMeta" class="progress-meta">Connecting to live stream</div>
+        </div>
+        <button id="cancelBtn" class="btn btn-ghost btn-sm" type="button">Stop</button>
+      </div>
+      <div class="stepper">
+        <div class="step" data-step="fetch"><span class="step-dot"></span><span>1. Page Fetch</span></div>
+        <div class="step" data-step="extract"><span class="step-dot"></span><span>2. Claim Extraction</span></div>
+        <div class="step" data-step="history"><span class="step-dot"></span><span>3. Past Snapshots</span></div>
+        <div class="step" data-step="verify"><span class="step-dot"></span><span>4. Parallel Fact-Check</span></div>
+        <div class="step" data-step="complete"><span class="step-dot"></span><span>5. Report</span></div>
+      </div>
+    </section>
+
+    <!-- Error Banner -->
+    <div id="errorBanner" class="error-banner hidden"></div>
+
+    <!-- Single-Claim Result -->
+    <section id="singleResultSection" class="hidden"></section>
+
+    <!-- Full Verification Report Area -->
+    <section id="reportSection" class="report-layout hidden">
+      <!-- Top Summary Row -->
+      <div class="summary-grid">
+        <div class="score-card">
+          <div class="gauge-wrap">
+            <svg class="gauge-svg" viewBox="0 0 120 120">
+              <circle class="gauge-track" cx="60" cy="60" r="50" />
+              <circle id="gaugeArc" class="gauge-arc" cx="60" cy="60" r="50" />
+            </svg>
+            <div class="gauge-center">
+              <div id="trustScoreVal" class="gauge-num">--</div>
+              <div class="gauge-label">TRUST</div>
+            </div>
+          </div>
+          <div id="riskBadge" class="risk-badge">ANALYZING</div>
+          <div id="reportMetricsLine" class="metrics-line"></div>
+        </div>
+
+        <div class="exec-card">
+          <div class="exec-top">
+            <div>
+              <h1 id="reportTitle" class="report-title">Verification Report</h1>
+              <a id="reportUrlLink" class="report-url" href="#" target="_blank" rel="noopener"></a>
+            </div>
+            <div class="exec-actions">
+              <button id="copyMarkdownBtn" class="btn btn-secondary btn-sm" type="button">Copy Markdown</button>
+              <a id="downloadMarkdownLink" class="btn btn-ghost btn-sm hidden" target="_blank" rel="noopener">Raw .md</a>
+            </div>
+          </div>
+          <p id="executiveSummary" class="exec-summary">Streaming claim verdicts live as each source check completes...</p>
+          <div id="verdictPills" class="verdict-counts"></div>
+          <div id="warningsBox" class="warnings-box hidden"></div>
+        </div>
+      </div>
+
+      <!-- Historical Snapshots Timeline -->
+      <div id="timelineCard" class="section-card hidden">
+        <div class="section-header">
+          <h2>Past Instances of This Website</h2>
+          <span id="historyProviderBadge" class="pill pill-info"></span>
+        </div>
+        <div id="timelineList" class="timeline-grid"></div>
+      </div>
+
+      <!-- Live Claim Cards -->
+      <div class="section-card">
+        <div class="section-header">
+          <h2>Detected Claims &amp; Fact-Check Verdicts</h2>
+          <span id="claimsCounter" class="pill pill-muted">0 claims</span>
+        </div>
+        <div id="claimsList" class="claims-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Recent Reports Drawer -->
+  <aside id="historyDrawer" class="drawer hidden">
+    <div class="drawer-header">
+      <h3>Recent Verification Reports</h3>
+      <button id="closeDrawerBtn" class="btn btn-ghost btn-sm" type="button">Close</button>
+    </div>
+    <div id="historyList" class="drawer-list">
+      <div class="empty-muted">Loading...</div>
+    </div>
+  </aside>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

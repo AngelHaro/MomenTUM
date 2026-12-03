@@ -100,6 +100,10 @@ class VerifyPageRequest(BaseModel):
         default="realtime",
         description="Keenable search mode: 'realtime' (<250ms) or 'pro' (deeper ranking).",
     )
+    render_js: Literal["auto", "always", "never"] = Field(
+        default="auto",
+        description="JS rendering mode for dynamic storefronts/SPAs ('auto' falls back to headless browser if fetch text is sparse).",
+    )
     llm_provider: Literal["auto", "anthropic", "verda", "heuristic"] | None = Field(
         default=None,
         description="Optional per-request LLM provider override.",

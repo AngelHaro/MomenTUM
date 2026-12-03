@@ -11,6 +11,7 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Any, Literal
 
+from app.clients.browser import render_page_with_headless_browser
 from app.clients.creem import CreemClient, CreemError
 from app.clients.keenable import (
     FetchedPage,
@@ -193,7 +194,16 @@ class LiveVerifyPipeline:
             )
             return page, fetch_calls, warnings
 
-        # Primary: Keenable Fetch (live read preferred, fallback to indexed copy, fallback to direct HTTP)
+        if req.render_js == "always":
+            rendered = await render_page_with_headless_browser(
+                req.url, max_chars=self._settings.max_page_chars
+            )
+            if rendered and rendered.ok:
+                warnings.append("Rendered live DOM via headless browser (render_js='always').")
+                return rendered, fetch_calls, warnings
+
+        # Primary: Keenable Fetch (live read preferred, fallback to indexed copy, fallback to headless/direct HTTP)
+        fetched_page: FetchedPage | None = None
         try:
             fetch_calls += 1
             pages = await self._keenable.fetch(
@@ -204,26 +214,49 @@ class LiveVerifyPipeline:
                 session_id=session_id,
             )
             if pages and pages[0].ok:
-                return pages[0], fetch_calls, warnings
-            if pages and pages[0].error_code:
+                fetched_page = pages[0]
+            elif pages and pages[0].error_code:
                 warnings.append(
                     f"Keenable live fetch returned {pages[0].error_code}; trying stored index / direct fetch."
                 )
         except KeenableError as exc:
             warnings.append(f"Keenable live fetch failed ({exc}); trying fallback.")
 
-        # Try Keenable indexed copy without forcing max_age_hours=0
-        try:
-            fetch_calls += 1
-            pages = await self._keenable.fetch(
-                [req.url],
-                max_chars=self._settings.max_page_chars,
-                session_id=session_id,
+        if fetched_page is None:
+            # Try Keenable indexed copy without forcing max_age_hours=0
+            try:
+                fetch_calls += 1
+                pages = await self._keenable.fetch(
+                    [req.url],
+                    max_chars=self._settings.max_page_chars,
+                    session_id=session_id,
+                )
+                if pages and pages[0].ok:
+                    fetched_page = pages[0]
+            except KeenableError:
+                pass
+
+        # Auto JS-rendering upgrade for sparse JS-rendered storefronts (e.g. Nike/SPAs without prices in static HTML)
+        if req.render_js == "auto" and (
+            fetched_page is None
+            or (
+                len(fetched_page.content) < 4000
+                and not re.search(r"([$€£]\s?\d|\d+\s?%)", fetched_page.content)
             )
-            if pages and pages[0].ok:
-                return pages[0], fetch_calls, warnings
-        except KeenableError:
-            pass
+        ):
+            rendered = await render_page_with_headless_browser(
+                req.url, max_chars=self._settings.max_page_chars
+            )
+            if rendered and rendered.ok and (
+                fetched_page is None or len(rendered.content) > len(fetched_page.content) * 1.25
+            ):
+                warnings.append(
+                    "Upgraded to headless browser DOM capture because static fetch returned sparse JS-rendered content."
+                )
+                return rendered, fetch_calls, warnings
+
+        if fetched_page is not None:
+            return fetched_page, fetch_calls, warnings
 
         # Final fallback: direct HTTP GET
         direct = await self._keenable.direct_fetch_fallback(
@@ -649,18 +682,29 @@ class LiveVerifyPipeline:
             provider_override=req.llm_provider,
         )
 
-        timeline = [
-            HistoricalSnapshotSummary(
-                acquired_at=s.acquired_at,
-                url=s.url,
-                title=s.title,
-                provider=s.provider,
-                total_chars=s.total_chars,
-                excerpt=s.content[:300].strip(),
-                notable_changes=timeline_notes.get(s.acquired_at, []),
+        timeline: list[HistoricalSnapshotSummary] = []
+        for s in hist_ctx.snapshots:
+            notes = list(timeline_notes.get(s.acquired_at, []))
+            snap_title = (s.title or "").strip()
+            curr_title = (page_title or "").strip()
+            if (
+                snap_title
+                and curr_title
+                and snap_title.lower() != curr_title.lower()
+                and not any("title" in n.lower() for n in notes)
+            ):
+                notes.insert(0, f"Title differed: '{snap_title}' -> now '{curr_title}'")
+            timeline.append(
+                HistoricalSnapshotSummary(
+                    acquired_at=s.acquired_at,
+                    url=s.url,
+                    title=s.title,
+                    provider=s.provider,
+                    total_chars=s.total_chars,
+                    excerpt=s.content[:300].strip(),
+                    notable_changes=notes,
+                )
             )
-            for s in hist_ctx.snapshots
-        ]
 
         metrics.total_latency_ms = _ms_since(pipeline_t0)
         report = VerificationReport(

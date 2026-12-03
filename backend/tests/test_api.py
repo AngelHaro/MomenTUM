@@ -54,7 +54,14 @@ async def test_api_health_status_verify_and_reports_lifecycle(tmp_path) -> None:
         async with app.router.lifespan_context(app):
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-                # 1) Health & Status
+                # 1) Web UI, Health & Status
+                r_ui = await client.get("/")
+                assert r_ui.status_code == 200
+                assert "LiveVerify" in r_ui.text
+
+                r_js = await client.get("/static/app.js")
+                assert r_js.status_code == 200
+
                 r_health = await client.get("/health")
                 assert r_health.status_code == 200
                 assert r_health.json() == {"status": "ok"}

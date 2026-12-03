@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "LiveVerify — Live Web Fact-Checker",
+  "version": "0.1.0",
+  "description": "Fact-check prices, sales, Terms of Service, political claims, and news on any live webpage using historical snapshots and cross-web evidence.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["https://*/*", "http://*/*"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Verify this page with LiveVerify"
+  }
+}

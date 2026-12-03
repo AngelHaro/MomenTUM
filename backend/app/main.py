@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api import billing, health, reports, verify
 from app.clients.creem import CreemClient
@@ -20,6 +23,8 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
+
+FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
 
 
 def create_app(
@@ -84,6 +89,13 @@ def create_app(
     app.include_router(verify.router)
     app.include_router(reports.router)
     app.include_router(billing.router)
+
+    if FRONTEND_DIR.is_dir():
+        app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
+
+        @app.get("/", include_in_schema=False)
+        async def serve_frontend() -> FileResponse:
+            return FileResponse(FRONTEND_DIR / "index.html")
 
     return app
 

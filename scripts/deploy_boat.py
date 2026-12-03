@@ -47,6 +47,7 @@ async def deploy(repo_url: str, name: str, port: int, ttl_seconds: int) -> None:
             "VERDA_STRONG_MODEL": settings.verda_strong_model,
             "VERDA_REASONING_EFFORT": settings.verda_reasoning_effort,
             "CREEM_ENABLED": str(settings.creem_enabled).lower(),
+            "CREEM_TEST_MODE": str(settings.creem_test_mode).lower(),
             "CREEM_API_KEY": settings.creem_api_key,
         }
         start_cmd = (
@@ -56,14 +57,27 @@ async def deploy(repo_url: str, name: str, port: int, ttl_seconds: int) -> None:
         print(f"Starting uvicorn on port {port}...", file=sys.stderr)
         await boat.run_command(sandbox_id, start_cmd, env=runtime_env, detached=True)
 
+        # Wait briefly for uvicorn to bind and pass /health
+        health_cmd = (
+            f"for i in $(seq 1 20); do "
+            f"curl -sf http://127.0.0.1:{port}/health && exit 0; "
+            f"sleep 0.5; done; exit 1"
+        )
+        health_res = await boat.run_command(sandbox_id, health_cmd, timeout_seconds=30)
+        if health_res.get("exitCode", 1) != 0:
+            print("Warning: server did not pass /health within 10s.", file=sys.stderr)
+
         host_info = await boat.expose_port(sandbox_id, port=port, public=True)
+        public_url = host_info.get("url") or host_info.get("host", {}).get("url") or ""
         print(
             json.dumps(
                 {
                     "sandbox_id": sandbox_id,
-                    "public_url": host_info.get("url"),
-                    "docs_url": f"{host_info.get('url', '').rstrip('/')}/docs",
-                    "health_url": f"{host_info.get('url', '').rstrip('/')}/health",
+                    "public_url": public_url,
+                    "ui_url": public_url,
+                    "docs_url": f"{public_url.rstrip('/')}/docs" if public_url else "",
+                    "health_url": f"{public_url.rstrip('/')}/health" if public_url else "",
+                    "raw_host": host_info,
                 },
                 indent=2,
             )

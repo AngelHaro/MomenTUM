@@ -203,6 +203,11 @@ async def extract_claims(
             )
         if parsed:
             return parsed, None
+        return [], (
+            "No concrete, objectively verifiable claims (such as specific prices, discounts, stats, "
+            "or policy terms) were found in the visible page text. If this is a JS-rendered storefront, "
+            "use the LiveVerify Chrome extension or set render_js='always'."
+        )
     except LLMError as exc:
         logger.warning("LLM claim extraction failed, falling back to heuristic extractor: %s", exc)
         fallback = heuristic_extract_claims(
@@ -213,12 +218,3 @@ async def extract_claims(
             focus_categories=focus_categories,
         )
         return fallback, f"LLM extraction failed ({exc}); used heuristic fallback."
-
-    # Empty LLM list -> try heuristic just in case
-    return heuristic_extract_claims(
-        content=content,
-        title=title,
-        domain=domain,
-        max_claims=max_claims,
-        focus_categories=focus_categories,
-    ), None

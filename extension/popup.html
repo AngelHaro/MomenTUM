@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>LiveVerify</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="ext-header">
+    <div class="ext-brand">
+      <span class="ext-mark">LV</span>
+      <div>
+        <div class="ext-title">LiveVerify</div>
+        <div class="ext-sub">Live Page Claim &amp; Price Checker</div>
+      </div>
+    </div>
+    <button id="settingsToggle" class="icon-btn" title="API Settings">⚙</button>
+  </header>
+
+  <section id="settingsPanel" class="settings hidden">
+    <label>
+      <span>LiveVerify Server URL</span>
+      <input id="apiBaseInput" type="text" placeholder="https://your-boat-url.boat.dev" />
+    </label>
+    <label>
+      <span>AI Provider</span>
+      <select id="providerSelect">
+        <option value="auto">Auto</option>
+        <option value="anthropic">Anthropic Claude</option>
+        <option value="verda">Verda Kimi K3.1 Pro</option>
+      </select>
+    </label>
+    <button id="saveSettingsBtn" class="btn-secondary">Save Settings</button>
+  </section>
+
+  <section class="page-bar">
+    <div id="currentTabTitle" class="tab-title">Detecting active tab...</div>
+    <div id="currentTabUrl" class="tab-url"></div>
+    <button id="scanPageBtn" class="btn-primary">Verify Visible Page Live</button>
+  </section>
+
+  <div id="statusLine" class="status-line hidden"></div>
+  <div id="errorLine" class="error-line hidden"></div>
+
+  <section id="summaryCard" class="summary-card hidden">
+    <div class="score-row">
+      <div id="scorePill" class="score-pill">--/100</div>
+      <div id="riskPill" class="risk-pill">CHECKING</div>
+      <a id="openFullReport" class="open-link hidden" target="_blank" rel="noopener">Full Report ↗</a>
+    </div>
+    <p id="execSummary" class="exec-text"></p>
+  </section>
+
+  <section id="claimsWrap" class="claims-wrap"></section>
+
+  <script src="popup.js"></script>
+</body>
+</html>
