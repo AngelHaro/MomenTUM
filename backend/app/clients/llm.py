@@ -155,13 +155,13 @@ class LLMClient:
         max_tokens: int,
         temperature: float,
     ) -> dict[str, Any]:
+        del temperature  # Anthropic SDK v2 omits temperature from messages.create()
         if self._anthropic is None:
             raise LLMError("Anthropic client not initialized (missing ANTHROPIC_API_KEY).")
         try:
             response = await self._anthropic.messages.create(
                 model=model,
                 max_tokens=max_tokens,
-                temperature=temperature,
                 system=system_prompt,
                 messages=[{"role": "user", "content": user_prompt}],
             )
@@ -188,10 +188,14 @@ class LLMClient:
             "Authorization": f"Bearer {self._settings.verda_inference_api_key}",
             "Content-Type": "application/json",
         }
+        effort = self._settings.verda_reasoning_effort
+        # Kimi K3.1 Pro counts reasoning tokens inside max_tokens; ensure room for final JSON
+        effective_max_tokens = max(max_tokens, 3072) if effort != "none" else max_tokens
         payload: dict[str, Any] = {
             "model": model,
             "temperature": temperature,
-            "max_tokens": max_tokens,
+            "max_tokens": effective_max_tokens,
+            "reasoning_effort": effort,
             "response_format": {"type": "json_object"},
             "messages": [
                 {"role": "system", "content": system_prompt},
@@ -201,12 +205,18 @@ class LLMClient:
         try:
             resp = await self._http.post(url, json=payload, headers=headers)
             if resp.status_code == 400:
-                # Some open models reject response_format; retry without it
+                # Some Verda models reject response_format or reasoning_effort; retry cleanly
                 payload.pop("response_format", None)
                 resp = await self._http.post(url, json=payload, headers=headers)
+                if resp.status_code == 400:
+                    payload.pop("reasoning_effort", None)
+                    resp = await self._http.post(url, json=payload, headers=headers)
             resp.raise_for_status()
             data = resp.json()
-            raw = data["choices"][0]["message"]["content"]
+            message = data["choices"][0]["message"]
+            raw = message.get("content") or ""
+            if not raw.strip() and message.get("reasoning_content"):
+                raw = message["reasoning_content"]
         except Exception as exc:
             raise LLMError(f"Verda Inference API error ({model}): {exc}") from exc
 

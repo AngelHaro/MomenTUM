@@ -52,9 +52,19 @@ Interactive OpenAPI docs are available at `/docs`.
 
 ### 4. Deploy on Boat VM / Docker
 
+Deploy directly to a **Boat Cloud Sandbox** with a public HTTPS URL:
+
+```bash
+python3 scripts/deploy_boat.py --name liveverify-backend --port 8000
+```
+
+Or run via Docker Compose:
+
 ```bash
 docker compose up --build -d
 ```
+
+> **For contributors & coding agents:** See [AGENTS.md](AGENTS.md) for the full architecture map, SSE event contract, verified Keenable / Anthropic / Verda / Boat / CREEM gotchas, and next milestones.
 
 ---
 

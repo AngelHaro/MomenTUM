@@ -44,8 +44,13 @@ class Settings(BaseSettings):
     # Verda Inference (OpenAI-compatible)
     verda_inference_base_url: str = "https://inference.verda.com/v1"
     verda_inference_api_key: str = ""
-    verda_fast_model: str = "deepseek-v4.1-flash"
-    verda_strong_model: str = "kimi-k3.1-pro"
+    verda_fast_model: str = "kimi-k3-1-pro"
+    verda_strong_model: str = "kimi-k3-1-pro"
+    verda_reasoning_effort: Literal["none", "low", "high", "max"] = "low"
+
+    # Boat Cloud Sandboxes (boat.dev)
+    boat_api_base_url: str = "https://boat.dev/api/v1"
+    boat_api_key: str = ""
 
     # CREEM
     creem_enabled: bool = False

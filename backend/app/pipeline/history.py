@@ -181,8 +181,15 @@ async def fetch_historical_context(
         try:
             ctx.search_calls += 1
             lookback_delta = f"{max(1, min(history_months, 12))}mo"
+            path_tokens = [
+                tok
+                for tok in re.split(r"[/\-_.]+", url.split("://", 1)[-1].split("?", 1)[0])
+                if tok and tok.lower() not in {"www", "com", "org", "net", "io", "ai", "app", "html", "md"}
+                and tok.lower() not in domain.lower()
+            ]
+            topic = " ".join(path_tokens[:5]) or "pricing terms policy claims"
             results = await keenable.search(
-                f"{domain} pricing terms policy claims",
+                f"{domain} {topic}",
                 site=domain,
                 query_time=lookback_delta,
                 max_results=min(3, max_snapshots),
