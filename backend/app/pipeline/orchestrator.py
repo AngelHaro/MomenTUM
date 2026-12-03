@@ -417,15 +417,29 @@ class VerdaForgeOrchestrator:
                     name=f"vf-{run_id}-a{attempt_num}",
                     script=bootstrap,
                 )
-                inst = await self._verda.create_training_instance(
-                    hostname=f"vf-{run_id[-8:]}-a{attempt_num}".replace("_", "-"),
-                    description=f"VerdaForge {phase} ({option.model_id}) — {run_id}",
-                    gpu=gpu,
-                    startup_script_id=script_id,
-                    is_spot=use_spot,
-                    location_code=session.request.location_code,
-                    sfs_volume_id=self._settings.verda_sfs_volume_id or None,
-                )
+                try:
+                    inst = await self._verda.create_training_instance(
+                        hostname=f"vf-{run_id[-8:]}-a{attempt_num}".replace("_", "-"),
+                        description=f"VerdaForge {phase} ({option.model_id}) — {run_id}",
+                        gpu=gpu,
+                        startup_script_id=script_id,
+                        is_spot=use_spot,
+                        location_code=session.request.location_code,
+                        sfs_volume_id=self._settings.verda_sfs_volume_id or None,
+                    )
+                except VerdaCloudError as exc:
+                    if (
+                        attempt_num > 1
+                        and exc.status_code == 503
+                        and any(a.status == "completed" for a in run.attempts)
+                    ):
+                        logger.warning(
+                            "Verda capacity unavailable for retrain attempt %d on %s; keeping completed prior attempt.",
+                            attempt_num,
+                            run_id,
+                        )
+                        break
+                    raise
                 inst_id = str(inst.get("id") or "")
 
                 attempt = TrainingAttempt(
