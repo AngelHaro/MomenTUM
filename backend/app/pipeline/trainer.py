@@ -208,17 +208,19 @@ def main() -> None:
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
 
+    use_bf16 = torch.cuda.is_bf16_supported(including_emulation=False)
+    compute_dtype = torch.bfloat16 if use_bf16 else torch.float16
     bnb_config = BitsAndBytesConfig(
         load_in_4bit={hyperparams.quantization == "4bit-nf4"!r},
         bnb_4bit_quant_type="nf4",
         bnb_4bit_use_double_quant=True,
-        bnb_4bit_compute_dtype=torch.bfloat16,
+        bnb_4bit_compute_dtype=compute_dtype,
     )
 
     model = AutoModelForCausalLM.from_pretrained(
         MODEL_ID,
         quantization_config=bnb_config if {hyperparams.quantization == "4bit-nf4"!r} else None,
-        torch_dtype=torch.bfloat16,
+        torch_dtype=compute_dtype,
         device_map="auto",
         trust_remote_code=True,
     )
@@ -246,7 +248,8 @@ def main() -> None:
         warmup_ratio={hyperparams.warmup_ratio},
         weight_decay={hyperparams.weight_decay},
         max_length={hyperparams.max_seq_len},
-        bf16=True,
+        bf16=use_bf16,
+        fp16=not use_bf16,
         logging_steps=2,
         eval_strategy="steps",
         eval_steps={hyperparams.eval_steps},
@@ -294,7 +297,7 @@ def main() -> None:
             f"{{CALLBACK_BASE_URL}}/api/v1/runs/{{RUN_ID}}/worker/artifacts",
             headers={{"Authorization": f"Bearer {{WORKER_TOKEN}}"}},
             files={{"file": ("weights.zip", fh, "application/zip")}},
-        )
+        ).raise_for_status()
 
     elapsed = time.monotonic() - START_TS
     post_telemetry(
@@ -366,11 +369,19 @@ curl -fsSL -H "Authorization: Bearer {worker_token}" "{base}/api/v1/runs/{run_id
 curl -fsSL -H "Authorization: Bearer {worker_token}" "{base}/api/v1/runs/{run_id}/worker/dataset?split=val" -o /tmp/verdaforge/val.jsonl
 
 report_status "booting" "Installing PyTorch/TRL/PEFT dependencies on Verda GPU..."
-if ! command -v pip3 >/dev/null 2>&1; then
-  apt-get update -qq && apt-get install -y -qq python3-pip >/dev/null
+apt-get update -qq && apt-get install -y -qq python3-venv >/dev/null
+python3 -m venv /tmp/verdaforge/venv
+export PATH="/tmp/verdaforge/venv/bin:$PATH"
+if nvidia-smi --query-gpu=compute_cap --format=csv,noheader | grep -Fxq '7.0'; then
+  # V100 (Volta) requires a PyTorch CUDA build that includes SM 7.0.
+  python3 -m pip install --quiet \\
+    torch==2.8.0 --index-url https://download.pytorch.org/whl/cu126
+  python3 -m pip install --quiet \\
+    'torch==2.8.0' 'transformers>=4.56.1,<5' 'peft>=0.17,<0.19' 'trl==0.24.0' \\
+    bitsandbytes datasets accelerate httpx
+else
+  python3 -m pip install --quiet torch transformers peft trl bitsandbytes datasets accelerate httpx
 fi
-python3 -m pip install --break-system-packages --quiet --upgrade pip || true
-python3 -m pip install --break-system-packages --quiet torch transformers peft trl bitsandbytes datasets accelerate httpx
 
 cat <<'PYEOF' > /tmp/verdaforge/train_slm.py
 {train_script_code}

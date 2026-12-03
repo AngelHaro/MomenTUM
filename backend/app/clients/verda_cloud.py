@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import tempfile
 import time
@@ -425,6 +426,33 @@ class VerdaCloudClient:
         data = await self._request("GET", "/instance-types", params={"currency": "usd"})
         return data if isinstance(data, list) else data.get("data", [])
 
+    async def _select_training_image(self, instance_type: str) -> str:
+        instance_types = await self.list_instance_types()
+        entry = next((item for item in instance_types if item["instance_type"] == instance_type), None)
+        if entry is None:
+            raise VerdaCloudError(f"Verda does not list training instance type {instance_type}.")
+
+        supported_images = entry["supported_os"]
+        preferred_image = self._settings.verda_cuda_image
+        if preferred_image in supported_images:
+            return preferred_image
+
+        for fallback in ("24.04.cuda13.4.docker", "24.04.cuda12.9-v100.docker"):
+            if fallback in supported_images:
+                logger.warning(
+                    "Verda does not support image %s on %s. Using %s.",
+                    preferred_image,
+                    instance_type,
+                    fallback,
+                )
+                return fallback
+
+        raise VerdaCloudError(
+            f"Verda image {preferred_image} is incompatible with {instance_type}. "
+            "Set VERDA_CUDA_IMAGE to a supported Ubuntu CUDA image. "
+            f"Verda lists: {', '.join(supported_images) or 'no images'}."
+        )
+
     async def list_container_types(self) -> list[dict[str, Any]]:
         data = await self._request("GET", "/container-types")
         return data if isinstance(data, list) else data.get("data", [])
@@ -523,7 +551,7 @@ class VerdaCloudClient:
         """POST /v1/instances — provision a live Verda GPU VM for QLoRA fine-tuning."""
         payload: dict[str, Any] = {
             "instance_type": gpu.instance_type,
-            "image": image or self._settings.verda_cuda_image,
+            "image": image or await self._select_training_image(gpu.instance_type),
             "hostname": hostname[:63],
             "description": description[:200],
             "location_code": location_code or self._settings.verda_location_code,
@@ -538,7 +566,19 @@ class VerdaCloudClient:
         if vol_id:
             payload["existing_volumes"] = [vol_id]
 
-        data = await self._request("POST", "/instances", json_body=payload)
+        for delay in (5, 15, 30, None):
+            try:
+                data = await self._request("POST", "/instances", json_body=payload)
+                break
+            except VerdaCloudError as exc:
+                if (
+                    delay is None
+                    or exc.status_code != 503
+                    or "not enough resources to deploy" not in str(exc).casefold()
+                ):
+                    raise
+                logger.info("Verda capacity unavailable for %s. Retrying in %ds.", gpu.instance_type, delay)
+                await asyncio.sleep(delay)
         if isinstance(data, str):
             return {"id": data.strip().strip('"'), "payload": payload}
         if isinstance(data, dict) and not data.get("id") and data.get("raw"):

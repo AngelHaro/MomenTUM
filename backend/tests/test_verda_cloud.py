@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from unittest.mock import AsyncMock, call
+
 import httpx
 import pytest
 import respx
@@ -9,6 +12,7 @@ import respx
 from app.clients.verda_cloud import (
     VERDA_GPU_CATALOG,
     VerdaCloudClient,
+    VerdaCloudError,
     build_vllm_deployment_payload,
 )
 from app.config import Settings
@@ -68,13 +72,69 @@ async def test_verda_cloud_oauth_and_container_deploy() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("statuses", "expected_delays"),
+    [([503, 503, 200], [5, 15]), ([503] * 4, [5, 15, 30]), ([400], [])],
+)
 @respx.mock
-async def test_verda_cloud_training_instance_lifecycle() -> None:
+async def test_training_instance_capacity_retry(statuses, expected_delays, monkeypatch) -> None:
+    sleep = AsyncMock()
+    monkeypatch.setattr("app.clients.verda_cloud.asyncio.sleep", sleep)
+    settings = Settings(
+        verda_cloud_base_url="https://api.verda.com/v1",
+        verda_client_id="cid",
+        verda_client_secret="secret",
+        verda_ssh_key_id="7e3e9ba9-7fd0-475f-b9a2-adb0d6c5d204",
+    )
+    respx.post("https://api.verda.com/v1/oauth2/token").respond(200, json={"access_token": "token"})
+    route = respx.post("https://api.verda.com/v1/instances").mock(side_effect=[
+        httpx.Response(status, json=(
+            {"id": "instance"} if status == 200 else {"message": "Not enough resources to deploy"}
+        ))
+        for status in statuses
+    ])
+    client = VerdaCloudClient(settings)
+    try:
+        async def create():
+            return await client.create_training_instance(
+                hostname="worker",
+                description="test",
+                gpu=VERDA_GPU_CATALOG["V100"],
+                image="24.04.cuda12.9-v100.docker",
+            )
+
+        if statuses[-1] == 200:
+            assert (await create())["id"] == "instance"
+        else:
+            with pytest.raises(VerdaCloudError) as error:
+                await create()
+            assert error.value.status_code == statuses[-1]
+        assert route.call_count == len(statuses)
+        assert sleep.await_args_list == [call(delay) for delay in expected_delays]
+        assert len({request.request.content for request in route.calls}) == 1
+    finally:
+        await client.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("gpu_code", "supported_images", "expected_image"),
+    [
+        ("A100_40GB", ["24.04.cuda13.4.docker", "26.04.cuda13.4.docker"], "26.04.cuda13.4.docker"),
+        ("V100", ["24.04.base", "24.04.cuda12.9-v100.docker"], "24.04.cuda12.9-v100.docker"),
+    ],
+)
+@respx.mock
+async def test_verda_cloud_training_instance_lifecycle(
+    gpu_code: str, supported_images: list[str], expected_image: str
+) -> None:
+    gpu = VERDA_GPU_CATALOG[gpu_code]
     settings = Settings(
         verda_cloud_base_url="https://api.verda.com/v1",
         verda_client_id="cid_123",
         verda_client_secret="csec_456",
         verda_location_code="FIN-01",
+        verda_cuda_image="26.04.cuda13.4.docker",
         verda_sfs_volume_id="2dfd05ec-7976-4404-b579-12d96fcedd0c",
         verda_ssh_key_id="7e3e9ba9-7fd0-475f-b9a2-adb0d6c5d204",
     )
@@ -84,6 +144,11 @@ async def test_verda_cloud_training_instance_lifecycle() -> None:
     )
     respx.post("https://api.verda.com/v1/scripts").mock(
         return_value=httpx.Response(200, json={"id": "scr_001"})
+    )
+    respx.get("https://api.verda.com/v1/instance-types").mock(
+        return_value=httpx.Response(
+            200, json=[{"instance_type": gpu.instance_type, "supported_os": supported_images}]
+        )
     )
     inst_route = respx.post("https://api.verda.com/v1/instances").mock(
         return_value=httpx.Response(200, json={"id": "inst_777"})
@@ -103,12 +168,13 @@ async def test_verda_cloud_training_instance_lifecycle() -> None:
         created = await client.create_training_instance(
             hostname="vf-run-1",
             description="Pilot run",
-            gpu=VERDA_GPU_CATALOG["A100_40GB"],
+            gpu=gpu,
             startup_script_id=sid,
             is_spot=True,
         )
         assert created["id"] == "inst_777"
         assert inst_route.called
+        assert json.loads(inst_route.calls.last.request.content)["image"] == expected_image
 
         vm = await client.get_instance("inst_777")
         assert vm["status"] == "running"

@@ -603,6 +603,8 @@ class VerdaForgeOrchestrator:
             attempt.duration_sec = telemetry.elapsed_gpu_seconds
             attempt.accrued_verda_usd = telemetry.accrued_verda_usd
             attempt.final_train_loss = telemetry.train_loss
+            if telemetry.status == "failed":
+                attempt.stop_reason = telemetry.message or "The Verda training worker failed."
             if telemetry.eval_loss is not None:
                 attempt.final_eval_loss = telemetry.eval_loss
             if telemetry.eval_accuracy is not None:
@@ -635,11 +637,8 @@ class VerdaForgeOrchestrator:
         verda_cap = run.selected_option.pricing.verda_training_usd
         directive = EarlyStopDirective(action="continue", reasoning="Training progressing within budget.")
 
-        if telemetry.status in {"completed", "failed"}:
-            evt = self._attempt_done_events.get(run_id)
-            if evt is not None:
-                evt.set()
-        elif run.total_accrued_verda_usd >= verda_cap * 0.90:
+        worker_finished = telemetry.status in {"completed", "failed"}
+        if not worker_finished and run.total_accrued_verda_usd >= verda_cap * 0.90:
             directive = EarlyStopDirective(
                 action="stop_budget_cap",
                 reasoning=(
@@ -647,7 +646,11 @@ class VerdaForgeOrchestrator:
                     f"Verda budget (${verda_cap:.2f}). Saving best checkpoint early to protect margin."
                 ),
             )
-        elif telemetry.eval_loss is not None and telemetry.eval_accuracy is not None:
+        elif (
+            not worker_finished
+            and telemetry.eval_loss is not None
+            and telemetry.eval_accuracy is not None
+        ):
             directive = await self._consult_kimi_supervisor(
                 run=run,
                 telemetry=telemetry,
@@ -667,11 +670,12 @@ class VerdaForgeOrchestrator:
                 attempt.stop_reason = directive.action
             if directive.action == "stop_early_retrain" and directive.new_hyperparams is not None:
                 self._attempt_retrain_hps[run_id] = directive.new_hyperparams
+
+        await self._store.save_run(run)
+        if worker_finished:
             evt = self._attempt_done_events.get(run_id)
             if evt is not None:
                 evt.set()
-
-        await self._store.save_run(run)
         await self._broadcast(
             run_id,
             "telemetry",

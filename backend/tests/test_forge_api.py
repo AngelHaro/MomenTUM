@@ -32,6 +32,15 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path) -> None:
             json=[{"location_code": "FIN-01", "availabilities": ["1A100.40S.22V", "1A100.22V"]}],
         )
     )
+    respx.get("https://api.verda.com/v1/instance-types").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {"instance_type": instance_type, "supported_os": ["26.04.cuda13.4.docker"]}
+                for instance_type in ("1A100.40S.22V", "1A100.22V")
+            ],
+        )
+    )
     respx.post("https://api.verda.com/v1/scripts").mock(
         return_value=httpx.Response(200, json={"id": "scr_live_1"})
     )
@@ -225,6 +234,16 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path) -> None:
             )
             assert tel_resp.status_code == 200
             assert tel_resp.json()["action"] == "stop_early_success"
+
+            assert not del_vm_route.called
+            completion = json.loads(tel_resp.request.content)
+            completion["status"] = "completed"
+            done = await client.post(
+                f"/api/v1/runs/{run_id}/worker/telemetry",
+                headers={"Authorization": f"Bearer {w_tok}"},
+                json=completion,
+            )
+            assert done.status_code == 200
 
             # Wait for background run teardown & completion
             for _ in range(40):
