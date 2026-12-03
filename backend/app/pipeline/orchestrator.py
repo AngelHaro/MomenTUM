@@ -274,7 +274,7 @@ class VerdaForgeOrchestrator:
 
         if session.run_id:
             existing = await self._store.get_run(session.run_id)
-            if existing is not None:
+            if existing is not None and existing.status != "failed":
                 return existing
 
         option = next((o for o in session.options if o.option_id == session.selected_option_id), None)
