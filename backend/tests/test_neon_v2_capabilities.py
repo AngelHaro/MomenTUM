@@ -22,9 +22,10 @@ from app.config import Settings
 from app.main import create_app
 
 
+@pytest.mark.parametrize("allow_gpu_fallback", [True, False])
 @pytest.mark.asyncio
 @respx.mock
-async def test_extended_gpu_capacity_retries_and_fallback_chain(monkeypatch) -> None:
+async def test_extended_gpu_capacity_retries_and_fallback_chain(monkeypatch, allow_gpu_fallback) -> None:
     sleep_mock = AsyncMock()
     monkeypatch.setattr("app.clients.verda_cloud.asyncio.sleep", sleep_mock)
 
@@ -52,10 +53,10 @@ async def test_extended_gpu_capacity_retries_and_fallback_chain(monkeypatch) -> 
         ],
     )
 
-    # First 7 POST /instances attempts return 503 capacity exhausted, 8th succeeds on 1A100.40S.22V!
+    retry_count = 7 if allow_gpu_fallback else 3
     responses = [
         httpx.Response(503, json={"code": "service_unavailable", "message": "Not enough resources to deploy"})
-        for _ in range(7)
+        for _ in range(retry_count)
     ] + [httpx.Response(200, json={"id": "vm_fallback_a100"})]
     inst_route = respx.post("https://api.verda.com/v1/instances").mock(side_effect=responses)
 
@@ -72,10 +73,17 @@ async def test_extended_gpu_capacity_retries_and_fallback_chain(monkeypatch) -> 
             preferred_gpu=VERDA_GPU_CATALOG["L40S"],
             preferred_spot=True,
             min_vram_gb=12,
+            allow_gpu_fallback=allow_gpu_fallback,
             on_status=_on_status,
         )
         assert created["id"] == "vm_fallback_a100"
-        assert inst_route.call_count == 8
+        assert inst_route.call_count == retry_count + 1
+        if not allow_gpu_fallback:
+            import json
+
+            assert chosen_gpu.code == "L40S"
+            assert all(json.loads(call.request.content)["instance_type"] == chosen_gpu.instance_type
+                       for call in inst_route.calls)
         assert chosen_gpu.vram_gb >= 16
         assert len(statuses_seen) >= 1
     finally:

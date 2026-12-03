@@ -165,7 +165,6 @@ def _build_three_options(
             "model_id": "Qwen/Qwen2.5-0.5B-Instruct"
             if task_spec.task_type == "classification"
             else "Qwen/Qwen2.5-1.5B-Instruct",
-            "training_gpu": "A100_40GB",
             "use_spot_for_pilot": True,
             "serving_gpu": "L40S",
             "pilot_runs": 0,
@@ -183,7 +182,6 @@ def _build_three_options(
             "model_id": "Qwen/Qwen2.5-1.5B-Instruct"
             if budget_usd < 18.0
             else "Qwen/Qwen2.5-3B-Instruct",
-            "training_gpu": "A100_40GB",
             "use_spot_for_pilot": True,
             "serving_gpu": "L40S",
             "pilot_runs": 1,
@@ -201,14 +199,13 @@ def _build_three_options(
             "model_id": "Qwen/Qwen2.5-3B-Instruct"
             if budget_usd < 25.0
             else "Qwen/Qwen2.5-7B-Instruct",
-            "training_gpu": "A100_80GB",
             "use_spot_for_pilot": True,
             "serving_gpu": "L40S",
             "pilot_runs": 1,
             "estimated_gpu_hours": 1.35,
             "estimated_duration_minutes": 42,
             "expected_accuracy_range": "92% – 96%",
-            "tradeoffs": "Highest reasoning & edge-case fidelity on Verda A100 80GB; higher training time and slightly slower inference latency.",
+            "tradeoffs": "Highest reasoning & edge-case fidelity; higher training time and slightly slower inference latency.",
             "lora_r": 32,
             "learning_rate": 1e-4,
             "epochs": 4,
@@ -235,10 +232,11 @@ def _build_three_options(
             model_id = str(base["model_id"])
             slm = SLM_BY_ID[model_id]
 
-        gpu_code = str(ov.get("training_gpu") or base["training_gpu"])
-        if gpu_code not in VERDA_GPU_CATALOG:
-            gpu_code = str(base["training_gpu"])
-        gpu = VERDA_GPU_CATALOG[gpu_code]
+        gpu = VERDA_GPU_CATALOG["A100_40GB"]
+        target_examples = ov.get("target_dataset_examples")
+        if type(target_examples) is not int or not 60 <= target_examples <= 120:
+            target_examples = 96
+        batch_ceiling = 4 if ov.get("max_device_batch_size") == 4 else 8
 
         use_spot = bool(ov.get("use_spot_for_pilot", base["use_spot_for_pilot"]))
         est_hours = float(ov.get("estimated_gpu_hours") or base["estimated_gpu_hours"])
@@ -269,6 +267,8 @@ def _build_three_options(
         options.append(
             PlanOption(
                 option_id=oid,
+                target_dataset_examples=target_examples,
+                max_device_batch_size=batch_ceiling,
                 label=base["label"],
                 model_id=model_id,
                 model_params_b=slm.params_b,

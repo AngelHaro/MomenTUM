@@ -178,6 +178,8 @@ class PricingBreakdown(BaseModel):
 
 
 class PlanOption(BaseModel):
+    target_dataset_examples: int = Field(default=96, ge=60, le=120)
+    max_device_batch_size: Literal[4, 8] = 8
     option_id: Literal["lean", "balanced", "max_accuracy"]
     label: str
     recommended: bool = False
@@ -337,6 +339,8 @@ class LiveTelemetryPayload(BaseModel):
     accrued_verda_usd: float = Field(ge=0.0)
     eta_seconds: int = Field(ge=0)
     gpu_utilization_pct: float | None = None
+    device_batch_size: int | None = Field(default=None, ge=1)
+    peak_gpu_memory_pct: float | None = Field(default=None, ge=0, le=100)
     phase: Literal["pilot", "final", "retrain"] = "final"
     status: Literal["booting", "training", "evaluating", "completed", "stopped_early", "failed"] = "training"
     message: str = ""
@@ -365,6 +369,8 @@ class KimiDecisionLog(BaseModel):
 
 
 class TrainingAttempt(BaseModel):
+    device_batch_size: int | None = None
+    peak_gpu_memory_pct: float | None = None
     attempt_number: int
     phase: Literal["pilot", "final", "retrain"]
     model_id: str

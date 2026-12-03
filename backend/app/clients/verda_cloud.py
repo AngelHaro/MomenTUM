@@ -653,6 +653,7 @@ class VerdaCloudClient:
         preferred_gpu: VerdaGPUSpec,
         preferred_spot: bool = True,
         min_vram_gb: int = 8,
+        allow_gpu_fallback: bool = True,
         startup_script_id: str | None = None,
         location_code: str | None = None,
         sfs_volume_id: str | None = None,
@@ -676,7 +677,7 @@ class VerdaCloudClient:
         if preferred_spot:
             raw_candidates.append((preferred_gpu, False))
         compatible = sorted(
-            (g for g in VERDA_GPU_CATALOG.values() if g.vram_gb >= min_vram_gb),
+            (g for g in VERDA_GPU_CATALOG.values() if allow_gpu_fallback and g.vram_gb >= min_vram_gb),
             key=lambda g: g.spot_hourly_usd,
         )
         for g in compatible:
@@ -696,6 +697,7 @@ class VerdaCloudClient:
         else:
             candidates = raw_candidates
 
+        capacity_label = "Compatible Verda GPUs" if allow_gpu_fallback else preferred_gpu.instance_type
         last_exc: VerdaCloudError | None = None
         schedule: tuple[int | None, ...] = (*delays, None)
         for round_idx, delay in enumerate(schedule):
@@ -726,7 +728,7 @@ class VerdaCloudClient:
             if delay is None:
                 break
             msg = (
-                f"All compatible Verda GPUs in {loc} are currently at capacity — "
+                f"{capacity_label} at capacity in {loc} — "
                 f"retry {round_idx + 1}/{len(delays)} in {delay}s..."
             )
             logger.info(msg)

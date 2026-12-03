@@ -629,7 +629,7 @@ class VerdaForgeOrchestrator:
                 confirmed_io=session.sample_io_pairs,
                 seed_data=session.request.seed_data,
                 seed_format=session.request.seed_data_format,
-                target_samples=60,
+                target_samples=option.target_dataset_examples,
                 session_id=session.session_id,
                 on_progress=_on_cur_progress,
             )
@@ -699,6 +699,7 @@ class VerdaForgeOrchestrator:
                         run_id=run_id,
                         model_id=option.model_id,
                         hyperparams=current_hp,
+                        max_device_batch_size=option.max_device_batch_size,
                         sfs_output_dir=run.sfs_output_dir,
                         callback_base_url=callback_base,
                         worker_token=run.worker_token,
@@ -937,7 +938,7 @@ class VerdaForgeOrchestrator:
             existing = self._warm_worker
             if existing and existing.active_run_id and existing.active_run_id != run_id:
                 raise RuntimeError("Verda worker is busy with another training run.")
-            if existing is not None and existing.status != "dead" and existing.gpu.vram_gb >= min_vram_gb:
+            if existing is not None and existing.status != "dead" and existing.gpu.code == preferred_gpu.code and existing.location_code == location_code:
                 alive = True
                 if existing.instance_id:
                     try:
@@ -983,6 +984,7 @@ class VerdaForgeOrchestrator:
                     preferred_gpu=preferred_gpu,
                     preferred_spot=preferred_spot,
                     min_vram_gb=min_vram_gb,
+                    allow_gpu_fallback=False,
                     startup_script_id=script_id,
                     location_code=location_code,
                     sfs_volume_id=self._settings.verda_sfs_volume_id or None,
@@ -1048,6 +1050,10 @@ class VerdaForgeOrchestrator:
                 if telemetry.status == "completed"
                 else ("failed" if telemetry.status == "failed" else "running")
             )
+            if telemetry.device_batch_size is not None:
+                attempt.device_batch_size = telemetry.device_batch_size
+            if telemetry.peak_gpu_memory_pct is not None:
+                attempt.peak_gpu_memory_pct = max(attempt.peak_gpu_memory_pct or 0, telemetry.peak_gpu_memory_pct)
             attempt.duration_sec = telemetry.elapsed_gpu_seconds
             attempt.accrued_verda_usd = max(attempt.accrued_verda_usd, telemetry.accrued_verda_usd)
             attempt.final_train_loss = telemetry.train_loss

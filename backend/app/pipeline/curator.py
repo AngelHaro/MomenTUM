@@ -301,7 +301,7 @@ def _extract_web_passages(
             continue
         fingerprints.append(words)
         unique.append((passage, url))
-    return unique[:64]
+    return unique[:96]
 
 
 def _build_provenance(

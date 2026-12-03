@@ -82,7 +82,9 @@ You are conversing with the user during planning BEFORE payment/training:
   * Set recommended=true on exactly one tier. Compare expected accuracy against the target, model parameter counts, clean training row count and label coverage, and the actual use case. Explain the deciding tradeoff in the recommended option’s tradeoffs field. Treat accuracy ranges as estimates.
   * Design 3 distinct, realistic Verda fine-tuning options (`lean`, `balanced`, `max_accuracy`) that respect the user's budget and traffic profile!
   * Be honest about what works well and what doesn't (e.g., warn if 0.5B will struggle on complex multi-field reasoning, or if 7B exceeds a tiny budget).
-  * Choose ONLY real models from our SLM catalog and real GPUs from `V100`, `A100_40GB`, `L40S`, `A100_80GB`, `H100`.
+  * Use the A100 40 GB for training in every tier. Choose a catalog model that fits it.
+  * Aim for 96 distinct training examples during enrichment. Choose 60–120 based on task and source coverage. Prioritize grounded examples and edge cases. Keep sufficient clean seed datasets as supplied.
+  * Propose a per-device batch ceiling of 8 for short QLoRA examples, or 4 for long sequences and memory-intensive models. The worker checks VRAM and can reduce the batch on the same GPU.
 
 Return ONLY valid JSON:
 {{
@@ -97,7 +99,8 @@ Return ONLY valid JSON:
       "label": "Short option name",
       "recommended": false,
       "model_id": "Qwen/Qwen2.5-1.5B-Instruct",
-      "training_gpu": "A100_40GB",
+      "target_dataset_examples": 96,
+      "max_device_batch_size": 8,
       "use_spot_for_pilot": true,
       "serving_gpu": "L40S",
       "pilot_runs": 1,

@@ -25,6 +25,7 @@ def generate_live_training_script(
     gpu_hourly_usd: float,
     phase: str = "final",
     output_format: str = "text",
+    max_device_batch_size: int = 8,
 ) -> str:
     """Generate a complete live PyTorch/PEFT/TRL QLoRA script that streams telemetry & obeys Kimi early-stopping."""
     target_modules = list(
@@ -142,9 +143,18 @@ def evaluate_val_accuracy(model, tokenizer, val_path: str) -> tuple[float, float
     return round(correct / len(subset), 3), round(fmt_ok / len(subset), 3)
 
 
+def batch_metrics(trainer):
+    total = torch.cuda.get_device_properties(0).total_memory
+    return {{
+        "device_batch_size": trainer._train_batch_size,
+        "peak_gpu_memory_pct": round(100 * torch.cuda.max_memory_reserved(0) / total, 1),
+    }}
+
+
 class VerdaForgeLiveCallback(TrainerCallback):
-    def __init__(self, tokenizer):
+    def __init__(self, tokenizer, trainer):
         self.tokenizer = tokenizer
+        self.trainer = trainer
         self.last_train_loss = 2.0
 
     def on_step_begin(self, args, state, control, **kwargs):
@@ -170,6 +180,7 @@ class VerdaForgeLiveCallback(TrainerCallback):
 
         directive = post_telemetry(
             {{
+                **batch_metrics(self.trainer),
                 "step": step,
                 "total_steps": total_steps,
                 "epoch": round(float(state.epoch or 0.0), 2),
@@ -256,12 +267,26 @@ def run_training() -> None:
 
     dataset = load_dataset("json", data_files={{"train": TRAIN_FILE, "validation": VAL_FILE}})
 
+    batch_size = {hyperparams.batch_size}
+    grad_accum_steps = {hyperparams.grad_accum_steps}
+    free, total = torch.cuda.mem_get_info()
+    # Try a bigger microbatch with ample VRAM for activations. Keep the
+    # effective batch constant for the normal 4x4 to 8x2 transition.
+    if ({max_device_batch_size} >= 2 * batch_size and grad_accum_steps % 2 == 0
+            and free >= 0.60 * total and len(dataset["train"]) >= 2 * batch_size):
+        batch_size *= 2
+        grad_accum_steps //= 2
+    print(f"Starting training with microbatch={{batch_size}}, accumulation={{grad_accum_steps}}", flush=True)
+    torch.cuda.reset_peak_memory_stats()
+
     sft_params = inspect.signature(SFTConfig.__init__).parameters
     sft_kwargs = dict(
         output_dir=str(ckpt_dir),
         num_train_epochs={hyperparams.epochs},
-        per_device_train_batch_size={hyperparams.batch_size},
-        gradient_accumulation_steps={hyperparams.grad_accum_steps},
+        per_device_train_batch_size=batch_size,
+        per_device_eval_batch_size=1,
+        gradient_accumulation_steps=grad_accum_steps,
+        auto_find_batch_size=True,
         learning_rate={hyperparams.learning_rate},
         lr_scheduler_type={hyperparams.lr_scheduler!r},
         weight_decay={hyperparams.weight_decay},
@@ -293,10 +318,12 @@ def run_training() -> None:
         train_dataset=dataset["train"],
         eval_dataset=dataset["validation"],
         processing_class=tokenizer,
-        callbacks=[VerdaForgeLiveCallback(tokenizer)],
+
     )
 
+    trainer.add_callback(VerdaForgeLiveCallback(tokenizer, trainer))
     train_result = trainer.train()
+    training_metrics = batch_metrics(trainer)
     eval_metrics = trainer.evaluate()
     final_acc, final_fmt = evaluate_val_accuracy(trainer.model, tokenizer, VAL_FILE)
 
@@ -330,6 +357,7 @@ def run_training() -> None:
     elapsed = time.monotonic() - START_TS
     sfs_tag = " [sfs_synced]" if sfs_synced else ""
     completion = {{
+            **training_metrics,
             "base_revision": snapshot.name,
             "step": max(1, int(trainer.state.global_step)),
             "total_steps": max(1, int(trainer.state.max_steps or trainer.state.global_step or 1)),
