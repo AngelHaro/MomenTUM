@@ -238,17 +238,16 @@ def main() -> None:
 
     dataset = load_dataset("json", data_files={{"train": TRAIN_FILE, "validation": VAL_FILE}})
 
-    import inspect
-
-    sft_params = inspect.signature(SFTConfig.__init__).parameters
-    sft_kwargs = dict(
+    training_args = SFTConfig(
         output_dir=str(adapter_dir),
         num_train_epochs={hyperparams.epochs},
         per_device_train_batch_size={hyperparams.batch_size},
         gradient_accumulation_steps={hyperparams.grad_accum_steps},
         learning_rate={hyperparams.learning_rate},
         lr_scheduler_type={hyperparams.lr_scheduler!r},
+        warmup_ratio={hyperparams.warmup_ratio},
         weight_decay={hyperparams.weight_decay},
+        max_length={hyperparams.max_seq_len},
         bf16=use_bf16,
         fp16=not use_bf16,
         logging_steps=2,
@@ -260,16 +259,6 @@ def main() -> None:
         load_best_model_at_end=True,
         report_to="none",
     )
-    if "warmup_ratio" in sft_params:
-        sft_kwargs["warmup_ratio"] = {hyperparams.warmup_ratio}
-    else:
-        sft_kwargs["warmup_steps"] = {hyperparams.warmup_ratio}
-    if "max_length" in sft_params:
-        sft_kwargs["max_length"] = {hyperparams.max_seq_len}
-    elif "max_seq_length" in sft_params:
-        sft_kwargs["max_seq_length"] = {hyperparams.max_seq_len}
-
-    training_args = SFTConfig(**sft_kwargs)
 
     trainer = SFTTrainer(
         model=model,
@@ -391,9 +380,7 @@ if nvidia-smi --query-gpu=compute_cap --format=csv,noheader | grep -Fxq '7.0'; t
     'torch==2.8.0' 'transformers>=4.56.1,<5' 'peft>=0.17,<0.19' 'trl==0.24.0' \\
     bitsandbytes datasets accelerate httpx
 else
-  python3 -m pip install --quiet \\
-    torch 'transformers>=4.56.1,<5' 'peft>=0.17,<0.19' 'trl==0.24.0' \\
-    bitsandbytes datasets accelerate httpx
+  python3 -m pip install --quiet torch transformers peft trl bitsandbytes datasets accelerate httpx
 fi
 
 cat <<'PYEOF' > /tmp/verdaforge/train_slm.py
