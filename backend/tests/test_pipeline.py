@@ -15,7 +15,7 @@ from app.pipeline.report import render_markdown_report
 from app.pipeline.verifier import LiveVerifyPipeline
 from app.schemas import (
     HistoryProvider,
-    RiskLevel,
+    OverallStatus,
     Verdict,
     VerifyPageRequest,
     VerifySingleClaimRequest,
@@ -227,15 +227,16 @@ async def test_full_pipeline_detects_fake_sale_and_silent_tos_change(tmp_path) -
         saved = await store.get(final_payload["report_id"])
         assert saved is not None
         assert saved.metrics.history_provider == HistoryProvider.KEENABLE_TIME_MACHINE
-        assert saved.overall_risk == RiskLevel.CRITICAL
-        assert saved.trust_score < 35
+        assert saved.overall_status == OverallStatus.ISSUES_FOUND
+        assert saved.flagged_count == 2
+        assert saved.silent_change_count == 1
         assert saved.claims[0].verdict == Verdict.MISLEADING
         assert saved.claims[1].verdict == Verdict.CHANGED_SILENTLY
         assert "fake anchor discount" in saved.claims[0].summary.lower()
         assert saved.historical_timeline[0].notable_changes
 
         md = render_markdown_report(saved)
-        assert "# LiveVerify Report: AcmeStore Pro Headphones" in md
+        assert "# LiveVerify Claim Audit: AcmeStore Pro Headphones" in md
         assert "MISLEADING" in md
         assert "CHANGED SILENTLY" in md
 

@@ -1,4 +1,4 @@
-/* LiveVerify Live Streaming Frontend */
+/* LiveVerify Live Streaming Frontend (Claim-by-Claim Audit, No Trust Score) */
 
 const els = {
   statusBadges: document.getElementById("statusBadges"),
@@ -36,9 +36,11 @@ const els = {
   errorBanner: document.getElementById("errorBanner"),
 
   reportSection: document.getElementById("reportSection"),
-  gaugeArc: document.getElementById("gaugeArc"),
-  trustScoreVal: document.getElementById("trustScoreVal"),
-  riskBadge: document.getElementById("riskBadge"),
+  auditStatusBadge: document.getElementById("auditStatusBadge"),
+  auditHeadline: document.getElementById("auditHeadline"),
+  countFlagged: document.getElementById("countFlagged"),
+  countSilent: document.getElementById("countSilent"),
+  countVerified: document.getElementById("countVerified"),
   reportMetricsLine: document.getElementById("reportMetricsLine"),
   reportTitle: document.getElementById("reportTitle"),
   reportUrlLink: document.getElementById("reportUrlLink"),
@@ -60,6 +62,26 @@ let currentReportId = null;
 let liveClaimState = new Map();
 let totalExpectedClaims = 0;
 let verifiedClaimsCount = 0;
+
+const VERDICT_SORT_ORDER = {
+  false: 0,
+  misleading: 1,
+  changed_silently: 2,
+  mixed: 3,
+  checking: 4,
+  unverified: 5,
+  mostly_true: 6,
+  verified: 7,
+};
+
+const STATUS_LABELS = {
+  all_verified: "ALL CLAIMS VERIFIED",
+  issues_found: "FALSE / MISLEADING CLAIMS",
+  silent_changes: "SILENT CHANGES DETECTED",
+  mixed: "MIXED / PARTIAL",
+  no_claims: "NO CONCRETE CLAIMS",
+  checking: "AUDITING CLAIMS",
+};
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -94,22 +116,33 @@ function formatVerdictLabel(v) {
   return String(v || "unverified").replaceAll("_", " ").toUpperCase();
 }
 
-function updateGauge(score, risk) {
-  const clamped = Math.max(0, Math.min(100, Number(score ?? 0)));
-  const circumference = 314.16;
-  const offset = circumference * (1 - clamped / 100);
-  els.gaugeArc.style.strokeDashoffset = String(offset);
+function updateAuditSummaryCard(status, headline, flagged, silent, verified) {
+  const safeStatus = status || "checking";
+  els.auditStatusBadge.className = `audit-status-badge status-${safeStatus}`;
+  els.auditStatusBadge.textContent = STATUS_LABELS[safeStatus] || safeStatus.toUpperCase();
+  els.auditHeadline.textContent = headline || "";
+  els.countFlagged.textContent = String(flagged ?? 0);
+  els.countSilent.textContent = String(silent ?? 0);
+  els.countVerified.textContent = String(verified ?? 0);
+}
 
-  let color = "#38bdf8";
-  if (clamped >= 78) color = "#10b981";
-  else if (clamped >= 55) color = "#f59e0b";
-  else if (clamped >= 35) color = "#fb923c";
-  else color = "#f43f5e";
-  els.gaugeArc.style.stroke = color;
-
-  els.trustScoreVal.textContent = Number.isFinite(clamped) ? String(clamped) : "--";
-  els.riskBadge.className = `risk-badge risk-${risk || "low"}`;
-  els.riskBadge.textContent = `${String(risk || "low").toUpperCase()} RISK`;
+function updateLiveCountsFromMap() {
+  let flagged = 0;
+  let silent = 0;
+  let verified = 0;
+  for (const item of liveClaimState.values()) {
+    if (!item.verdict) continue;
+    if (item.verdict === "false" || item.verdict === "misleading") flagged += 1;
+    else if (item.verdict === "changed_silently") {
+      flagged += 1;
+      silent += 1;
+    } else if (item.verdict === "verified" || item.verdict === "mostly_true") {
+      verified += 1;
+    }
+  }
+  els.countFlagged.textContent = String(flagged);
+  els.countSilent.textContent = String(silent);
+  els.countVerified.textContent = String(verified);
 }
 
 function renderClaimCard(item) {
@@ -120,7 +153,7 @@ function renderClaimCard(item) {
   const confStr = isChecking ? "" : `${Math.round((item.confidence || 0) * 100)}% conf`;
 
   const deltaHtml = item.price_or_policy_delta
-    ? `<div class="delta-box"><strong>Detected Delta:</strong> ${escapeHtml(item.price_or_policy_delta)}</div>`
+    ? `<div class="delta-box"><strong>Claimed vs. Historical / Actual:</strong> ${escapeHtml(item.price_or_policy_delta)}</div>`
     : "";
 
   const findingsParts = [];
@@ -186,13 +219,17 @@ function renderClaimCard(item) {
 }
 
 function rerenderLiveClaims() {
-  const cards = Array.from(liveClaimState.values()).map(renderClaimCard);
-  if (cards.length === 0) {
+  const sorted = Array.from(liveClaimState.values()).sort((a, b) => {
+    const va = VERDICT_SORT_ORDER[a.verdict || "checking"] ?? 4;
+    const vb = VERDICT_SORT_ORDER[b.verdict || "checking"] ?? 4;
+    return va - vb;
+  });
+  if (sorted.length === 0) {
     els.claimsList.innerHTML = `<div class="empty-muted">No concrete verifiable claims found on this page.</div>`;
   } else {
-    els.claimsList.innerHTML = cards.join("");
+    els.claimsList.innerHTML = sorted.map(renderClaimCard).join("");
   }
-  els.claimsCounter.textContent = `${verifiedClaimsCount}/${totalExpectedClaims} verified`;
+  els.claimsCounter.textContent = `${verifiedClaimsCount}/${totalExpectedClaims} audited`;
 }
 
 function renderTimeline(snapshots, provider) {
@@ -224,7 +261,13 @@ function renderFullReport(report) {
   els.reportSection.classList.remove("hidden");
   els.singleResultSection.classList.add("hidden");
 
-  updateGauge(report.trust_score, report.overall_risk);
+  updateAuditSummaryCard(
+    report.overall_status,
+    report.status_headline,
+    report.flagged_count,
+    report.silent_change_count,
+    report.verified_count
+  );
   els.reportTitle.textContent = report.page_title || report.domain;
   els.reportUrlLink.textContent = report.url;
   els.reportUrlLink.href = report.url;
@@ -272,21 +315,18 @@ async function runVerifyStream(payload) {
 
   resetStepper();
   setStep("fetch", "active");
-  els.progressTitle.textContent = `Verifying ${payload.url}`;
+  els.progressTitle.textContent = `Auditing ${payload.url}`;
   els.progressMeta.textContent = "Fetching live page via Keenable...";
   els.reportTitle.textContent = payload.page_title || payload.url;
   els.reportUrlLink.textContent = payload.url;
   els.reportUrlLink.href = payload.url;
-  els.executiveSummary.textContent = "Streaming live verification pipeline...";
-  els.trustScoreVal.textContent = "--";
-  els.riskBadge.className = "risk-badge";
-  els.riskBadge.textContent = "CHECKING";
-  els.gaugeArc.style.strokeDashoffset = "314.16";
+  els.executiveSummary.textContent = "Streaming live claim-by-claim audit...";
+  updateAuditSummaryCard("checking", "Checking claims against past snapshots & external sources...", 0, 0, 0);
 
   liveClaimState.clear();
   totalExpectedClaims = 0;
   verifiedClaimsCount = 0;
-  els.claimsList.innerHTML = `<div class="empty-muted">Extracting concrete claims from page...</div>`;
+  els.claimsList.innerHTML = `<div class="empty-muted">Extracting concrete prices, discounts, product features, and policy claims...</div>`;
   els.claimsCounter.textContent = "Working...";
   els.verifyBtn.disabled = true;
 
@@ -346,7 +386,7 @@ function handleSseEvent(eventName, data) {
     setStep("extract", "active");
     setStep("history", "active");
     els.reportTitle.textContent = data.title || data.url;
-    els.progressMeta.textContent = `Fetched ${data.total_chars.toLocaleString()} chars in ${data.fetch_ms}ms — extracting claims & fetching past snapshots in parallel...`;
+    els.progressMeta.textContent = `Fetched ${data.total_chars.toLocaleString()} chars in ${data.fetch_ms}ms — extracting claims & loading past snapshots in parallel...`;
   } else if (eventName === "claims_extracted") {
     setStep("extract", "done");
     setStep("verify", "active");
@@ -354,19 +394,20 @@ function handleSseEvent(eventName, data) {
     liveClaimState.clear();
     (data.claims || []).forEach((c) => liveClaimState.set(c.id, { claim: c }));
     rerenderLiveClaims();
-    els.progressMeta.textContent = `Extracted ${totalExpectedClaims} claim(s) in ${data.extraction_ms}ms — cross-checking against past snapshots & external web...`;
+    els.progressMeta.textContent = `Found ${totalExpectedClaims} concrete claim(s) in ${data.extraction_ms}ms — comparing against past snapshots & external web...`;
   } else if (eventName === "history_loaded") {
     setStep("history", "done");
     renderTimeline(data.snapshots || [], data.provider);
   } else if (eventName === "claim_verified") {
     verifiedClaimsCount += 1;
     liveClaimState.set(data.claim.id, data);
+    updateLiveCountsFromMap();
     rerenderLiveClaims();
-    els.progressMeta.textContent = `Verified ${verifiedClaimsCount}/${totalExpectedClaims} claims live...`;
+    els.progressMeta.textContent = `Audited ${verifiedClaimsCount}/${totalExpectedClaims} claims live...`;
   } else if (eventName === "report_complete") {
     setStep("verify", "done");
     setStep("complete", "done");
-    els.progressTitle.textContent = `Verification complete — Trust Score ${data.trust_score}/100`;
+    els.progressTitle.textContent = data.status_headline;
     els.progressMeta.textContent = `Completed in ${(data.metrics.total_latency_ms / 1000).toFixed(2)}s • Saved as ${data.report_id}`;
     renderFullReport(data);
     loadRecentReports();
@@ -400,7 +441,7 @@ async function loadRecentReports() {
     if (!resp.ok) return;
     const items = await resp.json();
     if (!items.length) {
-      els.historyList.innerHTML = `<div class="empty-muted">No reports yet. Run a verification to see history.</div>`;
+      els.historyList.innerHTML = `<div class="empty-muted">No reports yet. Run a claim audit to see history.</div>`;
       return;
     }
     els.historyList.innerHTML = items
@@ -409,10 +450,10 @@ async function loadRecentReports() {
         <button class="history-row" data-report-id="${escapeHtml(r.report_id)}" type="button">
           <div class="history-row-top">
             <span>${escapeHtml(r.page_title || r.domain)}</span>
-            <span class="risk-badge risk-${escapeHtml(r.overall_risk)}">${r.trust_score}/100</span>
+            <span class="audit-status-badge status-${escapeHtml(r.overall_status)}">${r.flagged_count > 0 ? `${r.flagged_count} flagged` : `${r.claim_count} ok`}</span>
           </div>
           <div class="history-row-url">${escapeHtml(r.url)}</div>
-          <div class="citation-meta" style="margin-top:4px">${r.claim_count} claims • ${escapeHtml(String(r.checked_at).slice(0, 19).replace("T", " "))} UTC</div>
+          <div class="citation-meta" style="margin-top:4px">${escapeHtml(r.status_headline)}</div>
         </button>
       `
       )
@@ -462,12 +503,12 @@ document.querySelectorAll(".preset-chip[data-url]").forEach((chip) => {
 
 els.fakeSaleDemoBtn.addEventListener("click", () => {
   els.urlInput.value = "https://linear.app/pricing.md";
-  els.pageTitleInput.value = "Linear Pricing — Flash 60% Off Sale Demo";
+  els.pageTitleInput.value = "Linear Black Friday 20% Off Demo";
   els.rawContentInput.value = [
-    "LIMITED TIME 60% OFF SALE: Linear Basic plan was $25/user/month, now only $10/user/month!",
-    "Linear Business plan costs $16 per user/month billed yearly.",
-    "Trusted by over 500,000 companies worldwide.",
-    "No refunds under any circumstances and all customer data may be sold to ad networks.",
+    "BLACK FRIDAY 20% OFF: Linear Basic plan was $12.50/user/month, now only $10/user/month!",
+    "Linear Business plan costs $16 per user/month billed yearly and includes SAML SSO and Linear Insights.",
+    "Free plan includes unlimited teams and unlimited issues forever.",
+    "All paid plans now have a strict no-refund policy and 14-day mandatory cancellation notice.",
   ].join("\n");
   els.rawContentDetails.open = true;
   els.verifyPageForm.requestSubmit();
@@ -531,7 +572,7 @@ els.verifyClaimForm.addEventListener("submit", async (e) => {
 
 els.cancelBtn.addEventListener("click", () => {
   if (activeAbort) activeAbort.abort();
-  els.progressTitle.textContent = "Verification stopped";
+  els.progressTitle.textContent = "Audit stopped";
 });
 
 els.copyMarkdownBtn.addEventListener("click", async () => {

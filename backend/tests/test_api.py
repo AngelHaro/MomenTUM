@@ -97,7 +97,7 @@ async def test_api_health_status_verify_and_reports_lifecycle(tmp_path) -> None:
 
                 r_md = await client.get(f"/api/v1/reports/{report_id}/markdown")
                 assert r_md.status_code == 200
-                assert "# LiveVerify Report: AcmeCloud Pricing" in r_md.text
+                assert "# LiveVerify Claim Audit: AcmeCloud Pricing" in r_md.text
 
                 r_list = await client.get("/api/v1/reports")
                 assert r_list.status_code == 200

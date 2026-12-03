@@ -61,7 +61,7 @@
           <button type="button" class="preset-chip" data-url="https://www.nike.com/de/w/black-friday-2phlm">Nike DE Black Friday</button>
           <button type="button" class="preset-chip" data-url="https://openai.com/api/pricing/">OpenAI API Pricing</button>
           <button type="button" class="preset-chip" data-url="https://www.notion.so/terms">Notion ToS</button>
-          <button type="button" class="preset-chip preset-demo" id="fakeSaleDemoBtn">Demo: Fake 50% Sale + Silent ToS Change</button>
+          <button type="button" class="preset-chip preset-demo" id="fakeSaleDemoBtn">Demo: Inflated 20% Black Friday Sale + ToS/Feature Drift</button>
         </div>
 
         <div class="controls-grid">
@@ -125,14 +125,14 @@
           <textarea
             id="singleClaimInput"
             rows="3"
-            placeholder="Paste any factual claim, price claim, political statement, or policy quote (e.g. 'Finland joined NATO in April 2023 and shares a 1,340 km border with Russia')"
+            placeholder="Paste any factual claim, discount claim, product feature, political statement, or policy quote"
             required
           ></textarea>
           <div class="url-row">
             <input
               id="singleClaimUrlInput"
               type="text"
-              placeholder="Optional source URL (enables Time Machine comparison & excludes self-citation)"
+              placeholder="Optional source URL (enables historical comparison & excludes self-citation)"
             />
             <button id="verifySingleBtn" class="btn btn-primary" type="submit">Fact-Check Claim</button>
           </div>
@@ -154,7 +154,7 @@
         <div class="step" data-step="extract"><span class="step-dot"></span><span>2. Claim Extraction</span></div>
         <div class="step" data-step="history"><span class="step-dot"></span><span>3. Past Snapshots</span></div>
         <div class="step" data-step="verify"><span class="step-dot"></span><span>4. Parallel Fact-Check</span></div>
-        <div class="step" data-step="complete"><span class="step-dot"></span><span>5. Report</span></div>
+        <div class="step" data-step="complete"><span class="step-dot"></span><span>5. Audit Ready</span></div>
       </div>
     </section>
 
@@ -166,27 +166,32 @@
 
     <!-- Full Verification Report Area -->
     <section id="reportSection" class="report-layout hidden">
-      <!-- Top Summary Row -->
+      <!-- Top Summary Row (Direct Claim Audit — No Trust Score) -->
       <div class="summary-grid">
-        <div class="score-card">
-          <div class="gauge-wrap">
-            <svg class="gauge-svg" viewBox="0 0 120 120">
-              <circle class="gauge-track" cx="60" cy="60" r="50" />
-              <circle id="gaugeArc" class="gauge-arc" cx="60" cy="60" r="50" />
-            </svg>
-            <div class="gauge-center">
-              <div id="trustScoreVal" class="gauge-num">--</div>
-              <div class="gauge-label">TRUST</div>
+        <div class="audit-card">
+          <div id="auditStatusBadge" class="audit-status-badge status-checking">CHECKING CLAIMS</div>
+          <div id="auditHeadline" class="audit-headline">Comparing claims against past snapshots &amp; web sources...</div>
+          <div class="audit-counters">
+            <div class="counter-box counter-flagged">
+              <div id="countFlagged" class="counter-num">0</div>
+              <div class="counter-lbl">Flagged</div>
+            </div>
+            <div class="counter-box counter-silent">
+              <div id="countSilent" class="counter-num">0</div>
+              <div class="counter-lbl">Silent Changes</div>
+            </div>
+            <div class="counter-box counter-verified">
+              <div id="countVerified" class="counter-num">0</div>
+              <div class="counter-lbl">Verified</div>
             </div>
           </div>
-          <div id="riskBadge" class="risk-badge">ANALYZING</div>
           <div id="reportMetricsLine" class="metrics-line"></div>
         </div>
 
         <div class="exec-card">
           <div class="exec-top">
             <div>
-              <h1 id="reportTitle" class="report-title">Verification Report</h1>
+              <h1 id="reportTitle" class="report-title">Claim Audit Report</h1>
               <a id="reportUrlLink" class="report-url" href="#" target="_blank" rel="noopener"></a>
             </div>
             <div class="exec-actions">

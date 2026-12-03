@@ -1,6 +1,25 @@
-/* LiveVerify Chrome MV3 Extension Popup */
+/* LiveVerify Chrome MV3 Extension Popup (Cloud-Hosted Default, No Trust Score) */
 
-const DEFAULT_API_BASE = "http://localhost:8000";
+const DEFAULT_API_BASE = "https://box-node-7bcf0376c6856dc1-8000.on.boat.dev";
+
+const VERDICT_SORT = {
+  false: 0,
+  misleading: 1,
+  changed_silently: 2,
+  mixed: 3,
+  checking: 4,
+  unverified: 5,
+  mostly_true: 6,
+  verified: 7,
+};
+
+const STATUS_LABEL = {
+  all_verified: "ALL CLAIMS VERIFIED",
+  issues_found: "MISLEADING / FALSE CLAIMS",
+  silent_changes: "SILENT CHANGES",
+  mixed: "MIXED / PARTIAL",
+  no_claims: "NO CONCRETE CLAIMS",
+};
 
 const els = {
   settingsToggle: document.getElementById("settingsToggle"),
@@ -14,8 +33,8 @@ const els = {
   statusLine: document.getElementById("statusLine"),
   errorLine: document.getElementById("errorLine"),
   summaryCard: document.getElementById("summaryCard"),
-  scorePill: document.getElementById("scorePill"),
-  riskPill: document.getElementById("riskPill"),
+  statusBadge: document.getElementById("statusBadge"),
+  statusHeadline: document.getElementById("statusHeadline"),
   openFullReport: document.getElementById("openFullReport"),
   execSummary: document.getElementById("execSummary"),
   claimsWrap: document.getElementById("claimsWrap"),
@@ -67,7 +86,11 @@ els.saveSettingsBtn.addEventListener("click", () => {
 });
 
 function renderClaims() {
-  els.claimsWrap.innerHTML = Array.from(claimsMap.values())
+  const ordered = Array.from(claimsMap.values()).sort((a, b) => {
+    return (VERDICT_SORT[a.verdict || "checking"] ?? 4) - (VERDICT_SORT[b.verdict || "checking"] ?? 4);
+  });
+
+  els.claimsWrap.innerHTML = ordered
     .map((item) => {
       const c = item.claim || item;
       const verdict = item.verdict || "checking";
@@ -80,7 +103,7 @@ function renderClaims() {
           </div>
           <div class="claim-quote">${esc(c.quote)}</div>
           ${item.price_or_policy_delta ? `<div class="claim-delta">${esc(item.price_or_policy_delta)}</div>` : ""}
-          <div class="claim-note">${esc(item.summary || "Cross-checking past snapshots & external sources...")}</div>
+          <div class="claim-note">${esc(item.summary || "Comparing against past site snapshots & independent sources...")}</div>
         </div>
       `;
     })
@@ -96,7 +119,7 @@ els.scanPageBtn.addEventListener("click", async () => {
   claimsMap.clear();
   els.scanPageBtn.disabled = true;
   els.statusLine.classList.remove("hidden");
-  els.statusLine.textContent = "Capturing live rendered DOM text (including JS prices)...";
+  els.statusLine.textContent = "Capturing live rendered DOM text (including JS prices & features)...";
 
   try {
     const [{ result: domCapture }] = await chrome.scripting.executeScript({
@@ -109,7 +132,7 @@ els.scanPageBtn.addEventListener("click", async () => {
 
     const cfg = await getConfig();
     const apiBase = cfg.apiBase.replace(/\/+$/, "");
-    els.statusLine.textContent = "Streaming live verification from LiveVerify...";
+    els.statusLine.textContent = "Streaming live claim audit from LiveVerify Cloud...";
 
     const resp = await fetch(`${apiBase}/api/v1/verify/stream`, {
       method: "POST",
@@ -151,7 +174,7 @@ els.scanPageBtn.addEventListener("click", async () => {
         const data = JSON.parse(dataLines.join("\n"));
 
         if (ev === "claims_extracted") {
-          els.statusLine.textContent = `Found ${data.count} claim(s) — checking past snapshots & external web...`;
+          els.statusLine.textContent = `Found ${data.count} concrete claim(s) — checking past snapshots & external web...`;
           (data.claims || []).forEach((c) => claimsMap.set(c.id, { claim: c }));
           renderClaims();
         } else if (ev === "claim_verified") {
@@ -160,8 +183,9 @@ els.scanPageBtn.addEventListener("click", async () => {
         } else if (ev === "report_complete") {
           els.statusLine.classList.add("hidden");
           els.summaryCard.classList.remove("hidden");
-          els.scorePill.textContent = `${data.trust_score}/100`;
-          els.riskPill.textContent = `${String(data.overall_risk).toUpperCase()} RISK`;
+          els.statusBadge.textContent = STATUS_LABEL[data.overall_status] || String(data.overall_status).toUpperCase();
+          els.statusBadge.className = `status-pill s-${data.overall_status}`;
+          els.statusHeadline.textContent = data.status_headline;
           els.execSummary.textContent = data.executive_summary;
           els.openFullReport.href = `${apiBase}/?report=${encodeURIComponent(data.report_id)}`;
           els.openFullReport.classList.remove("hidden");
@@ -173,7 +197,7 @@ els.scanPageBtn.addEventListener("click", async () => {
   } catch (err) {
     els.statusLine.classList.add("hidden");
     els.errorLine.classList.remove("hidden");
-    els.errorLine.textContent = err.message || "Failed to verify page.";
+    els.errorLine.textContent = err.message || "Failed to audit page.";
   } finally {
     els.scanPageBtn.disabled = false;
   }

@@ -38,7 +38,8 @@ from app.pipeline.prompts import (
 from app.pipeline.report import (
     build_fallback_executive_summary,
     compute_counts,
-    compute_trust_score_and_risk,
+    sort_claims_flagged_first,
+    summarize_claim_audit,
 )
 from app.schemas import (
     ClaimCategory,
@@ -437,8 +438,7 @@ class LiveVerifyPipeline:
         *,
         domain: str,
         url: str,
-        trust_score: int,
-        overall_risk: Any,
+        status_headline: str,
         claims: list[ClaimVerificationResult],
         snapshots: list[HistoricalSnapshot],
         provider_override: Literal["auto", "anthropic", "verda", "heuristic"] | None,
@@ -448,8 +448,7 @@ class LiveVerifyPipeline:
             return (
                 build_fallback_executive_summary(
                     domain=domain,
-                    trust_score=trust_score,
-                    overall_risk=overall_risk,
+                    status_headline=status_headline,
                     claims=claims,
                     snapshot_count=len(snapshots),
                 ),
@@ -466,9 +465,9 @@ class LiveVerifyPipeline:
             )
         snap_dates = [s.acquired_at for s in snapshots]
         prompt = (
-            f"URL: {url}\nDomain: {domain}\nTrust Score: {trust_score}/100 ({overall_risk.value})\n"
+            f"URL: {url}\nDomain: {domain}\nAudit Result: {status_headline}\n"
             f"Historical snapshot dates inspected: {snap_dates}\n\n"
-            f"Verified Claims:\n" + "\n".join(claim_lines)
+            f"Audited Claims:\n" + "\n".join(claim_lines)
         )
         try:
             data = await self._llm.complete_json(
@@ -493,8 +492,7 @@ class LiveVerifyPipeline:
         return (
             build_fallback_executive_summary(
                 domain=domain,
-                trust_score=trust_score,
-                overall_risk=overall_risk,
+                status_headline=status_headline,
                 claims=claims,
                 snapshot_count=len(snapshots),
             ),
@@ -669,14 +667,20 @@ class LiveVerifyPipeline:
             if c.id in claim_results_by_id
         ]
 
-        # Stage 5: Build & persist final report
-        trust_score, overall_risk = compute_trust_score_and_risk(ordered_results)
+        # Stage 5: Build & persist final report (flagged claims surfaced first)
+        ordered_results = sort_claims_flagged_first(ordered_results)
+        (
+            overall_status,
+            status_headline,
+            verified_count,
+            flagged_count,
+            silent_change_count,
+        ) = summarize_claim_audit(ordered_results)
         verdict_counts, category_counts = compute_counts(ordered_results)
         exec_summary, timeline_notes = await self._synthesize_executive_summary(
             domain=domain,
             url=page.url or req.url,
-            trust_score=trust_score,
-            overall_risk=overall_risk,
+            status_headline=status_headline,
             claims=ordered_results,
             snapshots=hist_ctx.snapshots,
             provider_override=req.llm_provider,
@@ -713,8 +717,11 @@ class LiveVerifyPipeline:
             domain=domain,
             page_title=page_title,
             checked_at=datetime.now(UTC),
-            trust_score=trust_score,
-            overall_risk=overall_risk,
+            overall_status=overall_status,
+            status_headline=status_headline,
+            verified_count=verified_count,
+            flagged_count=flagged_count,
+            silent_change_count=silent_change_count,
             executive_summary=exec_summary,
             verdict_counts=verdict_counts,
             category_counts=category_counts,

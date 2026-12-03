@@ -12,9 +12,10 @@ from pydantic import BaseModel, Field, HttpUrl, field_validator
 class ClaimCategory(str, Enum):
     PRICE_SALE = "price_sale"
     TERMS_POLICY = "terms_policy"
+    PRODUCT_FEATURE = "product_feature"
+    PRODUCT_METRIC = "product_metric"
     POLITICAL = "political"
     NEWS_FACT = "news_fact"
-    PRODUCT_METRIC = "product_metric"
     OTHER = "other"
 
 
@@ -40,11 +41,12 @@ class EvidenceStance(str, Enum):
     CONTEXT = "context"
 
 
-class RiskLevel(str, Enum):
-    LOW = "low"
-    MEDIUM = "medium"
-    HIGH = "high"
-    CRITICAL = "critical"
+class OverallStatus(str, Enum):
+    ALL_VERIFIED = "all_verified"
+    ISSUES_FOUND = "issues_found"
+    SILENT_CHANGES = "silent_changes"
+    MIXED = "mixed"
+    NO_CLAIMS = "no_claims"
 
 
 class HistoryProvider(str, Enum):
@@ -224,8 +226,14 @@ class VerificationReport(BaseModel):
     domain: str
     page_title: str
     checked_at: datetime
-    trust_score: int = Field(..., ge=0, le=100)
-    overall_risk: RiskLevel
+    overall_status: OverallStatus
+    status_headline: str = Field(
+        ...,
+        description="Direct plain-language verdict summary (e.g. 'All 4 claims verified' or '2 misleading/false claims detected').",
+    )
+    verified_count: int = 0
+    flagged_count: int = 0
+    silent_change_count: int = 0
     executive_summary: str
     verdict_counts: dict[str, int] = Field(default_factory=dict)
     category_counts: dict[str, int] = Field(default_factory=dict)
@@ -241,9 +249,10 @@ class ReportListItem(BaseModel):
     domain: str
     page_title: str
     checked_at: datetime
-    trust_score: int
-    overall_risk: RiskLevel
+    overall_status: OverallStatus
+    status_headline: str
     claim_count: int
+    flagged_count: int
     executive_summary: str
 
 

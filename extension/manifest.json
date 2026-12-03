@@ -1,12 +1,25 @@
 {
   "manifest_version": 3,
-  "name": "LiveVerify — Live Web Fact-Checker",
-  "version": "0.1.0",
-  "description": "Fact-check prices, sales, Terms of Service, political claims, and news on any live webpage using historical snapshots and cross-web evidence.",
+  "name": "LiveVerify — Live Web Claim & Price Checker",
+  "version": "0.2.0",
+  "description": "Audit prices, Black Friday discounts, product features, Terms of Service, and factual claims on any live webpage against past snapshots and independent sources.",
   "permissions": ["activeTab", "scripting", "storage"],
-  "host_permissions": ["https://*/*", "http://*/*"],
+  "host_permissions": [
+    "https://*.on.boat.dev/*",
+    "https://*/*"
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Verify this page with LiveVerify"
+    "default_title": "Audit this page with LiveVerify",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
   }
 }

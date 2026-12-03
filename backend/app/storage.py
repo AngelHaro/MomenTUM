@@ -7,7 +7,7 @@ from pathlib import Path
 
 import aiosqlite
 
-from app.schemas import ReportListItem, RiskLevel, VerificationReport
+from app.schemas import OverallStatus, ReportListItem, VerificationReport
 
 
 class ReportStore:
@@ -25,6 +25,12 @@ class ReportStore:
             if str(parent) and str(parent) != ".":
                 os.makedirs(parent, exist_ok=True)
         async with aiosqlite.connect(self._db_path) as db:
+            # Handle seamless migration if an older schema (with trust_score) exists
+            async with db.execute("PRAGMA table_info(reports)") as cur:
+                cols = {row[1] for row in await cur.fetchall()}
+            if cols and "overall_status" not in cols:
+                await db.execute("DROP TABLE reports")
+
             await db.execute(
                 """
                 CREATE TABLE IF NOT EXISTS reports (
@@ -33,9 +39,10 @@ class ReportStore:
                     domain TEXT NOT NULL,
                     page_title TEXT NOT NULL,
                     checked_at TEXT NOT NULL,
-                    trust_score INTEGER NOT NULL,
-                    overall_risk TEXT NOT NULL,
+                    overall_status TEXT NOT NULL,
+                    status_headline TEXT NOT NULL,
                     claim_count INTEGER NOT NULL,
+                    flagged_count INTEGER NOT NULL,
                     executive_summary TEXT NOT NULL,
                     payload_json TEXT NOT NULL
                 )
@@ -57,8 +64,9 @@ class ReportStore:
                 """
                 INSERT OR REPLACE INTO reports (
                     report_id, url, domain, page_title, checked_at,
-                    trust_score, overall_risk, claim_count, executive_summary, payload_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    overall_status, status_headline, claim_count, flagged_count,
+                    executive_summary, payload_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     report.report_id,
@@ -66,9 +74,10 @@ class ReportStore:
                     report.domain,
                     report.page_title,
                     report.checked_at.isoformat(),
-                    report.trust_score,
-                    report.overall_risk.value,
+                    report.overall_status.value,
+                    report.status_headline,
                     len(report.claims),
+                    report.flagged_count,
                     report.executive_summary,
                     report.model_dump_json(),
                 ),
@@ -77,9 +86,12 @@ class ReportStore:
 
     async def get(self, report_id: str) -> VerificationReport | None:
         await self.init()
-        async with aiosqlite.connect(self._db_path) as db, db.execute(
-            "SELECT payload_json FROM reports WHERE report_id = ?", (report_id,)
-        ) as cursor:
+        async with (
+            aiosqlite.connect(self._db_path) as db,
+            db.execute(
+                "SELECT payload_json FROM reports WHERE report_id = ?", (report_id,)
+            ) as cursor,
+        ):
             row = await cursor.fetchone()
             if not row:
                 return None
@@ -95,7 +107,7 @@ class ReportStore:
         await self.init()
         query = (
             "SELECT report_id, url, domain, page_title, checked_at, "
-            "trust_score, overall_risk, claim_count, executive_summary "
+            "overall_status, status_headline, claim_count, flagged_count, executive_summary "
             "FROM reports"
         )
         params: list[object] = []
@@ -115,10 +127,11 @@ class ReportStore:
                 domain=row[2],
                 page_title=row[3],
                 checked_at=row[4],
-                trust_score=row[5],
-                overall_risk=RiskLevel(row[6]),
+                overall_status=OverallStatus(row[5]),
+                status_headline=row[6],
                 claim_count=row[7],
-                executive_summary=row[8],
+                flagged_count=row[8],
+                executive_summary=row[9],
             )
             for row in rows
         ]
