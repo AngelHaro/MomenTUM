@@ -10,6 +10,7 @@ import logging
 import re
 from collections import Counter
 from collections.abc import Awaitable, Callable
+from itertools import zip_longest
 from typing import Any, Literal
 
 from app.clients.huggingface import HuggingFaceClient
@@ -273,20 +274,23 @@ def _clean_web_text(raw: str) -> str:
 def _extract_web_passages(
     pages: list[FetchedPage], search_results: list[SearchResult]
 ) -> list[tuple[str, str]]:
-    passages: list[tuple[str, str]] = []
+    by_source: dict[str, list[str]] = {}
     for page in pages:
         if not page.ok:
             continue
-        for para in re.split(r"\n{2,}|(?<=[.!?])\s+", page.content):
+        candidates = by_source.setdefault(page.url, [])
+        for para in re.split(r"\n+|(?<=[.!?])\s+", page.content):
             cleaned = _clean_web_text(para)
-            if 50 <= len(cleaned) <= 360 and not cleaned.startswith("http"):
-                passages.append((cleaned, page.url))
-            if len(passages) >= 24:
+            if 50 <= len(cleaned) <= 1200 and not cleaned.startswith("http"):
+                candidates.append(cleaned)
+            if len(candidates) >= 8:
                 break
-    for res in search_results:
-        cleaned = _clean_web_text(res.snippet)
+    for hit in search_results:
+        cleaned = _clean_web_text(hit.snippet)
         if len(cleaned) >= 45:
-            passages.append((cleaned, res.url))
+            by_source.setdefault(hit.url, []).append(cleaned)
+    passages = [(text, url) for group in zip_longest(*by_source.values())
+                for url, text in zip(by_source, group) if text]
     unique = []
     fingerprints = []
     for passage, url in passages:
@@ -297,7 +301,7 @@ def _extract_web_passages(
             continue
         fingerprints.append(words)
         unique.append((passage, url))
-    return unique[:32]
+    return unique[:64]
 
 
 def _build_provenance(
@@ -332,8 +336,8 @@ class DataCurator:
         llm: LLMClient,
         sufficient_threshold: int = 50,
         min_viable_count: int = 24,
-        max_queries: int = 3,
-        max_pages: int = 5,
+        max_queries: int = 6,
+        max_pages: int = 16,
     ) -> None:
         self._keenable = keenable
         self._hf = hf
@@ -400,10 +404,18 @@ class DataCurator:
 
         # Tier 2A: LIVE Keenable Web Search + Fetch & LIVE Hugging Face Dataset Discovery
         await _emit(25.0, 20, "Searching live web sources via Keenable & public Hugging Face datasets...")
-        queries = (task_spec.search_queries or [f"{task_spec.domain} real examples"])[: self._max_queries]
+        angles = ["worked examples", "frequently asked questions and answers", "edge cases and exceptions"]
+        candidates = [*task_spec.search_queries, *(f"{task_spec.title} {angle}" for angle in angles),
+                      *(f"{task_spec.domain} {label} examples" for label in task_spec.target_labels)]
+        queries = list(dict.fromkeys(q.strip() for q in candidates if q.strip()))[:self._max_queries]
         hf_queries = (task_spec.hf_queries or [task_spec.domain])[:2]
 
-        search_tasks = [self._safe_keenable_search(q, session_id=session_id) for q in queries]
+        slots = asyncio.Semaphore(3)
+        async def search(query: str) -> list[SearchResult]:
+            async with slots:
+                return await self._safe_keenable_search(query, session_id=session_id)
+
+        search_tasks = [search(q) for q in queries]
         hf_tasks = [self._hf.search_datasets(q, limit=3) for q in hf_queries]
         gathered = await asyncio.gather(*search_tasks, *hf_tasks)
 
@@ -432,13 +444,19 @@ class DataCurator:
         # Fetch top Keenable pages + pull real Hugging Face rows in parallel
         await _emit(50.0, 14, f"Fetching {min(len(all_search), self._max_pages)} Keenable web pages and real HF dataset rows...")
         top_urls = [r.url for r in all_search[: self._max_pages]]
-        fetch_coro = self._safe_keenable_fetch(top_urls, session_id=session_id)
+        async def fetch_pages() -> list[FetchedPage]:
+            pages = []
+            for start in range(0, len(top_urls), 8):
+                pages.extend(await self._safe_keenable_fetch(top_urls[start:start + 8], session_id=session_id))
+            return pages
+
+        fetch_coro = fetch_pages()
         hf_row_coros = [self._hf.fetch_real_rows(ref.dataset_id, limit=15) for ref in hf_refs[:2]]
         fetched_pages, *hf_row_lists = await asyncio.gather(fetch_coro, *hf_row_coros)
 
         curated_sources: list[CuratedSource] = []
         fetched_by_url = {p.url: p for p in fetched_pages}
-        for res in all_search[:6]:
+        for res in all_search[:self._max_pages]:
             page = fetched_by_url.get(res.url)
             curated_sources.append(
                 CuratedSource(
@@ -480,16 +498,26 @@ class DataCurator:
 
         # Tier 2B: Kimi extracts real grounded pairs from fetched Keenable web passages
         await _emit(72.0, 8, "Kimi K3.1 Pro extracting real domain training pairs from Keenable pages...")
-        passages = _extract_web_passages(fetched_pages, all_search)
-        needed_from_keenable = max(0, target_samples - len(seed_samples) - len(hf_samples))
-        keenable_samples = await self._extract_real_keenable_pairs(
-            task_spec=task_spec,
-            confirmed_io=confirmed_io,
-            passages=passages,
-            limit=min(needed_from_keenable, 24),
-        ) if needed_from_keenable else []
-
-        real_combined = _split_train_val([s for s in [*seed_samples, *keenable_samples, *hf_samples] if _valid_sample(s, task_spec.output_format == "json")])
+        passages = _extract_web_passages(fetched_pages, all_search[:self._max_pages])
+        real_combined = _split_train_val([s for s in [*seed_samples, *hf_samples]
+                                          if _valid_sample(s, task_spec.output_format == "json")])
+        seen_inputs = {" ".join(s.user.casefold().split()) for s in real_combined}
+        accepted_web = 0
+        for start in range(0, len(passages), 16):
+            remaining = max(target_samples, self._min_viable_count) - len(real_combined)
+            if remaining <= 0:
+                break
+            rows = await self._extract_real_keenable_pairs(
+                task_spec=task_spec, confirmed_io=confirmed_io,
+                passages=passages[start:start + 16], limit=min(remaining, 16))
+            for row in rows:
+                key = " ".join(row.user.casefold().split())
+                if key in seen_inputs or not _valid_sample(row, task_spec.output_format == "json"):
+                    continue
+                seen_inputs.add(key)
+                accepted_web += 1
+                row.id = f"kn_{accepted_web:03d}"
+                real_combined.append(row)
 
         # Tier 3: Synthetic LAST RESORT ONLY if total real data < min_viable_count
         synthetic_samples: list[DatasetSample] = []
@@ -541,7 +569,7 @@ class DataCurator:
     ) -> list[SearchResult]:
         try:
             return await self._keenable.search(
-                query, max_results=4, snippet_max_length=800, session_id=session_id
+                query, max_results=8, snippet_max_length=1200, session_id=session_id
             )
         except Exception as exc:
             logger.warning("Keenable search skipped for %r: %s", query, exc)
@@ -553,10 +581,10 @@ class DataCurator:
         if not urls:
             return []
         try:
-            return await self._keenable.fetch(urls, max_chars=7000, session_id=session_id)
+            return await self._keenable.fetch(urls, max_chars=12000, session_id=session_id)
         except Exception as exc:
             logger.warning("Keenable fetch skipped: %s", exc)
-            return []
+            return [FetchedPage(url=url, title="", content="", error_code="batch_failed") for url in urls]
 
     async def _extract_real_keenable_pairs(
         self,
@@ -598,8 +626,9 @@ class DataCurator:
                     u = str(item.get("user") or "").strip()
                     a = item.get("assistant")
                     a_str = json.dumps(a, ensure_ascii=False) if isinstance(a, (dict, list)) else str(a or "").strip()
-                    src = str(item.get("source_url") or passages[0][1])
-                    if u and a_str and src in {url for _, url in passages}:
+                    src = str(item.get("source_url") or "")
+                    quote = " ".join(str(item.get("evidence") or "").split())
+                    if u and a_str and quote and any(url == src and quote in text for text, url in passages):
                         extracted.append(
                             DatasetSample(
                                 id=f"kn_{idx:03d}",
@@ -608,6 +637,7 @@ class DataCurator:
                                 assistant=a_str,
                                 source="keenable_real",
                                 source_url=src,
+                                source_excerpt=quote,
                                 split="train",
                             )
                         )

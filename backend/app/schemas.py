@@ -263,6 +263,7 @@ class HFDatasetRef(BaseModel):
 
 
 class DatasetSample(BaseModel):
+    source_excerpt: str | None = None
     license: str | None = None
     id: str
     system: str

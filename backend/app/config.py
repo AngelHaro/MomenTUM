@@ -99,8 +99,8 @@ class Settings(BaseSettings):
     # Strict Real-Data Policy Thresholds
     user_seed_sufficient_count: int = 50
     min_viable_dataset_count: int = 24
-    max_keenable_queries: int = 3
-    max_keenable_pages: int = 5
+    max_keenable_queries: int = 6
+    max_keenable_pages: int = 16
 
     # Budget Limits
     default_budget_usd: float = 25.0

@@ -127,7 +127,8 @@ Return ONLY valid JSON:
     {
       "user": "Real extracted input text grounded in the source page",
       "assistant": "Target output aligned strictly to the confirmed output format",
-      "source_url": "exact URL of the grounding Keenable page"
+      "source_url": "exact URL of the grounding Keenable page",
+      "evidence": "short verbatim excerpt from this URL supporting the answer"
     }
   ]
 }"""

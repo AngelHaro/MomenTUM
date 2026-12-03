@@ -715,7 +715,7 @@ class ArtifactPackager:
                                 {"role": "user", "content": s.user},
                                 {"role": "assistant", "content": s.assistant},
                             ],
-                            "metadata": {"id": s.id, "source": s.source, "source_url": s.source_url, "license": s.license},
+                            "metadata": {"id": s.id, "source": s.source, "source_url": s.source_url, "source_excerpt": s.source_excerpt, "license": s.license},
                         },
                         ensure_ascii=False,
                     )

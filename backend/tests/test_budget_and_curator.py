@@ -82,7 +82,7 @@ async def test_sufficient_user_seed_data_skips_keenable_completely() -> None:
     assert audit.is_sufficient is True
     assert audit.clean_rows == 55
 
-    cfg = Settings(llm_provider="heuristic")
+    cfg = Settings(llm_provider="heuristic", keenable_api_key="")
     keenable = KeenableClient(cfg)
     hf = HuggingFaceClient()
     llm = LLMClient(cfg)
@@ -162,7 +162,7 @@ async def test_small_seed_enriches_with_real_keenable_and_hf_rows() -> None:
         )
     )
 
-    cfg = Settings(llm_provider="heuristic")
+    cfg = Settings(llm_provider="heuristic", keenable_api_key="")
     keenable = KeenableClient(cfg)
     hf = HuggingFaceClient()
     llm = LLMClient(cfg)
@@ -198,7 +198,7 @@ def test_invalid_or_unbalanced_seed_does_not_skip_search():
 @pytest.mark.asyncio
 async def test_empty_sources_fail_before_gpu_allocation(tmp_path):
     from unittest.mock import AsyncMock
-    cfg = Settings(llm_provider="heuristic")
+    cfg = Settings(llm_provider="heuristic", keenable_api_key="")
     curator = DataCurator(keenable=AsyncMock(), hf=AsyncMock(), llm=LLMClient(cfg), max_queries=0, max_pages=0)
     curator._hf.search_datasets.return_value = []
     curator._keenable.fetch.return_value = []
@@ -208,3 +208,37 @@ async def test_empty_sources_fail_before_gpu_allocation(tmp_path):
             await curator.curate_strict_real(task_spec=spec, confirmed_io=_fallback_sample_io(spec))
     finally:
         await curator._llm.aclose()
+
+
+@pytest.mark.asyncio
+async def test_web_extraction_checks_evidence_and_fetches_beyond_first_batch():
+    from unittest.mock import AsyncMock, Mock
+
+    from app.clients.keenable import FetchedPage, SearchResult
+
+    spec = _fallback_task_spec("Answer questions about shipping terms", UsageProfile())
+    spec.output_format = "text"
+    spec.search_queries = ["shipping"]
+    urls = [f"https://shipping.example/{i}" for i in range(16)]
+    snippets = [f"Shipping policy {i} covers parcel type {i} in distribution region {i}." for i in range(16)]
+    hits = [SearchResult("Shipping", url, snippet) for url, snippet in zip(urls, snippets)]
+    web, hf, llm = AsyncMock(), AsyncMock(), Mock()
+    web.search.return_value = hits
+    web.fetch.side_effect = lambda subset, **kw: [
+        FetchedPage(url=url, title="Shipping", content=snippets[urls.index(url)]) for url in subset
+    ]
+    hf.search_datasets.return_value = []
+    llm.resolve_provider.return_value = "verda"
+    llm.complete_json = AsyncMock(return_value={"pairs": [
+        {"user":"How is type zero handled?", "assistant":"Use the region zero policy.",
+         "source_url":urls[0], "evidence":snippets[0]},
+        {"user":"Where did this come from?", "assistant":"Invented.", "source_url":urls[1],
+         "evidence":"an excerpt that does not occur"},
+        {"user":"Which page says this?", "assistant":"Unknown.", "evidence":snippets[0]},
+    ]})
+    curator = DataCurator(keenable=web, hf=hf, llm=llm, min_viable_count=1)
+    rows, summary = await curator.curate_strict_real(task_spec=spec, confirmed_io=[], target_samples=4)
+    assert web.search.await_count == 6 and web.fetch.await_count == 2
+    assert llm.complete_json.await_count == 1
+    assert len(summary.keenable_sources) == 16
+    assert [(row.source_url, row.source_excerpt) for row in rows] == [(urls[0], snippets[0])]
