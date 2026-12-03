@@ -200,19 +200,24 @@ function renderClaimCard(item) {
     `;
   }
 
+  const subtypePill = claim.claim_type_detail
+    ? `<span class="pill pill-info">${escapeHtml(claim.claim_type_detail.replaceAll("_", " "))}</span>`
+    : "";
+
   return `
     <article class="claim-card v-${escapeHtml(verdict)}" data-claim-id="${escapeHtml(claim.id)}">
       <div class="claim-head">
         <div class="claim-tags">
           <span class="verdict-pill vp-${escapeHtml(verdict)}">${escapeHtml(verdictLabel)}</span>
           <span class="pill pill-muted">${escapeHtml(claim.category)}</span>
+          ${subtypePill}
           <span class="pill pill-muted">${escapeHtml(claim.importance || "medium")}</span>
         </div>
         <span class="citation-meta">${escapeHtml(confStr)} ${item.latency_ms ? `• ${item.latency_ms}ms` : ""}</span>
       </div>
       <blockquote class="claim-quote">${escapeHtml(claim.quote)}</blockquote>
       ${deltaHtml}
-      ${item.summary ? `<p class="claim-summary">${escapeHtml(item.summary)}</p>` : `<p class="claim-summary empty-muted">Checking past site snapshots and independent web sources...</p>`}
+      ${item.summary ? `<p class="claim-summary">${escapeHtml(item.summary)}</p>` : `<p class="claim-summary empty-muted">${escapeHtml(claim.what_would_disprove_it ? `Checking: ${claim.what_would_disprove_it}` : "Checking past site snapshots and independent web sources...")}</p>`}
       ${findingsHtml}
       ${citationsHtml}
     </article>

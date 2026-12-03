@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, HttpUrl, field_validator
 
 class ClaimCategory(str, Enum):
     PRICE_SALE = "price_sale"
+    URGENCY_SCARCITY = "urgency_scarcity"
     TERMS_POLICY = "terms_policy"
     PRODUCT_FEATURE = "product_feature"
     PRODUCT_METRIC = "product_metric"
@@ -162,8 +163,20 @@ class VerifySingleClaimRequest(BaseModel):
 class ExtractedClaim(BaseModel):
     id: str
     category: ClaimCategory
+    claim_type_detail: str | None = Field(
+        default=None,
+        description="Specific claim subtype (e.g. 'anchor_discount', 'perpetual_urgency', 'refund_policy', 'tier_feature_limit', 'rating_social_proof', 'certification').",
+    )
     quote: str = Field(..., description="Exact or near-exact quote from the page.")
     normalized_claim: str = Field(..., description="Standalone verifiable statement.")
+    verifiable_numbers: list[str] = Field(
+        default_factory=list,
+        description="Concrete numbers, prices, percentages, durations, or dates contained in the claim.",
+    )
+    what_would_disprove_it: str | None = Field(
+        default=None,
+        description="Concrete falsification test describing what historical or external evidence would refute this claim.",
+    )
     importance: ClaimImportance = ClaimImportance.MEDIUM
     needs_history_check: bool = True
     needs_cross_web_check: bool = True

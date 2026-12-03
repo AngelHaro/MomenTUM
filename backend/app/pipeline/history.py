@@ -265,11 +265,15 @@ def extract_relevant_excerpt(
     snapshot_content: str,
     claim: ExtractedClaim,
     *,
+    snapshot_title: str = "",
     max_chars: int = 1600,
 ) -> str:
     """Locate the most relevant window in a historical snapshot for a specific claim."""
-    if len(snapshot_content) <= max_chars:
-        return snapshot_content
+    title_prefix = f"[Snapshot Title: {snapshot_title.strip()}]\n" if snapshot_title.strip() else ""
+    budget = max(300, max_chars - len(title_prefix))
+
+    if len(snapshot_content) <= budget:
+        return f"{title_prefix}{snapshot_content}"
 
     tokens = re.findall(r"[a-zA-Z0-9$€£%]+", f"{claim.quote} {claim.normalized_claim}")
     keywords = {
@@ -277,23 +281,23 @@ def extract_relevant_excerpt(
         for tok in tokens
         if len(tok) >= 3 and tok.lower() not in _STOPWORDS
     }
-    # Boost currency/numbers/percent tokens
     numeric_tokens = {tok.lower() for tok in tokens if any(ch.isdigit() for ch in tok)}
+    numeric_tokens.update(n.lower() for n in claim.verifiable_numbers)
 
     lines = snapshot_content.splitlines()
     if not lines:
-        return snapshot_content[:max_chars]
+        return f"{title_prefix}{snapshot_content[:budget]}"
 
     scored: list[tuple[int, int]] = []
     for idx, line in enumerate(lines):
         low = line.lower()
         score = sum(2 for kw in keywords if kw in low)
-        score += sum(3 for num in numeric_tokens if num in low)
+        score += sum(4 for num in numeric_tokens if num in low)
         if score > 0:
             scored.append((score, idx))
 
     if not scored:
-        return snapshot_content[:max_chars]
+        return f"{title_prefix}{snapshot_content[:budget]}"
 
     scored.sort(key=lambda pair: pair[0], reverse=True)
     selected_indices: set[int] = set()
@@ -305,6 +309,6 @@ def extract_relevant_excerpt(
 
     excerpt_lines = [lines[i] for i in sorted(selected_indices)]
     joined = "\n".join(excerpt_lines)
-    if len(joined) > max_chars:
-        return joined[:max_chars] + "..."
-    return joined
+    if len(joined) > budget:
+        return f"{title_prefix}{joined[:budget]}..."
+    return f"{title_prefix}{joined}"

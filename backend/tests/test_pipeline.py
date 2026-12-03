@@ -280,3 +280,55 @@ async def test_single_claim_verification_works_fast(tmp_path) -> None:
     assert len(res.evidence) == 1
     assert res.evidence[0].source_type == "external_web"
     assert "nato.int" in res.evidence[0].url
+
+
+def test_claim_extractor_filters_puffery_deduplicates_and_detects_urgency() -> None:
+    from app.pipeline.extractor import _clean_and_deduplicate_claims, heuristic_extract_claims
+    from app.schemas import ClaimCategory, ExtractedClaim
+
+    # Heuristic extractor catches urgency/scarcity + discounts + features, skips pure slogans
+    text = (
+        "Discover our revolutionary lifestyle brand for everyone!\n"
+        "LIMITED TIME OFFER: Sale ends tonight — only 3 licenses left!\n"
+        "Black Friday 20% OFF — was $100, now $80!\n"
+        "Includes unlimited teams and SOC2 Type II compliance.\n"
+    )
+    extracted = heuristic_extract_claims(
+        content=text,
+        title="AcmeShop",
+        domain="acmeshop.example",
+        max_claims=6,
+    )
+    cats = {c.category for c in extracted}
+    assert ClaimCategory.URGENCY_SCARCITY in cats
+    assert ClaimCategory.PRICE_SALE in cats
+    assert ClaimCategory.PRODUCT_FEATURE in cats
+    assert not any("revolutionary lifestyle" in c.quote.lower() for c in extracted)
+
+    # Deduplicator drops vague puffery and near-duplicate claims
+    raw_claims = [
+        ExtractedClaim(
+            id="c1",
+            category=ClaimCategory.OTHER,
+            quote="Discover amazing style",
+            normalized_claim="Discover amazing style",
+        ),
+        ExtractedClaim(
+            id="c2",
+            category=ClaimCategory.PRICE_SALE,
+            quote="Black Friday 20% OFF — was $100, now $80",
+            normalized_claim="AcmeShop item is 20% off from $100 to $80.",
+            verifiable_numbers=["20%", "$100", "$80"],
+        ),
+        ExtractedClaim(
+            id="c3",
+            category=ClaimCategory.PRICE_SALE,
+            quote="Black Friday 20% OFF — was $100, now $80!",
+            normalized_claim="AcmeShop item is 20% off from $100 to $80!",
+            verifiable_numbers=["20%", "$100", "$80"],
+        ),
+    ]
+    cleaned = _clean_and_deduplicate_claims(raw_claims, max_claims=5)
+    assert len(cleaned) == 1
+    assert cleaned[0].id == "c1"
+    assert cleaned[0].category == ClaimCategory.PRICE_SALE

@@ -294,7 +294,12 @@ class LiveVerifyPipeline:
         # A. Past instances of this specific website
         if claim.needs_history_check and snapshots:
             for snap in snapshots:
-                excerpt = extract_relevant_excerpt(snap.content, claim, max_chars=1500)
+                excerpt = extract_relevant_excerpt(
+                    snap.content,
+                    claim,
+                    snapshot_title=snap.title,
+                    max_chars=1500,
+                )
                 if excerpt.strip():
                     evidence.append(
                         EvidenceItem(
