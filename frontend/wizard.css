@@ -474,3 +474,7 @@ button[data-loading]:disabled::before {
   .pane, .pending-bar, .pending-dot, button[data-loading]:disabled::before { animation: none; }
   progress::-webkit-progress-value { transition: none; }
 }
+
+#restore-status { display: none; }
+.restoring-session #restore-status { display: block; }
+.restoring-session .wizard > nav, .restoring-session .wizard > .stage { display: none; }

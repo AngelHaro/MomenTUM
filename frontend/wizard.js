@@ -33,6 +33,15 @@ const STAGE_HINTS = {
   subscribe: [[0, "Creating recurring monthly CREEM subscription & split…"]],
 };
 
+function rememberSession(id) {
+  try {
+    sessionStorage.setItem("vf.wizard.session", id);
+    for (const checkout of [session.checkout_id, session.subscription_checkout_id]) {
+      if (checkout) localStorage.setItem("vf.checkout." + checkout, id);
+    }
+  } catch { /* URL still works. */ }
+}
+
 function readBrief() {
   return {
     task: $("task").value.trim(),
@@ -356,6 +365,7 @@ function renderDeployment(dep) {
 }
 
 function renderSession() {
+  rememberSession(session.session_id);
   showExamples();
   $("chat").replaceChildren();
   for (const turn of session.messages || []) addMessage(turn.content, turn.role === "user");
@@ -719,6 +729,7 @@ $("deploy-verda").addEventListener("click", () =>
       if (!runId) throw new Error("Train a model before deploying to Verda.");
       if (session.subscription_status !== "active") {
         session = await request(sessionPath() + "/subscribe", {option_id: session.selected_option_id});
+        rememberSession(session.session_id);
         renderMonthlyCard();
         if (session.subscription_status !== "active") {
           if (session.subscription_checkout_url) location.assign(session.subscription_checkout_url);
@@ -756,8 +767,8 @@ $("step4-sub-sandbox").addEventListener("click", () =>
   ),
 );
 
-// Check warm GPU badge on load & restore session from URL if present
-(async function init() {
+// Provider status is optional. A slow provider must never delay checkout recovery.
+(async function loadWarmStatus() {
   try {
     const st = await request("status");
     if (st.warm_gpu_worker?.env_ready) {
@@ -768,12 +779,27 @@ $("step4-sub-sandbox").addEventListener("click", () =>
     /* ignore initial status error */
   }
 
+})();
+
+(async function restoreSession() {
   const params = new URLSearchParams(location.search);
-  if (params.get("session_id")) {
+  let id = params.get("session_id");
+  if (!id) {
+    try {
+      id = params.has("checkout_id")
+        ? localStorage.getItem("vf.checkout." + params.get("checkout_id"))
+        : sessionStorage.getItem("vf.wizard.session");
+    } catch { /* Optional. */ }
+  }
+  if (id) {
     await action(
       "brief",
       async () => {
-        session = await request("sessions/" + encodeURIComponent(params.get("session_id")));
+        session = await request("sessions/" + encodeURIComponent(id));
+        const resumeUrl = new URL(location.href);
+        resumeUrl.search = new URLSearchParams({session_id: id});
+        if (params.has("sub_paid")) resumeUrl.searchParams.set("sub_paid", "1");
+        history.replaceState(null, "", resumeUrl);
         $("task").value = session.request.prompt;
         $("equipment").value = session.request.usage.own_compute_notes;
         $("requests-per-day").value = session.request.usage.requests_per_day;
@@ -781,8 +807,9 @@ $("step4-sub-sandbox").addEventListener("click", () =>
         brief = readBrief();
         renderSession();
         goTo(session.checkout_status === "completed" ? 3 : session.options?.length ? 2 : 1);
+        document.documentElement.classList.remove("restoring-session");
         if (session.run_id) watchRun(session.run_id);
-        else if (session.checkout_status === "pending" && params.has("paid")) {
+        else if (session.checkout_status === "pending") {
           try {
             await verifyPayment();
           } catch (error) {
@@ -795,8 +822,8 @@ $("step4-sub-sandbox").addEventListener("click", () =>
             renderMonthlyCard();
             if (session.subscription_status === "active") {
               await deployPaidModel(session.run_id);
-              params.delete("sub_paid");
-              history.replaceState(null, "", "?" + params.toString());
+              resumeUrl.searchParams.delete("sub_paid");
+              history.replaceState(null, "", resumeUrl);
             }
           } catch (error) {
             showError("train", error.message);
@@ -807,4 +834,5 @@ $("step4-sub-sandbox").addEventListener("click", () =>
       "verify",
     );
   }
+  document.documentElement.classList.remove("restoring-session");
 })();

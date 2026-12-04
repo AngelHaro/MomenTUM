@@ -4,11 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>VerdaForge — Train & Deploy an SLM</title>
+  <script>
+    try {
+      const query = new URLSearchParams(location.search);
+      if (query.has("session_id") || query.has("checkout_id") || sessionStorage.getItem("vf.wizard.session")) {
+        document.documentElement.classList.add("restoring-session");
+      }
+    } catch { /* Storage is optional. */ }
+  </script>
   <link rel="stylesheet" href="/static/wizard.css">
   <script type="module" src="/static/wizard.js"></script>
 </head>
 <body>
   <main class="wizard" aria-label="Train a model">
+    <p id="restore-status" role="status">Restoring your saved session…</p>
     <nav aria-label="Steps">
       <ol class="steps">
         <li><button type="button" data-step="0" aria-current="step"><span>1</span> Describe</button></li>
