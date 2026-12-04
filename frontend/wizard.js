@@ -145,11 +145,11 @@ function stopPendingBanner() {
   $("pending-banner").hidden = true;
 }
 
-async function request(path, body) {
+async function request(path, body, options = {}) {
   const response = await fetch(
     "/api/v1/" + path,
     body === undefined
-      ? {}
+      ? options
       : {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -795,7 +795,21 @@ $("step4-sub-sandbox").addEventListener("click", () =>
     await action(
       "brief",
       async () => {
-        session = await request("sessions/" + encodeURIComponent(id));
+        const path = "sessions/" + encodeURIComponent(id);
+        const returningFromTrainingCheckout = params.has("paid") && !params.has("sub_paid");
+        const readSession = (endpoint) => request(endpoint, undefined, {
+          cache: "no-store", signal: AbortSignal.timeout(15000),
+        });
+        if (returningFromTrainingCheckout) {
+          try {
+            session = await readSession(path + "/checkout/status");
+          } catch {
+            // Recover the saved plan even if the payment provider is temporarily unavailable.
+            session = await readSession(path);
+          }
+        } else {
+          session = await readSession(path);
+        }
         const resumeUrl = new URL(location.href);
         resumeUrl.search = new URLSearchParams({session_id: id});
         if (params.has("sub_paid")) resumeUrl.searchParams.set("sub_paid", "1");
