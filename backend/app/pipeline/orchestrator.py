@@ -25,7 +25,6 @@ from app.clients.verda_cloud import (
     VerdaCloudError,
     VerdaGPUSpec,
     build_vllm_deployment_payload,
-    recommend_serving_gpu,
 )
 from app.config import Settings
 from app.pipeline.curator import DataCurator
@@ -425,12 +424,12 @@ class VerdaForgeOrchestrator:
             raise ValueError("Configure live Creem billing before enabling hosted models.")
         use_test_sandbox = self._settings.creem_test_mode and not self._settings.creem_api_key
 
-        monthly_usd = option.pricing.monthly_subscription_price_usd or max(
-            5.0, round(option.pricing.estimated_monthly_inference_usd * 1.45, 2)
-        )
+        monthly_usd = option.pricing.monthly_subscription_price_usd
         msplit = option.pricing.monthly_split
-        verda_pct = msplit.verda_pct if msplit else 55
-        boat_pct = msplit.boat_pct if msplit else 12
+        if not msplit or not monthly_usd:
+            raise ValueError("Missing quoted monthly price or split.")
+        verda_pct = msplit.verda_pct
+        boat_pct = msplit.boat_pct
 
         success_url = f"{public_origin.rstrip('/')}/?session_id={session.session_id}&sub_paid=1"
         sub_chk = await self._creem.create_monthly_subscription_checkout(
@@ -528,6 +527,8 @@ class VerdaForgeOrchestrator:
         if session.checkout_status == "completed":
             return session
         option = next((o for o in session.options if o.option_id == session.selected_option_id), None)
+        if not option or not option.pricing.upfront_split or not session.checkout_id or not session.creem_mode:
+            raise ValueError("Missing checkout or quoted allocation.")
         session.checkout_status = "completed"
         session.status = "paid"
         session.updated_at = utc_now_iso()
@@ -540,8 +541,8 @@ class VerdaForgeOrchestrator:
                 session_id=session.session_id,
                 option_label=f"{option.label} ({option.model_id})",
                 billing_type="onetime",
-                creem_checkout_id=session.checkout_id or "manual",
-                creem_mode=session.creem_mode or "live",
+                creem_checkout_id=session.checkout_id,
+                creem_mode=session.creem_mode,
                 creem_split_id=session.creem_split_id,
                 collected_customer_usd=option.pricing.fixed_customer_price_usd,
                 creem_fee_usd=option.pricing.creem_fee_usd,
@@ -550,9 +551,9 @@ class VerdaForgeOrchestrator:
                 boat_usd=option.pricing.boat_hosting_usd,
                 keenable_usd=option.pricing.keenable_data_usd,
                 kimi_token_usd=option.pricing.kimi_agent_usd,
-                payout_verda_usd=sp.verda_amount_usd if sp else option.pricing.verda_training_usd,
-                payout_boat_usd=sp.boat_amount_usd if sp else option.pricing.boat_hosting_usd,
-                payout_us_usd=sp.us_amount_usd if sp else option.pricing.platform_margin_usd,
+                payout_verda_usd=sp.verda_amount_usd,
+                payout_boat_usd=sp.boat_amount_usd,
+                payout_us_usd=sp.us_amount_usd,
                 net_profit_usd=option.pricing.platform_margin_usd,
             )
             await self._store.save_ledger_entry(ledger)
@@ -579,6 +580,10 @@ class VerdaForgeOrchestrator:
         existing_ledger = await self._store.get_ledger_by_session(
             session.session_id, billing_type="recurring_monthly"
         )
+        option = next((o for o in session.options if o.option_id == session.selected_option_id), None)
+        if not (option and option.pricing.monthly_split and session.subscription_monthly_usd
+                and session.subscription_checkout_id and session.subscription_creem_mode):
+            raise ValueError("Missing hosting checkout or quoted allocation.")
         session.subscription_status = "active"
         if subscription_id:
             session.subscription_id = subscription_id
@@ -586,27 +591,22 @@ class VerdaForgeOrchestrator:
         await self._store.save_session(session)
 
         if existing_ledger is None:
-            option = next((o for o in session.options if o.option_id == session.selected_option_id), None) or (
-                session.options[0] if session.options else None
-            )
             if option is not None:
                 ms = option.pricing.monthly_split
-                monthly_price = session.subscription_monthly_usd or option.pricing.monthly_subscription_price_usd
-                creem_fee = ms.creem_fee_usd if ms else round(monthly_price * 0.039 + 0.40, 2)
-                split_fee = ms.creem_split_fee_usd if ms else round(monthly_price * 0.02, 2)
-                payout_verda = ms.verda_amount_usd if ms else option.pricing.estimated_monthly_inference_usd
-                payout_boat = ms.boat_amount_usd if ms else self._settings.boat_monthly_hosting_usd
-                payout_us = ms.us_amount_usd if ms else round(
-                    max(0.5, monthly_price - creem_fee - split_fee - payout_verda - payout_boat), 2
-                )
+                monthly_price = session.subscription_monthly_usd
+                creem_fee = ms.creem_fee_usd
+                split_fee = ms.creem_split_fee_usd
+                payout_verda = ms.verda_amount_usd
+                payout_boat = ms.boat_amount_usd
+                payout_us = ms.us_amount_usd
                 ledger = BillingLedgerEntry(
                     ledger_id=f"ldg_sub_{uuid.uuid4().hex[:10]}",
                     session_id=session.session_id,
                     run_id=session.run_id,
                     option_label=f"Monthly Hosting: {option.label} ({option.model_id})",
                     billing_type="recurring_monthly",
-                    creem_checkout_id=session.subscription_checkout_id or "manual_sub",
-                    creem_mode=session.creem_mode or "live",
+                    creem_checkout_id=session.subscription_checkout_id,
+                    creem_mode=session.subscription_creem_mode,
                     creem_split_id=session.subscription_split_id,
                     collected_customer_usd=monthly_price,
                     creem_fee_usd=creem_fee,
@@ -716,7 +716,7 @@ class VerdaForgeOrchestrator:
             return
         start_wall = time.monotonic()
         option = run.selected_option
-        gpu = VERDA_GPU_CATALOG.get(option.training_gpu) or VERDA_GPU_CATALOG["A100_40GB"]
+        gpu = VERDA_GPU_CATALOG[option.training_gpu]
         verda_budget_cap = option.pricing.verda_training_usd
         terminal_saved = False
 
@@ -1172,14 +1172,14 @@ class VerdaForgeOrchestrator:
             if telemetry.eval_accuracy is not None:
                 attempt.final_eval_accuracy = telemetry.eval_accuracy
                 run.final_accuracy = telemetry.eval_accuracy
-            if telemetry.step > 0:
+            if telemetry.step > 0 and telemetry.eval_loss is not None and telemetry.eval_accuracy is not None:
                 attempt.loss_curve.append(
                     LossPoint(
                         step=telemetry.step,
                         epoch=telemetry.epoch,
                         train_loss=telemetry.train_loss,
-                        eval_loss=telemetry.eval_loss if telemetry.eval_loss is not None else telemetry.train_loss,
-                        eval_accuracy=telemetry.eval_accuracy if telemetry.eval_accuracy is not None else (run.final_accuracy or 0.0),
+                        eval_loss=telemetry.eval_loss,
+                        eval_accuracy=telemetry.eval_accuracy,
                     )
                 )
 
@@ -1265,66 +1265,34 @@ class VerdaForgeOrchestrator:
         attempt = run.attempts[-1] if run.attempts else None
         recent_curve = [p.model_dump() for p in (attempt.loss_curve[-6:] if attempt else [])]
 
-        # Fast deterministic early-stop checks + Kimi K3.1 Pro confirmation
-        if self._llm.resolve_provider() != "heuristic":
-            try:
-                user_msg = (
-                    f"Task: {run.task_spec.title} (target_accuracy={target_acc})\n"
-                    f"Model: {run.selected_option.model_id} on Verda {run.selected_option.training_gpu}\n"
-                    f"Current Hyperparams: {attempt.hyperparams.model_dump_json() if attempt else '{}'}\n"
-                    f"Latest Telemetry: {telemetry.model_dump_json()}\n"
-                    f"Recent Curve: {recent_curve}\n"
-                    f"Accrued Verda USD: ${run.total_accrued_verda_usd:.2f} / Budget Cap: ${verda_cap:.2f}\n"
-                    f"Attempt #{attempt.attempt_number if attempt else 1} of 2."
-                )
-                raw = await self._llm.complete_json(
-                    system_prompt=KIMI_EARLY_STOP_SUPERVISOR_SYSTEM,
-                    user_prompt=user_msg,
-                    tier="fast",
-                    max_tokens=1600,
-                )
-                action = raw.get("action")
-                if action in {"continue", "stop_early_success", "stop_early_retrain", "stop_budget_cap"}:
-                    new_hp = None
-                    if action == "stop_early_retrain" and isinstance(raw.get("new_hyperparams"), dict) and attempt:
-                        hp_dict = attempt.hyperparams.model_dump()
-                        hp_dict.update({k: v for k, v in raw["new_hyperparams"].items() if k in hp_dict and v is not None})
-                        new_hp = Hyperparams.model_validate(hp_dict)
-                    return EarlyStopDirective(
-                        action=action,
-                        reasoning=str(raw.get("reasoning") or "Kimi supervisor evaluated checkpoint."),
-                        new_hyperparams=new_hp,
-                    )
-            except LLMError as exc:
-                logger.info("Kimi supervisor fallback: %s", exc)
-
-        # Deterministic guardrail fallback
-        if (telemetry.eval_accuracy or 0.0) >= target_acc and telemetry.epoch >= 1.5:
+        user_msg = (
+            f"Task: {run.task_spec.title} (target_accuracy={target_acc})\n"
+            f"Model: {run.selected_option.model_id} on Verda {run.selected_option.training_gpu}\n"
+            f"Current Hyperparams: {attempt.hyperparams.model_dump_json() if attempt else '{}'}\n"
+            f"Latest Telemetry: {telemetry.model_dump_json()}\n"
+            f"Recent Curve: {recent_curve}\n"
+            f"Accrued Verda USD: ${run.total_accrued_verda_usd:.2f} / Budget Cap: ${verda_cap:.2f}\n"
+            f"Attempt #{attempt.attempt_number if attempt else 1} of 2."
+        )
+        raw = await self._llm.complete_json(
+            system_prompt=KIMI_EARLY_STOP_SUPERVISOR_SYSTEM,
+            user_prompt=user_msg,
+            tier="fast",
+            max_tokens=1600,
+        )
+        action = raw.get("action")
+        if action in {"continue", "stop_early_success", "stop_early_retrain", "stop_budget_cap"}:
+            new_hp = None
+            if action == "stop_early_retrain" and isinstance(raw.get("new_hyperparams"), dict) and attempt:
+                hp_dict = attempt.hyperparams.model_dump()
+                hp_dict.update({k: v for k, v in raw["new_hyperparams"].items() if k in hp_dict and v is not None})
+                new_hp = Hyperparams.model_validate(hp_dict)
             return EarlyStopDirective(
-                action="stop_early_success",
-                reasoning=(
-                    f"Validation accuracy ({(telemetry.eval_accuracy or 0)*100:.1f}%) reached target "
-                    f"({target_acc*100:.0f}%). Stopping early to preserve best weights and Verda GPU margin."
-                ),
+                action=action,
+                reasoning=str(raw.get("reasoning") or "Kimi supervisor evaluated checkpoint."),
+                new_hyperparams=new_hp,
             )
-        if attempt and len(attempt.loss_curve) >= 3:
-            best_eval = min(p.eval_loss for p in attempt.loss_curve[:-1])
-            if (telemetry.eval_loss or 0.0) > best_eval * 1.25 and attempt.attempt_number == 1:
-                adjusted = attempt.hyperparams.model_copy(
-                    update={
-                        "learning_rate": round(attempt.hyperparams.learning_rate * 0.5, 6),
-                        "warmup_ratio": 0.1,
-                    }
-                )
-                return EarlyStopDirective(
-                    action="stop_early_retrain",
-                    reasoning=(
-                        f"Eval loss spiked to {telemetry.eval_loss:.3f} (>25% above best {best_eval:.3f}). "
-                        f"Stopping early and retraining with halved LR ({adjusted.learning_rate})."
-                    ),
-                    new_hyperparams=adjusted,
-                )
-        return EarlyStopDirective(action="continue", reasoning="Loss & accuracy improving cleanly.")
+        raise LLMError("Invalid training directive from Kimi.")
 
     async def process_worker_artifact_upload(
         self,
@@ -1412,10 +1380,10 @@ class VerdaForgeOrchestrator:
         if deploy_req.min_replicas > deploy_req.max_replicas:
             raise ValueError("Minimum replicas exceeds maximum replicas.")
         gpu = (
-            VERDA_GPU_CATALOG.get(deploy_req.gpu_override)
+            VERDA_GPU_CATALOG[deploy_req.gpu_override]
             if deploy_req.gpu_override
-            else recommend_serving_gpu(run.selected_option.model_params_b)
-        ) or VERDA_GPU_CATALOG["L40S"]
+            else VERDA_GPU_CATALOG[run.selected_option.serving_gpu]
+        )
 
         dep_id = f"dep_{uuid.uuid4().hex[:10]}"
         dep_name = _slugify(

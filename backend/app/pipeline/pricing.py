@@ -59,8 +59,8 @@ def estimate_monthly_inference_usd(
     serving_gpu: VerdaGPUSpec,
 ) -> tuple[float, str]:
     """Estimate monthly Verda Serverless Container inference cost for the user's stated traffic."""
-    slm = SLM_BY_ID.get(model_id)
-    tok_per_sec = slm.base_tokens_per_sec if slm else 120.0
+    slm = SLM_BY_ID[model_id]
+    tok_per_sec = slm.base_tokens_per_sec
     # Batching on vLLM increases effective throughput ~3.5x under concurrent load
     effective_tps = tok_per_sec * 3.5
     monthly_requests = usage.requests_per_day * 30
@@ -108,7 +108,7 @@ def compute_fixed_pricing(
 
     platform_margin = round(fixed_customer_price - base_cogs - boat_cost - creem_fee - creem_split_fee, 2)
 
-    serving_gpu = VERDA_GPU_CATALOG.get(serving_gpu_code) or VERDA_GPU_CATALOG["L40S"]
+    serving_gpu = VERDA_GPU_CATALOG[serving_gpu_code]
     monthly_inf, inf_notes = estimate_monthly_inference_usd(
         usage=usage,
         model_id=model_id,

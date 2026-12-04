@@ -65,18 +65,13 @@ class HuggingFaceClient:
             "direction": "-1",
             "limit": max(1, min(limit, 10)),
         }
-        try:
-            resp = await self._get(
-                "https://huggingface.co/api/datasets",
-                params=params,
-            )
-            if resp.status_code != 200:
-                return []
-            items = resp.json()
-            if not isinstance(items, list):
-                return []
-        except Exception as exc:
-            logger.debug("HF dataset lookup skipped for %r: %s", cleaned, exc)
+        resp = await self._get(
+            "https://huggingface.co/api/datasets",
+            params=params,
+        )
+        resp.raise_for_status()
+        items = resp.json()
+        if not isinstance(items, list):
             return []
 
         refs: list[HFDatasetRef] = []
@@ -106,36 +101,30 @@ class HuggingFaceClient:
         self, dataset_id: str, *, limit: int = 20
     ) -> list[tuple[str, str]]:
         """Pull real (input, output) pairs from Hugging Face Datasets Server API."""
-        try:
-            splits_resp = await self._get(
-                "https://datasets-server.huggingface.co/splits",
-                params={"dataset": dataset_id},
-            )
-            if splits_resp.status_code != 200:
-                return []
-            splits = splits_resp.json().get("splits") or []
-            if not splits:
-                return []
-            chosen = next((s for s in splits if s.get("split") == "train"), splits[0])
-            config = chosen.get("config", "default")
-            split = chosen.get("split", "train")
-
-            rows_resp = await self._get(
-                "https://datasets-server.huggingface.co/rows",
-                params={
-                    "dataset": dataset_id,
-                    "config": config,
-                    "split": split,
-                    "offset": 0,
-                    "length": max(1, min(limit, 50)),
-                },
-            )
-            if rows_resp.status_code != 200:
-                return []
-            rows_data = rows_resp.json().get("rows") or []
-        except Exception as exc:
-            logger.debug("HF real row fetch skipped for %s: %s", dataset_id, exc)
+        splits_resp = await self._get(
+            "https://datasets-server.huggingface.co/splits",
+            params={"dataset": dataset_id},
+        )
+        splits_resp.raise_for_status()
+        splits = splits_resp.json().get("splits") or []
+        if not splits:
             return []
+        chosen = next((s for s in splits if s.get("split") == "train"), splits[0])
+        config = chosen.get("config", "default")
+        split = chosen.get("split", "train")
+
+        rows_resp = await self._get(
+            "https://datasets-server.huggingface.co/rows",
+            params={
+                "dataset": dataset_id,
+                "config": config,
+                "split": split,
+                "offset": 0,
+                "length": max(1, min(limit, 50)),
+            },
+        )
+        rows_resp.raise_for_status()
+        rows_data = rows_resp.json().get("rows") or []
 
         pairs: list[tuple[str, str]] = []
         input_keys = (

@@ -79,18 +79,13 @@ START_TS = time.monotonic()
 
 
 def post_telemetry(payload: dict) -> dict:
-    try:
-        with httpx.Client(timeout=25.0) as client:
-            resp = client.post(
-                f"{{CALLBACK_BASE_URL}}/api/v1/runs/{{RUN_ID}}/worker/telemetry",
-                headers=HEADERS,
-                json=payload,
-            )
-            if resp.status_code == 200:
-                return resp.json()
-    except Exception as exc:
-        print("Telemetry warning:", exc, flush=True)
-    return {{"action": "continue"}}
+    with httpx.Client(timeout=25.0) as client:
+        resp = client.post(
+            f"{{CALLBACK_BASE_URL}}/api/v1/runs/{{RUN_ID}}/worker/telemetry",
+            headers=HEADERS, json=payload,
+        )
+        resp.raise_for_status()
+        return resp.json()
 
 
 def evaluate_val_accuracy(model, tokenizer, val_path: str) -> tuple[float, float]:
@@ -335,6 +330,8 @@ def run_training() -> None:
     (adapter_dir / "base_revision.json").write_text(json.dumps({{"model_id": MODEL_ID, "revision": snapshot.name}}))
 
     # Sync LoRA adapter to Verda Shared File System (SFS) if available for Serverless vLLM deployment
+    if os.environ.get("VERDAFORGE_SFS_MOUNTED") != "1":
+        raise RuntimeError("Shared storage is unavailable")
     sfs_synced = False
     try:
         sfs_out = Path(SFS_OUTPUT_DIR)
@@ -345,7 +342,7 @@ def run_training() -> None:
                 shutil.copy2(item, sfs_adapter / item.name)
         sfs_synced = os.environ.get("VERDAFORGE_SFS_MOUNTED") == "1"
     except Exception as exc:
-        print("SFS copy note:", exc, flush=True)
+        raise RuntimeError("Shared-storage artifact copy failed") from exc
 
     # Package clean LoRA adapter ZIP and upload back to backend for user download
     zip_path = local_work / "weights.zip"
@@ -489,7 +486,7 @@ if [ ! -f "$READY" ] || ! /opt/verdaforge/venv/bin/python -c 'import torch, trl,
   python3 -m venv /opt/verdaforge/venv
   (
     export PATH="/opt/verdaforge/venv/bin:$PATH"
-    CCAP=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -n 1 | tr -d ' ' || echo "8.0")
+    CCAP=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -n 1 | tr -d ' ')
     case "$CCAP" in
       10.*|12.*)
         python3 -m pip install --quiet torch --index-url https://download.pytorch.org/whl/cu128

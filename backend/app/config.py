@@ -108,23 +108,12 @@ class Settings(BaseSettings):
     min_budget_usd: float = 3.0
 
     @property
-    def active_llm_provider(self) -> Literal["verda", "anthropic", "heuristic"]:
-        if self.llm_provider == "verda":
-            return "verda" if self.verda_inference_api_key else (
-                "anthropic" if self.anthropic_api_key else "heuristic"
-            )
-        if self.llm_provider == "anthropic":
-            return "anthropic" if self.anthropic_api_key else (
-                "verda" if self.verda_inference_api_key else "heuristic"
-            )
-        if self.llm_provider == "heuristic":
-            return "heuristic"
-        # auto prefers Verda Kimi K3.1 Pro first per spec
-        if self.verda_inference_api_key:
+    def active_llm_provider(self) -> str:
+        if self.llm_provider in {"auto", "verda"} and self.verda_inference_api_key:
             return "verda"
-        if self.anthropic_api_key:
+        if self.llm_provider == "anthropic" and self.anthropic_api_key:
             return "anthropic"
-        return "heuristic"
+        return "unavailable"
 
     @property
     def active_llm_models(self) -> tuple[str, str]:
@@ -133,7 +122,7 @@ class Settings(BaseSettings):
             return self.verda_fast_model, self.verda_strong_model
         if provider == "anthropic":
             return self.anthropic_fast_model, self.anthropic_strong_model
-        return "heuristic-v1", "heuristic-v1"
+        return "unavailable", "unavailable"
 
     @property
     def keenable_mode(self) -> Literal["keyed", "keyless"]:

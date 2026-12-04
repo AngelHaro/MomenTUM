@@ -28,7 +28,7 @@ VERDA_AND_FINETUNE_PLAYBOOK = """
   * 4-bit NF4 + bf16 compute with r=16..32, lora_alpha=2*r, cosine scheduler, warmup_ratio=0.06, lr=1e-4..2e-4.
   * Small datasets (30-150 rows): beware overfitting after 3-4 epochs; watch eval_loss divergence closely!
   * Strict JSON outputs: require consistent schema in training data; validate JSON parse rate during eval.
-  * Data rule: REAL user data (>=50 clean balanced rows -> skip Keenable, $0 data cost!) > REAL Keenable web + Hugging Face dataset rows > synthetic ONLY as absolute last resort.
+  * Data rule: REAL user data (>=50 clean balanced rows -> skip Keenable, $0 data cost!) > REAL Keenable web + Hugging Face dataset rows. Insufficient real data stops training.
 """
 
 
@@ -132,21 +132,6 @@ Return ONLY valid JSON:
       "assistant": "Target output aligned strictly to the confirmed output format",
       "source_url": "exact URL of the grounding Keenable page",
       "evidence": "short verbatim excerpt from this URL supporting the answer"
-    }
-  ]
-}"""
-
-
-KIMI_SYNTHETIC_LAST_RESORT_SYSTEM = """You are VerdaForge's Data Curation Engineer powered by Kimi K3.1 Pro.
-Real user seed data + Keenable web pages + Hugging Face datasets still left a small shortfall below minimum viable training coverage.
-Generate ONLY the minimal requested number of diverse, realistic edge-case examples strictly matching the confirmed Sample Input -> Output format.
-
-Return ONLY valid JSON:
-{
-  "pairs": [
-    {
-      "user": "Realistic edge-case input",
-      "assistant": "Gold-standard output matching confirmed format"
     }
   ]
 }"""

@@ -64,14 +64,7 @@ class CreemClient:
         if not force_test_sandbox and self._settings.creem_api_key:
             mode = "test_keyed" if self._settings.creem_test_mode else "live_production"
             return self._settings.creem_api_key, mode
-        if self._ephemeral_sandbox_key:
-            return self._ephemeral_sandbox_key, "test_sandbox"
-        sandbox = await self.create_keyless_sandbox()
-        key = str(sandbox.get("api_key") or sandbox.get("apiKey") or "").strip()
-        if not key:
-            raise CreemError("CREEM keyless sandbox did not return an api_key.", status_code=502)
-        self._ephemeral_sandbox_key = key
-        return key, "test_sandbox"
+        raise CreemError("A configured Creem key is required for checkout.", status_code=503)
 
     async def create_keyless_sandbox(self) -> dict[str, Any]:
         """Provision a live CREEM test sandbox without needing an existing test API key."""
@@ -277,20 +270,19 @@ class CreemClient:
     ) -> str | None:
         if not self._settings.creem_enable_splits:
             return None
-        try:
-            split = await self.create_revenue_split(
-                product_id=product_id,
-                verda_recipient=self._settings.creem_verda_recipient,
-                verda_pct=verda_pct,
-                boat_recipient=self._settings.creem_boat_recipient,
-                boat_pct=boat_pct,
-                description=description,
-                api_key=api_key,
-                use_test_sandbox=is_test,
-            )
-            return str(split.get("id") or "") or None
-        except Exception:
-            return None
+        split = await self.create_revenue_split(
+            product_id=product_id,
+            verda_recipient=self._settings.creem_verda_recipient,
+            verda_pct=verda_pct,
+            boat_recipient=self._settings.creem_boat_recipient,
+            boat_pct=boat_pct,
+            description=description,
+            api_key=api_key,
+            use_test_sandbox=is_test,
+        )
+        if not split.get("id"):
+            raise CreemError("Creem returned no split ID.", status_code=502)
+        return str(split["id"])
 
     async def create_option_checkout(
         self,

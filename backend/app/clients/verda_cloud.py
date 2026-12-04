@@ -446,23 +446,6 @@ class VerdaCloudClient:
         if preferred_image in supported_images:
             return preferred_image
 
-        for fallback in (
-            "24.04.cuda12.9.docker",
-            "24.04.cuda12.9-v100.docker",
-            "24.04.cuda13.0.docker",
-            "24.04.cuda13.4.docker",
-            "ubuntu-24.04-cuda-12.6-docker",
-            "26.04.cuda13.4.docker",
-        ):
-            if fallback in supported_images:
-                logger.warning(
-                    "Verda does not support image %s on %s. Using %s.",
-                    preferred_image,
-                    instance_type,
-                    fallback,
-                )
-                return fallback
-
         raise VerdaCloudError(
             f"Verda image {preferred_image} is incompatible with {instance_type}. "
             "Set VERDA_CUDA_IMAGE to a supported Ubuntu CUDA image. "
@@ -664,40 +647,8 @@ class VerdaCloudClient:
         loc = location_code or self._settings.verda_location_code
         delays = self.parse_retry_delays() if retry_delays is None else retry_delays
 
-        avail_spot: set[str] = set()
-        avail_od: set[str] = set()
-        try:
-            avail_spot = set(await self.get_instance_availability(location_code=loc, is_spot=True))
-            avail_od = set(await self.get_instance_availability(location_code=loc, is_spot=False))
-        except Exception as exc:
-            logger.debug("Availability precheck note: %s", exc)
-
-        # Build prioritized candidate list: preferred first, then VRAM-compatible GPUs sorted by price
-        raw_candidates: list[tuple[VerdaGPUSpec, bool]] = [(preferred_gpu, preferred_spot)]
-        if preferred_spot:
-            raw_candidates.append((preferred_gpu, False))
-        compatible = sorted(
-            (g for g in VERDA_GPU_CATALOG.values() if allow_gpu_fallback and g.vram_gb >= min_vram_gb),
-            key=lambda g: g.spot_hourly_usd,
-        )
-        for g in compatible:
-            for sp in (True, False):
-                if (g.code, sp) not in {(c[0].code, c[1]) for c in raw_candidates}:
-                    raw_candidates.append((g, sp))
-
-        # If Verda returned non-empty availability, try currently in-stock SKUs first each round
-        if avail_spot or avail_od:
-            in_stock = [
-                (g, sp)
-                for (g, sp) in raw_candidates
-                if g.instance_type in (avail_spot if sp else avail_od)
-            ]
-            out_of_stock = [c for c in raw_candidates if c not in in_stock]
-            candidates = in_stock + out_of_stock
-        else:
-            candidates = raw_candidates
-
-        capacity_label = "Compatible Verda GPUs" if allow_gpu_fallback else preferred_gpu.instance_type
+        candidates = [(preferred_gpu, preferred_spot)]
+        capacity_label = preferred_gpu.instance_type
         last_exc: VerdaCloudError | None = None
         schedule: tuple[int | None, ...] = (*delays, None)
         for round_idx, delay in enumerate(schedule):

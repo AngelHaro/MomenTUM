@@ -14,7 +14,6 @@ from app.clients.verda_cloud import (
     VERDA_GPU_CATALOG,
     VerdaCloudClient,
     VerdaCloudError,
-    recommend_serving_gpu,
 )
 from app.config import Settings
 from app.pipeline.curator import audit_seed_data, parse_seed_dataset
@@ -149,105 +148,48 @@ def _build_three_options(
 ) -> list[PlanOption]:
     """Build 3 Verda-grounded priced options (Lean, Balanced, Max Accuracy) with flat customer prices."""
     keenable_cost = 0.0 if seed_audit.is_sufficient else 0.65
-    data_str_skip = f"Use your {seed_audit.clean_rows} clean seed examples only (skip Keenable · $0 data cost)"
-    data_str_enrich = (
-        f"Preserve your {seed_audit.clean_rows} seed rows + curate real Keenable web & Hugging Face examples"
-        if seed_audit.clean_rows > 0
-        else "Curate real domain examples from Keenable Search/Fetch + public Hugging Face datasets"
-    )
-    data_strategy = data_str_skip if seed_audit.is_sufficient else data_str_enrich
-
-    # Default calibrated proposals grounded in live FIN-01 Verda GPUs
-    defaults = [
-        {
-            "option_id": "lean",
-            "label": "Small",
-            "model_id": "Qwen/Qwen2.5-0.5B-Instruct"
-            if task_spec.task_type == "classification"
-            else "Qwen/Qwen2.5-1.5B-Instruct",
-            "use_spot_for_pilot": True,
-            "serving_gpu": "L40S",
-            "pilot_runs": 0,
-            "estimated_gpu_hours": 0.35,
-            "estimated_duration_minutes": 14,
-            "expected_accuracy_range": "82% – 88%",
-            "tradeoffs": "Lowest cost & fastest inference (<180ms); skips exploration pilot and may miss subtle multi-step reasoning.",
-            "lora_r": 16,
-            "learning_rate": 2e-4,
-            "epochs": 3,
-        },
-        {
-            "option_id": "balanced",
-            "label": "Middle",
-            "model_id": "Qwen/Qwen2.5-1.5B-Instruct"
-            if budget_usd < 18.0
-            else "Qwen/Qwen2.5-3B-Instruct",
-            "use_spot_for_pilot": True,
-            "serving_gpu": "L40S",
-            "pilot_runs": 1,
-            "estimated_gpu_hours": 0.75,
-            "estimated_duration_minutes": 26,
-            "expected_accuracy_range": "88% – 93%",
-            "tradeoffs": "Best accuracy-per-dollar: runs a quick Verda Spot pilot + full QLoRA run with Kimi early-stopping supervision.",
-            "lora_r": 32,
-            "learning_rate": 1.5e-4,
-            "epochs": 3,
-        },
-        {
-            "option_id": "max_accuracy",
-            "label": "Big",
-            "model_id": "Qwen/Qwen2.5-3B-Instruct"
-            if budget_usd < 25.0
-            else "Qwen/Qwen2.5-7B-Instruct",
-            "use_spot_for_pilot": True,
-            "serving_gpu": "L40S",
-            "pilot_runs": 1,
-            "estimated_gpu_hours": 1.35,
-            "estimated_duration_minutes": 42,
-            "expected_accuracy_range": "92% – 96%",
-            "tradeoffs": "Highest reasoning & edge-case fidelity; higher training time and slightly slower inference latency.",
-            "lora_r": 32,
-            "learning_rate": 1e-4,
-            "epochs": 4,
-        },
-    ]
-
-    # Merge any valid Kimi-proposed overrides while enforcing real Verda GPU & SLM catalogs
-    prop_by_id: dict[str, dict[str, Any]] = {}
-    for raw in kimi_proposals or []:
-        if isinstance(raw, dict) and raw.get("option_id") in {"lean", "balanced", "max_accuracy"}:
-            prop_by_id[raw["option_id"]] = raw
+    labels = {"lean": "Small", "balanced": "Medium", "max_accuracy": "Big"}
+    if not isinstance(kimi_proposals, list) or len(kimi_proposals) != 3:
+        raise LLMError("Kimi must supply three pricing proposals.")
+    prop_by_id = {p["option_id"]: p for p in kimi_proposals if isinstance(p, dict) and "option_id" in p}
+    if set(prop_by_id) != set(labels):
+        raise LLMError("Kimi returned invalid pricing tiers.")
 
     options: list[PlanOption] = []
-    for base in defaults:
-        oid: Literal["lean", "balanced", "max_accuracy"] = base["option_id"]  # type: ignore[assignment]
-        ov = prop_by_id.get(oid, {})
-
-        model_id = str(ov.get("model_id") or base["model_id"])
+    for oid, label in labels.items():
+        ov = prop_by_id[oid]
+        required = {"model_id", "recommended", "serving_gpu", "lora_r", "learning_rate", "epochs",
+                    "use_spot_for_pilot", "estimated_gpu_hours", "pilot_runs", "estimated_duration_minutes",
+                    "expected_accuracy_range", "tradeoffs", "data_strategy", "target_dataset_examples",
+                    "max_device_batch_size"}
+        if not required.issubset(ov) or any(ov[k] is None for k in required):
+            raise LLMError(f"Kimi returned an incomplete {oid} proposal.")
+        model_id = ov["model_id"]
         if model_id not in SLM_BY_ID:
-            model_id = str(base["model_id"])
+            raise LLMError(f"Unknown proposed model: {model_id}")
         slm = SLM_BY_ID[model_id]
         # Avoid gated Llama models if HF_TOKEN is not configured
         if slm.gated and not settings.hf_token:
-            model_id = str(base["model_id"])
-            slm = SLM_BY_ID[model_id]
+            raise LLMError("The proposed model requires Hugging Face access.")
 
         gpu = VERDA_GPU_CATALOG["A100_40GB"]
         target_examples = ov.get("target_dataset_examples")
         if type(target_examples) is not int or not 60 <= target_examples <= 120:
-            target_examples = 96
-        batch_ceiling = 4 if ov.get("max_device_batch_size") == 4 else 8
+            raise LLMError("Kimi proposed an invalid dataset size.")
+        batch_ceiling = ov["max_device_batch_size"]
+        if batch_ceiling not in (4, 8):
+            raise LLMError("Kimi proposed an invalid batch size.")
 
-        use_spot = bool(ov.get("use_spot_for_pilot", base["use_spot_for_pilot"]))
-        est_hours = float(ov.get("estimated_gpu_hours") or base["estimated_gpu_hours"])
+        use_spot = bool(ov["use_spot_for_pilot"])
+        est_hours = float(ov["estimated_gpu_hours"])
         est_hours = max(0.20, min(est_hours, 8.0))
         blended_rate = (gpu.spot_hourly_usd * 0.4 + gpu.hourly_usd * 0.6) if use_spot else gpu.hourly_usd
         verda_training_usd = round(max(0.60, est_hours * blended_rate), 2)
 
         kimi_cost = round(0.15 if oid == "lean" else (0.28 if oid == "balanced" else 0.45), 2)
-        serving_gpu_code = str(ov.get("serving_gpu") or recommend_serving_gpu(slm.params_b).code)
+        serving_gpu_code = str(ov["serving_gpu"])
         if serving_gpu_code not in VERDA_GPU_CATALOG:
-            serving_gpu_code = "L40S"
+            raise LLMError("Unknown serving GPU in pricing proposal.")
 
         pricing = compute_fixed_pricing(
             option_id=oid,
@@ -260,27 +202,27 @@ def _build_three_options(
             settings=settings,
         )
 
-        lora_r = int(ov.get("lora_r") or base["lora_r"])
-        lr = float(ov.get("learning_rate") or base["learning_rate"])
-        epochs = int(ov.get("epochs") or base["epochs"])
+        lora_r = int(ov["lora_r"])
+        lr = float(ov["learning_rate"])
+        epochs = int(ov["epochs"])
 
         options.append(
             PlanOption(
                 option_id=oid,
                 target_dataset_examples=target_examples,
                 max_device_batch_size=batch_ceiling,
-                label=base["label"],
+                label=label,
                 model_id=model_id,
                 model_params_b=slm.params_b,
                 training_gpu=gpu.code,
                 training_gpu_instance_type=gpu.instance_type,
                 use_spot_for_pilot=use_spot,
                 serving_gpu=serving_gpu_code,
-                pilot_runs=int(ov.get("pilot_runs", base["pilot_runs"])),
-                estimated_duration_minutes=int(ov.get("estimated_duration_minutes") or base["estimated_duration_minutes"]),
-                data_strategy=str(ov.get("data_strategy") or data_strategy),
-                expected_accuracy_range=str(ov.get("expected_accuracy_range") or base["expected_accuracy_range"]),
-                tradeoffs=str(ov.get("tradeoffs") or base["tradeoffs"]),
+                pilot_runs=int(ov["pilot_runs"]),
+                estimated_duration_minutes=int(ov["estimated_duration_minutes"]),
+                data_strategy=str(ov["data_strategy"]),
+                expected_accuracy_range=str(ov["expected_accuracy_range"]),
+                tradeoffs=str(ov["tradeoffs"]),
                 pricing=pricing,
                 hyperparams=Hyperparams(
                     lora_r=max(8, min(lora_r, 64)),
@@ -292,14 +234,9 @@ def _build_three_options(
             )
         )
     picks = [oid for oid, proposal in prop_by_id.items() if proposal.get("recommended") is True]
-    if len(picks) == 1:
-        selected = picks[0]
-    elif task_spec.task_type == "classification" and task_spec.target_accuracy <= 0.88:
-        selected = "lean"
-    elif seed_audit.is_sufficient and task_spec.target_accuracy > 0.93:
-        selected = "max_accuracy"
-    else:
-        selected = "balanced"
+    if len(picks) != 1:
+        raise LLMError("Kimi must recommend exactly one tier.")
+    selected = picks[0]
     best = next(option for option in options if option.option_id == selected)
     best.recommended = True
     return options
@@ -321,7 +258,7 @@ class KimiPlannerAgent:
 
     async def _fetch_live_verda_context(self, location_code: str) -> str:
         if not self._verda.configured:
-            return f"Region {location_code}: A100_40GB, A100_80GB, L40S, V100, H100."
+            raise LLMError("Verda inventory credentials are missing.")
         try:
             spot_avail = await self._verda.get_instance_availability(
                 location_code=location_code, is_spot=True
@@ -333,8 +270,8 @@ class KimiPlannerAgent:
                 f"LIVE Verda {location_code} availability RIGHT NOW — "
                 f"On-Demand: {ondemand_avail[:8]} | Spot: {spot_avail[:8]}"
             )
-        except VerdaCloudError:
-            return f"Region {location_code}: standard Verda GPU catalog."
+        except VerdaCloudError as exc:
+            raise LLMError("Verda inventory lookup failed.") from exc
 
     async def start_session(self, req: CreateSessionRequest) -> PlanningSession:
         session_id = f"sess_{uuid.uuid4().hex[:10]}"
@@ -345,52 +282,35 @@ class KimiPlannerAgent:
             sufficient_threshold=self._settings.user_seed_sufficient_count,
             expect_json=req.usage.request_shape == "structured_json",
         )
-        verda_ctx = await self._fetch_live_verda_context(req.location_code)
-
-        task_spec = _fallback_task_spec(req.prompt, req.usage)
-        sample_io = _fallback_sample_io(task_spec)
-        clarifying_questions = [
-            f"Are there specific edge cases or strict refusal/fallback labels we must enforce for {task_spec.domain}?",
-            f"With ~{req.usage.requests_per_day:,} req/day and a {req.usage.latency_target_ms}ms latency target, do you prefer ultra-low latency (0.5B–1.5B) or maximum reasoning accuracy (3B–7B)?",
+        if self._llm.resolve_provider() != "verda":
+            raise LLMError("Verda inference is required to generate Kimi examples.")
+        seed_preview = [
+            {"user": s.user[:220], "assistant": s.assistant[:220]}
+            for s in seed_samples[:4]
         ]
-        assistant_msg = (
-            f"I've analyzed your request for **{task_spec.title}** (budget cap **${req.budget_usd:.2f}**, "
-            f"~{req.usage.requests_per_day:,} req/day). {seed_audit.quality_summary}\n\n"
-            f"Before I price out your 3 Verda fine-tuning options, please review the **3 proposed Sample Input → Output pairs** "
-            f"below and let me know if anything about the fields, tone, or edge cases should change — or click **Confirm Sample I/O Format** to generate your 3 options."
+        user_prompt = (
+            f"User SLM Use Case:\n{req.prompt}\n\n"
+            f"Max Training Budget: ${req.budget_usd:.2f} USD\n"
+            f"Usage Profile: {req.usage.model_dump_json()}\n"
+            f"Seed Dataset Audit: {seed_audit.model_dump_json()}\n"
+            f"Seed Preview: {json.dumps(seed_preview, ensure_ascii=False)}\n"
+            f"Ask 2-3 crisp clarifying questions and generate 3 concrete Sample Input -> Output pairs for confirmation."
         )
-
-        if self._llm.resolve_provider() != "heuristic":
-            try:
-                seed_preview = [
-                    {"user": s.user[:220], "assistant": s.assistant[:220]}
-                    for s in seed_samples[:4]
-                ]
-                user_prompt = (
-                    f"User SLM Use Case:\n{req.prompt}\n\n"
-                    f"Max Training Budget: ${req.budget_usd:.2f} USD\n"
-                    f"Usage Profile: {req.usage.model_dump_json()}\n"
-                    f"Seed Dataset Audit: {seed_audit.model_dump_json()}\n"
-                    f"Seed Preview: {json.dumps(seed_preview, ensure_ascii=False)}\n"
-                    f"{verda_ctx}\n\n"
-                    f"Ask 2-3 crisp clarifying questions and generate 3 concrete Sample Input -> Output pairs for confirmation."
-                )
-                raw = await self._llm.complete_json(
-                    system_prompt=KIMI_INTERVIEW_SYSTEM,
-                    user_prompt=user_prompt,
-                    tier="fast",
-                    max_tokens=3200,
-                )
-                task_spec = self._parse_task_spec(raw.get("task_spec"), fallback=task_spec)
-                parsed_io = self._parse_sample_io(raw.get("sample_io_pairs"))
-                if parsed_io:
-                    sample_io = parsed_io
-                if raw.get("clarifying_questions"):
-                    clarifying_questions = [str(q) for q in raw["clarifying_questions"] if q][:3]
-                if raw.get("assistant_message"):
-                    assistant_msg = str(raw["assistant_message"]).strip()
-            except LLMError as exc:
-                logger.warning("Kimi start_session fallback: %s", exc)
+        raw = await self._llm.complete_json(
+            system_prompt=KIMI_INTERVIEW_SYSTEM,
+            user_prompt=user_prompt,
+            tier="fast",
+            max_tokens=3200,
+        )
+        task_spec = self._parse_task_spec(raw.get("task_spec"))
+        parsed_io = self._parse_sample_io(raw.get("sample_io_pairs"))
+        if len(parsed_io) != 3:
+            raise LLMError("Kimi did not return three complete sample pairs.")
+        sample_io = parsed_io
+        clarifying_questions = raw.get("clarifying_questions")
+        assistant_msg = raw.get("assistant_message")
+        if not isinstance(clarifying_questions, list) or not clarifying_questions or not assistant_msg:
+            raise LLMError("Incomplete intake response from Kimi.")
 
         return PlanningSession(
             session_id=session_id,
@@ -428,40 +348,39 @@ class KimiPlannerAgent:
         kimi_proposals: list[dict[str, Any]] | None = None
         assistant_reply = ""
 
-        if self._llm.resolve_provider() != "heuristic":
-            try:
-                history_txt = "\n".join(
-                    f"{m.role.upper()}: {m.content}" for m in session.messages[-8:]
-                )
-                prompt = (
-                    f"Current TaskSpec: {session.task_spec.model_dump_json()}\n"
-                    f"Current Sample I/O Pairs: {json.dumps([p.model_dump() for p in session.sample_io_pairs], ensure_ascii=False)}\n"
-                    f"IO Already Confirmed: {should_confirm}\n"
-                    f"Max Training Budget: ${session.request.budget_usd:.2f}\n"
-                    f"Usage Profile: {session.request.usage.model_dump_json()}\n"
-                    f"Seed Audit: {session.seed_audit.model_dump_json()}\n"
-                    f"{verda_ctx}\n\n"
-                    f"Conversation so far:\n{history_txt}\n\n"
-                    f"Respond to the latest user message. If IO is confirmed ({should_confirm}), return `generate_options: true` "
-                    f"with 3 concrete Verda option_proposals (`lean`, `balanced`, `max_accuracy`)."
-                )
-                raw = await self._llm.complete_json(
-                    system_prompt=KIMI_CHAT_NEGOTIATE_SYSTEM,
-                    user_prompt=prompt,
-                    tier="strong",
-                    max_tokens=3600,
-                )
-                session.task_spec = self._parse_task_spec(raw.get("task_spec"), fallback=session.task_spec)
-                parsed_io = self._parse_sample_io(raw.get("sample_io_pairs"))
-                if parsed_io:
-                    session.sample_io_pairs = parsed_io
-                if raw.get("io_confirmed") is True or should_confirm:
-                    should_confirm = True
-                if isinstance(raw.get("option_proposals"), list):
-                    kimi_proposals = raw["option_proposals"]
-                assistant_reply = str(raw.get("assistant_message") or "").strip()
-            except LLMError as exc:
-                logger.warning("Kimi chat negotiation fallback: %s", exc)
+        history_txt = "\n".join(
+            f"{m.role.upper()}: {m.content}" for m in session.messages[-8:]
+        )
+        prompt = (
+            f"Current TaskSpec: {session.task_spec.model_dump_json()}\n"
+            f"Current Sample I/O Pairs: {json.dumps([p.model_dump() for p in session.sample_io_pairs], ensure_ascii=False)}\n"
+            f"IO Already Confirmed: {should_confirm}\n"
+            f"Max Training Budget: ${session.request.budget_usd:.2f}\n"
+            f"Usage Profile: {session.request.usage.model_dump_json()}\n"
+            f"Seed Audit: {session.seed_audit.model_dump_json()}\n"
+            f"{verda_ctx}\n\n"
+            f"Conversation so far:\n{history_txt}\n\n"
+            f"Respond to the latest user message. If IO is confirmed ({should_confirm}), return `generate_options: true` "
+            f"with 3 concrete Verda option_proposals (`lean`, `balanced`, `max_accuracy`)."
+        )
+        raw = await self._llm.complete_json(
+            system_prompt=KIMI_CHAT_NEGOTIATE_SYSTEM,
+            user_prompt=prompt,
+            tier="strong",
+            max_tokens=3600,
+        )
+        session.task_spec = self._parse_task_spec(raw.get("task_spec"))
+        parsed_io = self._parse_sample_io(raw.get("sample_io_pairs"))
+        if len(parsed_io) != 3:
+            raise LLMError("Kimi must supply three examples.")
+        session.sample_io_pairs = parsed_io
+        if raw.get("io_confirmed") is True or should_confirm:
+            should_confirm = True
+        if isinstance(raw.get("option_proposals"), list):
+            kimi_proposals = raw["option_proposals"]
+        assistant_reply = str(raw.get("assistant_message") or "").strip()
+        if not assistant_reply:
+            raise LLMError("Kimi returned no reply.")
 
         # Allow budget adjustments mentioned in chat (e.g. "under $15")
         budget_match = re.search(r"\$\s*(\d+(?:\.\d{1,2})?)", user_message)
@@ -481,44 +400,20 @@ class KimiPlannerAgent:
                 kimi_proposals=kimi_proposals,
             )
             session.status = "options_ready"
-            if not assistant_reply:
-                assistant_reply = (
-                    "Sample Input → Output format locked in! I've configured **3 Verda fine-tuning options** below "
-                    "with flat upfront training prices. "
-                    "Select an option to pay via CREEM & launch training, or ask me to adjust any constraint."
-                )
         else:
             session.status = "awaiting_io_confirmation"
-            if not assistant_reply:
-                assistant_reply = (
-                    "Got it — I've noted your feedback and updated the proposed Sample Input → Output examples below. "
-                    "Click **Confirm Sample I/O Format** whenever they look right so I can generate your 3 priced options."
-                )
-
         session.messages.append(ChatTurn(role="assistant", content=assistant_reply))
         session.updated_at = utc_now_iso()
         return session
 
     @staticmethod
-    def _parse_task_spec(raw: Any, *, fallback: TaskSpec) -> TaskSpec:
-        if not isinstance(raw, dict):
-            return fallback
-        valid_types = {"classification", "extraction", "qa", "code", "summarization", "instruction", "domain_chat"}
-        valid_fmts = {"json", "text", "label", "markdown", "code"}
-        return TaskSpec(
-            title=str(raw.get("title") or fallback.title)[:60],
-            slug=_slugify(str(raw.get("slug") or raw.get("title") or fallback.slug)),
-            task_type=raw.get("task_type") if raw.get("task_type") in valid_types else fallback.task_type,
-            domain=str(raw.get("domain") or fallback.domain)[:80],
-            system_prompt=str(raw.get("system_prompt") or fallback.system_prompt),
-            output_format=raw.get("output_format") if raw.get("output_format") in valid_fmts else fallback.output_format,
-            eval_metric=str(raw.get("eval_metric") or fallback.eval_metric),
-            search_queries=[str(q) for q in (raw.get("search_queries") or fallback.search_queries) if q][:3],
-            hf_queries=[str(q) for q in (raw.get("hf_queries") or fallback.hf_queries) if q][:2],
-            success_criteria=str(raw.get("success_criteria") or fallback.success_criteria),
-            target_labels=[str(x) for x in (raw.get("target_labels") or fallback.target_labels) if x][:6],
-            target_accuracy=float(raw.get("target_accuracy") or fallback.target_accuracy),
-        )
+    def _parse_task_spec(raw: Any) -> TaskSpec:
+        if not isinstance(raw, dict) or not set(TaskSpec.model_fields).issubset(raw):
+            raise LLMError("Kimi returned an incomplete task specification.")
+        try:
+            return TaskSpec.model_validate(raw)
+        except ValueError as exc:
+            raise LLMError("Kimi returned an invalid task specification.") from exc
 
     @staticmethod
     def _parse_sample_io(raw: Any) -> list[SampleIOPair]:

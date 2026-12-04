@@ -8,14 +8,14 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api import billing, deployments, health, runs, sessions
 from app.clients.creem import CreemClient
 from app.clients.huggingface import HuggingFaceClient
 from app.clients.keenable import KeenableClient
-from app.clients.llm import LLMClient
+from app.clients.llm import LLMClient, LLMError
 from app.clients.verda_cloud import VerdaCloudClient
 from app.config import Settings, get_settings
 from app.pipeline.orchestrator import VerdaForgeOrchestrator
@@ -93,6 +93,11 @@ def create_app(
         ),
         lifespan=lifespan,
     )
+
+    @app.exception_handler(LLMError)
+    async def inference_error(request, exc):
+        logging.getLogger(__name__).warning("Inference request failed: %s", exc)
+        return JSONResponse(status_code=502, content={"detail": "Provider failed to return the required result. Please retry."})
 
     app.add_middleware(
         CORSMiddleware,

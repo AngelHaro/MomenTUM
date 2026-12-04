@@ -100,17 +100,11 @@ class LLMClient:
         override: Literal["auto", "verda", "anthropic", "heuristic"] | None = None,
     ) -> Literal["verda", "anthropic", "heuristic"]:
         choice = override or self._settings.llm_provider
-        if choice == "verda":
-            return "verda" if self._settings.verda_inference_api_key else (
-                "anthropic" if self._settings.anthropic_api_key else "heuristic"
-            )
-        if choice == "anthropic":
-            return "anthropic" if self._settings.anthropic_api_key else (
-                "verda" if self._settings.verda_inference_api_key else "heuristic"
-            )
-        if choice == "heuristic":
-            return "heuristic"
-        return self._settings.active_llm_provider
+        if choice in {"verda", "auto"} and self._settings.verda_inference_api_key:
+            return "verda"
+        if choice == "anthropic" and self._settings.anthropic_api_key:
+            return "anthropic"
+        raise LLMError("Configured inference provider is unavailable.")
 
     def resolve_model(
         self,
@@ -202,12 +196,6 @@ class LLMClient:
         }
         try:
             resp = await self._http.post(url, json=payload, headers=headers)
-            if resp.status_code == 400:
-                payload.pop("response_format", None)
-                resp = await self._http.post(url, json=payload, headers=headers)
-                if resp.status_code == 400:
-                    payload.pop("reasoning_effort", None)
-                    resp = await self._http.post(url, json=payload, headers=headers)
             resp.raise_for_status()
             data = resp.json()
             usage = data.get("usage") or {}
@@ -217,8 +205,6 @@ class LLMClient:
             )
             message = data["choices"][0]["message"]
             raw = message.get("content") or ""
-            if not raw.strip() and message.get("reasoning_content"):
-                raw = message["reasoning_content"]
         except Exception as exc:
             raise LLMError(f"Verda Kimi Inference API error ({model}): {exc}") from exc
 

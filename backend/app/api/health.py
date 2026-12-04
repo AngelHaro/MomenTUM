@@ -22,7 +22,7 @@ router = APIRouter(tags=["health"])
 
 @router.get("/health")
 async def healthcheck() -> dict[str, str]:
-    return {"status": "ok", "service": "VerdaForge"}
+    return {"status": "ok", "service": "VerdaForge", "provider_failure_policy": "fail_closed"}
 
 
 @router.get("/api/v1/status")
@@ -43,7 +43,7 @@ async def system_status(
 
     return {
         "app_name": settings.app_name,
-        "branch": "main",
+        "branch": "release/boat-strict",
         "keenable_mode": settings.keenable_mode,
         "active_llm_provider": settings.active_llm_provider,
         "active_llm_models": {"fast": fast_model, "strong": strong_model},

@@ -15,10 +15,9 @@ from typing import Any, Literal
 
 from app.clients.huggingface import HuggingFaceClient
 from app.clients.keenable import FetchedPage, KeenableClient, SearchResult
-from app.clients.llm import LLMClient, LLMError
+from app.clients.llm import LLMClient
 from app.pipeline.prompts import (
     KIMI_REAL_DATA_EXTRACT_SYSTEM,
-    KIMI_SYNTHETIC_LAST_RESORT_SYSTEM,
 )
 from app.schemas import (
     CuratedSource,
@@ -454,6 +453,8 @@ class DataCurator:
         hf_row_coros = [self._hf.fetch_real_rows(ref.dataset_id, limit=15) for ref in hf_refs[:2]]
         fetched_pages, *hf_row_lists = await asyncio.gather(fetch_coro, *hf_row_coros)
 
+        if any(not page.ok for page in fetched_pages):
+            raise ValueError("Keenable could not fetch the requested sources.")
         curated_sources: list[CuratedSource] = []
         fetched_by_url = {p.url: p for p in fetched_pages}
         for res in all_search[:self._max_pages]:
@@ -519,24 +520,7 @@ class DataCurator:
                 row.id = f"kn_{accepted_web:03d}"
                 real_combined.append(row)
 
-        # Tier 3: Synthetic LAST RESORT ONLY if total real data < min_viable_count
-        synthetic_samples: list[DatasetSample] = []
-        if not real_combined:
-            raise ValueError("Insufficient real source examples to ground training.")
-        shortfall = max(0, self._min_viable_count - len(real_combined))
-        if shortfall > 0:
-            await _emit(
-                88.0,
-                4,
-                f"Real data count ({len(real_combined)}) below minimum viable ({self._min_viable_count}); generating {shortfall} last-resort fallback pairs...",
-            )
-            synthetic_samples = await self._generate_last_resort_synthetic(
-                task_spec=task_spec,
-                confirmed_io=confirmed_io,
-                count=shortfall,
-            )
-
-        all_samples = _split_train_val([*real_combined, *synthetic_samples])
+        all_samples = _split_train_val(real_combined)
         all_samples = [s for s in all_samples if _valid_sample(s, task_spec.output_format == "json")]
         if len(all_samples) < self._min_viable_count:
             raise ValueError("Insufficient unique, format-valid examples for training.")
@@ -567,24 +551,16 @@ class DataCurator:
     async def _safe_keenable_search(
         self, query: str, *, session_id: str | None
     ) -> list[SearchResult]:
-        try:
-            return await self._keenable.search(
-                query, max_results=8, snippet_max_length=1200, session_id=session_id
-            )
-        except Exception as exc:
-            logger.warning("Keenable search skipped for %r: %s", query, exc)
-            return []
+        return await self._keenable.search(
+            query, max_results=8, snippet_max_length=1200, session_id=session_id
+        )
 
     async def _safe_keenable_fetch(
         self, urls: list[str], *, session_id: str | None
     ) -> list[FetchedPage]:
         if not urls:
             return []
-        try:
-            return await self._keenable.fetch(urls, max_chars=12000, session_id=session_id)
-        except Exception as exc:
-            logger.warning("Keenable fetch skipped: %s", exc)
-            return [FetchedPage(url=url, title="", content="", error_code="batch_failed") for url in urls]
+        return await self._keenable.fetch(urls, max_chars=12000, session_id=session_id)
 
     async def _extract_real_keenable_pairs(
         self,
@@ -598,117 +574,45 @@ class DataCurator:
             return []
 
         extracted: list[DatasetSample] = []
-        if self._llm.resolve_provider() != "heuristic":
-            try:
-                io_ref = [
-                    {"input": p.input_text[:240], "output": p.output_text[:240]}
-                    for p in confirmed_io[:3]
-                ]
-                passage_block = "\n".join(
-                    f"- [{url}] {txt}" for txt, url in passages[:16]
+        io_ref = [
+            {"input": p.input_text[:240], "output": p.output_text[:240]}
+            for p in confirmed_io[:3]
+        ]
+        passage_block = "\n".join(
+            f"- [{url}] {txt}" for txt, url in passages[:16]
+        )
+        prompt = (
+            f"Task: {task_spec.title} ({task_spec.domain}, format={task_spec.output_format})\n"
+            f"System Prompt: {task_spec.system_prompt}\n"
+            f"User-Confirmed Sample Input -> Output Format:\n{json.dumps(io_ref, ensure_ascii=False)}\n\n"
+            f"Fetched REAL Keenable Web Passages:\n{passage_block}\n\n"
+            f"Extract up to {limit} real training pairs grounded directly in these passages."
+        )
+        resp = await self._llm.complete_json(
+            system_prompt=KIMI_REAL_DATA_EXTRACT_SYSTEM,
+            user_prompt=prompt,
+            tier="fast",
+            max_tokens=3600,
+        )
+        for idx, item in enumerate(resp.get("pairs") or [], start=1):
+            if not isinstance(item, dict):
+                continue
+            u = str(item.get("user") or "").strip()
+            a = item.get("assistant")
+            a_str = json.dumps(a, ensure_ascii=False) if isinstance(a, (dict, list)) else str(a or "").strip()
+            src = str(item.get("source_url") or "")
+            quote = " ".join(str(item.get("evidence") or "").split())
+            if u and a_str and quote and any(url == src and quote in text for text, url in passages):
+                extracted.append(
+                    DatasetSample(
+                        id=f"kn_{idx:03d}",
+                        system=task_spec.system_prompt,
+                        user=u,
+                        assistant=a_str,
+                        source="keenable_real",
+                        source_url=src,
+                        source_excerpt=quote,
+                        split="train",
+                    )
                 )
-                prompt = (
-                    f"Task: {task_spec.title} ({task_spec.domain}, format={task_spec.output_format})\n"
-                    f"System Prompt: {task_spec.system_prompt}\n"
-                    f"User-Confirmed Sample Input -> Output Format:\n{json.dumps(io_ref, ensure_ascii=False)}\n\n"
-                    f"Fetched REAL Keenable Web Passages:\n{passage_block}\n\n"
-                    f"Extract up to {limit} real training pairs grounded directly in these passages."
-                )
-                resp = await self._llm.complete_json(
-                    system_prompt=KIMI_REAL_DATA_EXTRACT_SYSTEM,
-                    user_prompt=prompt,
-                    tier="fast",
-                    max_tokens=3600,
-                )
-                for idx, item in enumerate(resp.get("pairs") or [], start=1):
-                    if not isinstance(item, dict):
-                        continue
-                    u = str(item.get("user") or "").strip()
-                    a = item.get("assistant")
-                    a_str = json.dumps(a, ensure_ascii=False) if isinstance(a, (dict, list)) else str(a or "").strip()
-                    src = str(item.get("source_url") or "")
-                    quote = " ".join(str(item.get("evidence") or "").split())
-                    if u and a_str and quote and any(url == src and quote in text for text, url in passages):
-                        extracted.append(
-                            DatasetSample(
-                                id=f"kn_{idx:03d}",
-                                system=task_spec.system_prompt,
-                                user=u,
-                                assistant=a_str,
-                                source="keenable_real",
-                                source_url=src,
-                                source_excerpt=quote,
-                                split="train",
-                            )
-                        )
-            except LLMError as exc:
-                logger.info("Kimi Keenable extraction fallback: %s", exc)
-
         return extracted[:limit]
-
-    async def _generate_last_resort_synthetic(
-        self,
-        *,
-        task_spec: TaskSpec,
-        confirmed_io: list[SampleIOPair],
-        count: int,
-    ) -> list[DatasetSample]:
-        samples: list[DatasetSample] = []
-        if self._llm.resolve_provider() != "heuristic":
-            try:
-                io_ref = [
-                    {"input": p.input_text[:240], "output": p.output_text[:240]}
-                    for p in confirmed_io[:3]
-                ]
-                prompt = (
-                    f"Task: {task_spec.title} ({task_spec.domain}, output={task_spec.output_format})\n"
-                    f"Confirmed Format:\n{json.dumps(io_ref, ensure_ascii=False)}\n"
-                    f"Generate exactly {count} minimal last-resort training examples."
-                )
-                resp = await self._llm.complete_json(
-                    system_prompt=KIMI_SYNTHETIC_LAST_RESORT_SYSTEM,
-                    user_prompt=prompt,
-                    tier="fast",
-                    max_tokens=3072,
-                )
-                for idx, item in enumerate(resp.get("pairs") or [], start=1):
-                    if not isinstance(item, dict):
-                        continue
-                    u = str(item.get("user") or "").strip()
-                    a = item.get("assistant")
-                    a_str = json.dumps(a, ensure_ascii=False) if isinstance(a, (dict, list)) else str(a or "").strip()
-                    if u and a_str:
-                        samples.append(
-                            DatasetSample(
-                                id=f"syn_{idx:03d}",
-                                system=task_spec.system_prompt,
-                                user=u,
-                                assistant=a_str,
-                                source="synthetic_fallback",
-                                split="train",
-                            )
-                        )
-            except LLMError as exc:
-                logger.info("Last-resort synthetic LLM fallback: %s", exc)
-
-        labels = task_spec.target_labels or ["primary", "secondary", "urgent"]
-        while len(samples) < count:
-            idx = len(samples) + 1
-            lbl = labels[idx % len(labels)]
-            u_txt = f"{task_spec.domain} edge-case inquiry #{idx} requiring {lbl} handling."
-            a_txt = (
-                json.dumps({"category": lbl, "domain": task_spec.domain, "priority": "normal"}, ensure_ascii=False)
-                if task_spec.output_format == "json"
-                else f"Handled under {lbl} policy for {task_spec.domain}."
-            )
-            samples.append(
-                DatasetSample(
-                    id=f"syn_{idx:03d}",
-                    system=task_spec.system_prompt,
-                    user=u_txt,
-                    assistant=a_txt,
-                    source="synthetic_fallback",
-                    split="train",
-                )
-            )
-        return samples[:count]
