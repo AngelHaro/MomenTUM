@@ -52,17 +52,27 @@ async def test_delivery_checkout_and_usage(tmp_path, delivery):
         await store.save_session(session)
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://test.example") as client:
             response = await client.post("/api/v1/sessions/test/checkout", json={"option_id": "lean", "delivery_mode": delivery})
-        assert response.status_code == 200 and response.json()["delivery_mode"] == delivery
-        definition = creem.catalog_product.await_args.args[0]
         if delivery == "hosted":
-            assert definition == hosted_product("lean")
-            assert [p["unit_price"] for p in definition["usage_prices"]] == [0.1, 5000]
+            assert response.status_code == 400
+            assert "coming soon" in response.json()["detail"]
+            creem.create_checkout.assert_not_awaited()
+            # Exercise an existing subscriber through the original billing lifecycle.
+            session.delivery_mode = "hosted"
+            session.selected_option_id = "lean"
+            session.checkout_status = "pending"
+            session.checkout_id = session.subscription_checkout_id = "ch_1"
+            session.checkout_product_id = session.subscription_product_id = "prod_1"
+            session.creem_mode = session.subscription_creem_mode = "test_keyed"
+            await store.save_session(session)
         else:
+            assert response.status_code == 200 and response.json()["delivery_mode"] == delivery
+            definition = creem.catalog_product.await_args.args[0]
             assert definition == training_product("lean")
+            assert definition["price"] == 500
             assert "usage_prices" not in definition
         session = await orch.verify_checkout_and_mark_paid("test")
         assert session.checkout_status == "completed"
-        assert creem.create_checkout.await_count == 1
+        assert creem.create_checkout.await_count == (1 if delivery == "download" else 0)
         if delivery == "download":
             assert not await store.has_hosting_period("test")
             assert await store.pending_usage() == []

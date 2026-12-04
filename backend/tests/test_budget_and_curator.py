@@ -22,7 +22,7 @@ from app.pipeline.pricing import compute_fixed_pricing
 from app.schemas import SeedAudit, UsageProfile
 
 
-@pytest.mark.parametrize(("tier", "price"), [("lean", 50), ("balanced", 100), ("max_accuracy", 200)])
+@pytest.mark.parametrize(("tier", "price"), [("lean", 5), ("balanced", 20), ("max_accuracy", 50)])
 def test_training_price_and_projected_margin(tier: str, price: int) -> None:
     cfg = Settings(platform_margin_pct=0.35, creem_fee_pct=0.039, creem_fee_fixed_usd=0.40)
     usage = UsageProfile(requests_per_day=10000, avg_output_tokens=150)
@@ -57,7 +57,7 @@ def test_one_recommendation_with_fixed_prices(picks):
         kimi_proposals=proposals,
     )
     assert [(o.label, o.pricing.fixed_customer_price_usd) for o in options] == [
-        ("Small", 50), ("Middle", 100), ("Big", 200)
+        ("Small", 5), ("Medium", 20), ("Big", 50)
     ]
     selected = [o.option_id for o in options if o.recommended]
     assert len(selected) == 1

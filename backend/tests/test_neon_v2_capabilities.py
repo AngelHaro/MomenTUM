@@ -415,7 +415,7 @@ async def test_creem_three_account_splits_and_monthly_recurring_subscription(tmp
             # Verify Wizard UI is served at /
             root_html = await client.get("/")
             assert root_html.status_code == 200
-            assert "deploy-verda" in root_html.text
+            assert "Verda hosting (coming soon)" in root_html.text
             assert "download-model" in root_html.text
 
             sess = (

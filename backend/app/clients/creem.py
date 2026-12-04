@@ -22,7 +22,7 @@ class CreemError(Exception):
 
 
 class CreemClient:
-    """Live CREEM client supporting dynamic fixed-price checkouts, keyless test sandboxes, and webhooks."""
+    """Live CREEM client supporting dynamic fixed-price checkouts, and webhooks."""
 
     def __init__(self, settings: Settings, http_client: httpx.AsyncClient | None = None) -> None:
         self._settings = settings
@@ -31,7 +31,6 @@ class CreemClient:
             timeout=httpx.Timeout(20.0, connect=10.0),
             headers={"User-Agent": f"{settings.app_name}/0.2"},
         )
-        self._ephemeral_sandbox_key: str | None = None
 
     async def aclose(self) -> None:
         if self._owns_client:
@@ -39,15 +38,15 @@ class CreemClient:
 
     @property
     def active_api_key(self) -> str:
-        return self._settings.creem_api_key or (self._ephemeral_sandbox_key or "")
+        return self._settings.creem_api_key
 
     @property
     def enabled(self) -> bool:
         return self._settings.creem_enabled and bool(self.active_api_key)
 
     def _base_url(self, *, use_test_sandbox: bool = False) -> str:
-        if use_test_sandbox or (self._ephemeral_sandbox_key and not self._settings.creem_api_key):
-            return "https://test-api.creem.io"
+        if use_test_sandbox:
+            raise CreemError("Only production Creem payments are available.", status_code=400)
         return self._settings.creem_base_url
 
     def _headers(self, api_key: str | None = None) -> dict[str, str]:
@@ -61,30 +60,11 @@ class CreemClient:
         }
 
     async def ensure_live_api_key(self, *, force_test_sandbox: bool = False) -> tuple[str, str]:
-        """Return (api_key, mode). Supports live production key or live CREEM test sandbox."""
-        if not force_test_sandbox and self._settings.creem_api_key:
-            mode = "test_keyed" if self._settings.creem_test_mode else "live_production"
-            return self._settings.creem_api_key, mode
-        if force_test_sandbox and self._settings.creem_sandbox_api_key:
-            return self._settings.creem_sandbox_api_key, "test_sandbox"
-        raise CreemError("A configured Creem key is required for checkout.", status_code=503)
-
-    async def create_keyless_sandbox(self) -> dict[str, Any]:
-        """Provision a live CREEM test sandbox without needing an existing test API key."""
-        resp = await self._http.post(
-            "https://test-api.creem.io/v1/sandboxes",
-            headers={
-                "Content-Type": "application/json",
-                "User-Agent": f"{self._settings.app_name}/0.2",
-            },
-            json={},
-        )
-        if resp.status_code >= 400:
-            raise CreemError(
-                f"CREEM sandbox creation failed ({resp.status_code}): {resp.text[:300]}",
-                status_code=resp.status_code,
-            )
-        return resp.json()
+        if force_test_sandbox:
+            raise CreemError("Only production Creem payments are available.", status_code=400)
+        if not self.active_api_key or self.active_api_key.startswith("creem_test_"):
+            raise CreemError("A production Creem API key is required.", status_code=503)
+        return self.active_api_key, "live_production"
 
     async def create_product(
         self,

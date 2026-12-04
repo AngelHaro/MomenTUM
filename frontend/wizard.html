@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>VerdaForge — Train & Deploy an SLM</title>
+  <title>MomenTUM — Fine-tune a model</title>
   <script>
     try {
       const query = new URLSearchParams(location.search);
@@ -12,8 +12,8 @@
       }
     } catch { /* Storage is optional. */ }
   </script>
-  <link rel="stylesheet" href="/static/wizard.css?v=7eec0b60c7c2">
-  <script type="module" src="/static/wizard.js?v=8eef11802e85"></script>
+  <link rel="stylesheet" href="/static/wizard.css?v=65a9c3fe8162">
+  <script type="module" src="/static/wizard.js?v=dcfd25924fc7"></script>
 </head>
 <body>
   <main class="wizard" aria-label="Train a model">
@@ -23,7 +23,7 @@
         <li><button type="button" data-step="0" aria-current="step"><span>1</span> Describe</button></li>
         <li><button type="button" data-step="1" disabled><span>2</span> Consult</button></li>
         <li><button type="button" data-step="2" disabled><span>3</span> Payment</button></li>
-        <li><button type="button" data-step="3" disabled><span>4</span> Train &amp; Deploy</button></li>
+        <li><button type="button" data-step="3" disabled><span>4</span> Train &amp; Download</button></li>
       </ol>
     </nav>
 
@@ -56,8 +56,16 @@
               <input id="requests-per-day" type="number" min="10" max="50000000" step="1" placeholder="1000" required>
             </div>
           </div>
-          <label for="equipment">If you have your own equipment, what do you have? <span>Optional</span></label>
-          <input id="equipment" maxlength="300" placeholder="A desktop with a graphics card">
+          <label for="equipment">How much compute can you allocate?</label>
+          <select id="equipment" aria-describedby="compute-help">
+            <option value="" selected disabled>Choose your available GPU memory</option>
+            <option>Small · 10 GB GPU memory (1.5B model)</option>
+            <option>Medium · 14 GB GPU memory (3B model)</option>
+            <option>Big · 22 GB GPU memory (7B model)</option>
+            <option value="I don't know" hidden>I don't know</option>
+          </select>
+          <button type="button" class="text-button" id="compute-unknown">I don't know</button>
+          <p class="subtle-line" id="compute-help">Estimated memory for running the downloaded model. Training runs on our GPU.</p>
           <div class="upload">
             <label for="training-data">Training data <span>Optional</span></label>
             <input id="training-data" type="file" accept=".json,.jsonl,.csv,application/json,text/csv">
@@ -98,11 +106,8 @@
           <fieldset id="delivery-choice">
             <legend>How will you use your model?</legend>
             <label><input type="radio" name="delivery" value="download" checked> Download weights</label>
-            <label><input type="radio" name="delivery" value="hosted"> Host on Verda</label>
+            <label><input type="radio" name="delivery" value="hosted" disabled> Host on Verda (coming soon)</label>
           </fieldset>
-          <div class="checkout-toggles">
-            <label class="checkbox-row"><input id="sandbox" type="checkbox" checked> Use Creem test checkout</label>
-          </div>
           <div class="tiers" id="tiers" role="group" aria-label="Payment tiers"></div>
           <footer class="actions">
             <button type="button" class="text-button back" data-back="1"><span aria-hidden="true">←</span> Back</button>
@@ -119,14 +124,6 @@
           <form id="payment-form" autocomplete="off">
             <div class="checkout-links">
               <a class="secondary" id="creem-link" target="_blank" rel="noopener noreferrer">Open Creem training checkout ↗</a>
-              <button type="button" class="secondary" id="sandbox-pay" data-loading="Confirming sandbox…" hidden>Complete test payment</button>
-            </div>
-            <div id="sub-checkout-box" class="sub-box" hidden>
-              <p id="sub-checkout-summary" class="subtle-line"></p>
-              <div class="checkout-links">
-                <a class="secondary" id="creem-sub-link" target="_blank" rel="noopener noreferrer">Open monthly subscription checkout ↗</a>
-                <button type="button" class="text-button" id="sandbox-sub-pay" data-loading="Activating…" hidden>Activate test subscription</button>
-              </div>
             </div>
             <footer class="actions">
               <button type="button" class="text-button back" id="back-to-tiers"><span aria-hidden="true">←</span> Plans</button>
@@ -156,42 +153,7 @@
         <div id="delivery-panel" class="delivery-panel" hidden>
           <div class="delivery-actions">
             <a class="secondary" id="download-model" download>Download model (.zip)</a>
-            <button type="button" class="primary" id="deploy-verda" data-loading="Opening hosting…">Host on Verda <span aria-hidden="true">→</span></button>
-          </div>
-
-          <div id="deployment-card" class="deployment-card" hidden>
-            <div class="deploy-header">
-              <strong>Live Verda API Endpoint</strong>
-              <span id="deploy-status-pill" class="badge">deploying</span>
-            </div>
-            <div class="kv-row">
-              <span>API URL</span>
-              <code id="deploy-api-url"></code>
-              <button type="button" class="copy-btn" data-copy="deploy-api-url">Copy</button>
-            </div>
-            <div class="kv-row">
-              <span>API Key</span>
-              <code id="deploy-api-key"></code>
-              <button type="button" class="copy-btn" data-copy="deploy-api-key">Copy</button>
-            </div>
-            <div class="kv-row">
-              <span>Verda Container</span>
-              <a id="deploy-console-link" class="small-link" target="_blank" rel="noopener noreferrer">Console ↗</a>
-            </div>
-            <pre class="curl-box"><code id="deploy-curl"></code></pre>
-          </div>
-
-          <div id="monthly-sub-card" class="split-card">
-            <div class="deploy-header">
-              <strong id="monthly-title">Monthly Managed Hosting</strong>
-              <span id="monthly-status-pill" class="badge">Not subscribed</span>
-            </div>
-            <p id="monthly-split-note" class="subtle-line"></p>
-            <div class="checkout-links">
-              <a class="secondary" id="step4-sub-link" target="_blank" rel="noopener noreferrer" hidden>Open monthly checkout ↗</a>
-              <button type="button" class="text-button" id="step4-sub-verify" data-loading="Verifying…" hidden>Verify subscription</button>
-              <button type="button" class="text-button" id="step4-sub-sandbox" data-loading="Activating…" hidden>Activate test subscription</button>
-            </div>
+            <button type="button" class="secondary" disabled>Verda hosting (coming soon)</button>
           </div>
         </div>
 

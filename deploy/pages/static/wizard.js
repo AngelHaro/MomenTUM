@@ -19,7 +19,7 @@ const STAGE_HINTS = {
   ],
   approve: [
     [0, "Matching base SLMs & Verda GPUs to your budget…"],
-    [5, "Calculating CREEM splits (Verda · Boat · VerdaForge) & monthly plans…"],
+    [5, "Preparing one-time training prices…"],
     [11, "Finalizing 3 fixed-price quotes…"],
   ],
   chat: [
@@ -29,8 +29,6 @@ const STAGE_HINTS = {
   checkout: [[0, "Creating CREEM checkout & attaching 3-way revenue split…"]],
   verify: [[0, "Checking payment status with CREEM…"]],
   train: [[0, "Starting strict real-data curation & acquiring Verda GPU…"]],
-  deploy: [[0, "Provisioning Verda Serverless vLLM container & API key…"]],
-  subscribe: [[0, "Creating recurring monthly CREEM subscription & split…"]],
 };
 
 function rememberSession(id) {
@@ -253,7 +251,7 @@ function renderSplitCard(option) {
   for (const [who, acct, usd, pct] of [
     ["Verda Compute", sp.verda_account, sp.verda_amount_usd, sp.verda_pct],
     ["Boat Cloud", sp.boat_account, sp.boat_amount_usd, sp.boat_pct],
-    ["VerdaForge (Us)", sp.us_account, sp.us_amount_usd, sp.us_pct],
+    ["MomenTUM", sp.us_account, sp.us_amount_usd, sp.us_pct],
   ]) {
     const pill = document.createElement("div");
     pill.className = "split-pill";
@@ -274,7 +272,7 @@ function chosenDelivery() {
 }
 
 function showTiers(options, picked = session.selected_option_id) {
-  const dailyRequests = Number(brief?.requestsPerDay || session?.request?.usage?.requests_per_day || 1000);
+
   $("tiers").replaceChildren(
     ...options.map((option) => {
       const label = document.createElement("label");
@@ -300,14 +298,10 @@ function showTiers(options, picked = session.selected_option_id) {
 
       const details = document.createElement("ul");
       details.className = "tier-details";
-      const rate = option.request_price_usd;
-      const hosted = chosenDelivery() === "hosted";
-      const estimate = Math.max(1, rate * dailyRequests * 30);
       for (const text of [
         `Train ${option.model_id} on Verda ${option.training_gpu}`,
-        ...(option.recommended ? [option.tradeoffs] : []),
-        hosted ? `$0 today. First invoice after 30 days: ${money.format(option.pricing.fixed_customer_price_usd)} once for completed training, plus hosting. Later invoices: hosting only.` : "Pay once at checkout.",
-        hosted ? `$${rate.toFixed(3)} per successful API request ($1 monthly minimum) · estimated ${money.format(estimate)}/month at ${dailyRequests.toLocaleString()} requests/day` : "Download the trained weights. No hosting charges.",
+        ...(option.recommended && !/host|deploy|serverless/i.test(option.tradeoffs) ? [option.tradeoffs] : []),
+        "Pay once and download your trained weights.",
       ]) {
         const item = document.createElement("li");
         item.textContent = text;
@@ -330,57 +324,6 @@ function showTiers(options, picked = session.selected_option_id) {
   showCheckout(false);
 }
 
-function renderMonthlyCard() {
-  const option = selectedOption();
-  if (!option || !session) return;
-  const downloadOnly = session.delivery_mode === "download";
-  $("monthly-sub-card").hidden = downloadOnly;
-  $("deploy-verda").hidden = downloadOnly;
-  if (downloadOnly) return;
-  if (session.delivery_mode === "hosted") {
-    const estimate = Math.max(1, session.request.usage.requests_per_day * 30 * option.request_price_usd);
-    $("monthly-title").textContent = `Metered hosting · estimated ${money.format(estimate)}/month`;
-    $("monthly-split-note").textContent = `$${option.request_price_usd.toFixed(3)} per successful request, $1 monthly minimum. API pauses at ${session.subscription_request_limit.toLocaleString()} requests per cycle.`;
-    $("monthly-status-pill").textContent = session.subscription_status;
-    $("deploy-verda").textContent = "Deploy hosted model";
-    for (const id of ["step4-sub-link", "step4-sub-verify", "step4-sub-sandbox"]) $(id).hidden = true;
-    return;
-  }
-  const monthlyUsd =
-    session.subscription_monthly_usd ||
-    option.pricing.monthly_subscription_price_usd ||
-    option.pricing.estimated_monthly_inference_usd;
-  const estimated = session.request.usage.requests_per_day * 30;
-  const limit = session.subscription_request_limit || estimated * 1.2;
-  $("monthly-title").textContent = `Verda hosting · ${money.format(monthlyUsd)}/month`;
-  $("monthly-split-note").textContent = `Estimated ${estimated.toLocaleString()} requests per month. API access pauses after ${limit.toLocaleString()} successful requests until the next paid billing period. No overage fees.`;
-  const st = session.subscription_status || "none";
-  $("monthly-status-pill").textContent =
-    st === "active" ? "Active subscription" : st === "pending" ? "Checkout pending" : "Optional";
-  $("deploy-verda").textContent = st === "active" ? "Deploy paid model" : `Host on Verda · ${money.format(monthlyUsd)}/month`;
-  $("step4-sub-link").hidden = st !== "pending" || !session.subscription_checkout_url;
-  $("step4-sub-link").href = session.subscription_checkout_url || "";
-  $("step4-sub-verify").hidden = st !== "pending";
-  $("step4-sub-sandbox").hidden = st !== "pending" || session.subscription_creem_mode !== "test_sandbox";
-}
-
-function renderDeployment(dep) {
-  if (!dep) {
-    $("deployment-card").hidden = true;
-    return;
-  }
-  $("deployment-card").hidden = false;
-  $("deploy-status-pill").textContent = dep.status || "deploying";
-  $("deploy-api-url").textContent = dep.chat_completions_url;
-  $("deploy-api-key").textContent = dep.api_key;
-  $("deploy-console-link").href = dep.verda_console_url;
-  $("deploy-curl").textContent =
-    `curl -X POST "${dep.chat_completions_url}" \\\n` +
-    `  -H "Authorization: Bearer ${dep.api_key}" \\\n` +
-    `  -H "Content-Type: application/json" \\\n` +
-    `  -d '{"model":"${dep.model_name}","messages":[{"role":"user","content":"Test sample request"}]}'`;
-}
-
 function renderSession() {
   rememberSession(session.session_id);
   showExamples();
@@ -390,9 +333,6 @@ function renderSession() {
   $("revise").hidden = Boolean(session.checkout_id && session.checkout_status === "completed");
   toggleEdits(false);
 
-  if (session.delivery_mode) {
-    $("delivery-choice").querySelector(`input[value="${session.delivery_mode}"]`).checked = true;
-  }
   if (session.options?.length) showTiers(session.options);
   if (session.checkout_id) {
     const option = selectedOption();
@@ -400,32 +340,17 @@ function renderSession() {
     if (session.delivery_mode) {
       $("split-card").hidden = true;
       $("price").textContent = session.delivery_mode === "hosted"
-        ? `$0 today. First invoice after 30 days: ${money.format(option.pricing.fixed_customer_price_usd)} for completed training plus hosting`
+        ? `$0 today. First invoice after 30 days: ${money.format(option.pricing.fixed_customer_price_usd)} for completed training (Verda hosting is coming soon)`
         : `${money.format(option.pricing.fixed_customer_price_usd)} one time`;
     } else {
       renderSplitCard(option);
     }
     $("creem-link").href = session.checkout_url || "";
-    $("creem-link").hidden = session.checkout_status !== "pending" || !session.checkout_url;
-    $("sandbox-pay").hidden =
-      session.checkout_status !== "pending" || session.creem_mode !== "test_sandbox";
-    $("sandbox").checked = session.creem_mode === "test_sandbox";
+    $("creem-link").hidden = session.creem_mode !== "live_production" || session.delivery_mode === "hosted" || session.checkout_status !== "pending" || !session.checkout_url;
 
-    const hasSub = !session.delivery_mode && Boolean(session.subscription_checkout_id);
-    $("sub-checkout-box").hidden = !hasSub;
-    if (hasSub) {
-      $("sub-checkout-summary").textContent =
-        session.subscription_status === "active"
-          ? `Monthly hosting active (${money.format(session.subscription_monthly_usd)}/mo)`
-          : `Monthly hosting subscription: ${money.format(session.subscription_monthly_usd)}/mo (${session.subscription_status})`;
-      $("creem-sub-link").href = session.subscription_checkout_url || "";
-      $("creem-sub-link").hidden = session.subscription_status !== "pending";
-      $("sandbox-sub-pay").hidden =
-        session.subscription_status !== "pending" || session.subscription_creem_mode !== "test_sandbox";
-    }
-    showCheckout(session.checkout_status !== "expired");
+
+    showCheckout(session.creem_mode === "live_production" && session.checkout_status !== "expired");
   }
-  renderMonthlyCard();
   updateNavigation();
 }
 
@@ -478,14 +403,13 @@ function applyRunState(run) {
     showProgress(100, run.progress?.status_text || "Training complete");
     $("train").hidden = true;
     $("delivery-panel").hidden = false;
-    renderMonthlyCard();
     if (run.artifact_ready) {
       $("download-model").hidden = false;
       $("download-model").href = apiUrl(`/api/v1/runs/${encodeURIComponent(run.run_id)}/download`);
     } else {
       $("download-model").hidden = true;
     }
-    if (run.deployment) renderDeployment(run.deployment);
+
   }
 }
 
@@ -543,6 +467,11 @@ steps.forEach((button, index) => button.addEventListener("click", () => goTo(ind
 document.querySelectorAll("[data-back]").forEach((button) => {
   button.addEventListener("click", () => goTo(Number(button.dataset.back)));
 });
+$("compute-unknown").addEventListener("click", () => {
+  $("equipment").value = "I don't know";
+  updateNavigation();
+});
+
 for (const id of ["task", "equipment", "inference-budget", "requests-per-day", "training-data"]) {
   $(id).addEventListener("input", updateNavigation);
 }
@@ -566,7 +495,7 @@ $("fill-demo").addEventListener("click", () => {
     "Classify e-commerce customer support emails about returns, damaged items, late deliveries, and chargebacks into strict JSON with intent, priority (low|medium|high|urgent), and recommended_action.";
   $("inference-budget").value = "35";
   $("requests-per-day").value = "2500";
-  $("equipment").value = "None — host on Verda";
+  $("equipment").value = "I don't know";
   updateNavigation();
 });
 
@@ -588,7 +517,7 @@ $("brief-form").addEventListener("submit", (event) => {
           usage: {
             requests_per_day: Number(draft.requestsPerDay),
             inference_budget_usd_per_month: Number(draft.inferenceBudget),
-            own_compute_notes: draft.equipment || "None — host on Verda",
+            own_compute_notes: draft.equipment || "I don't know",
           },
           seed_data: seed ?? (brief && !brief.trainingFile ? saved?.seed_data : null),
           seed_data_format: "auto",
@@ -599,7 +528,7 @@ $("brief-form").addEventListener("submit", (event) => {
         url.search = new URLSearchParams({ session_id: session.session_id });
         history.replaceState(null, "", url);
         $("delivery-panel").hidden = true;
-        $("deployment-card").hidden = true;
+
         $("train").hidden = false;
         $("train").disabled = false;
         $("train").textContent = "Train";
@@ -657,7 +586,7 @@ $("delivery-choice").addEventListener("change", () => {
   showTiers(session.options, picked);
 });
 
-// Step 3: Checkout, Sandbox Confirm & Payment Verification
+// Step 3: Checkout and payment verification
 $("open-checkout").addEventListener("click", () =>
   action(
     "payment",
@@ -665,23 +594,21 @@ $("open-checkout").addEventListener("click", () =>
       if (session.checkout_status === "completed") return goTo(3);
       const picked = $("tiers").querySelector("input:checked")?.value;
       if (!picked) throw new Error("Choose a plan to continue.");
-      const sandbox = $("sandbox").checked;
       if (
         session.checkout_status !== "pending" ||
         picked !== session.selected_option_id ||
         chosenDelivery() !== session.delivery_mode ||
-        sandbox !== (session.creem_mode === "test_sandbox")
+        session.creem_mode !== "live_production"
       ) {
         session = await request(sessionPath() + "/checkout", {
           option_id: picked,
           delivery_mode: chosenDelivery(),
-          use_test_sandbox: sandbox,
         });
       }
       if (session.delivery_mode !== chosenDelivery() || session.selected_option_id !== picked) {
         throw new Error("Checkout could not confirm your delivery choice. Please try again.");
       }
-      if (!session.checkout_url) throw new Error("Creem did not return a checkout link. Please try again.");
+      if (session.creem_mode !== "live_production" || !session.checkout_url) throw new Error("Creem did not return a checkout link. Please try again.");
       rememberSession(session.session_id);
       location.assign(session.checkout_url);
     },
@@ -712,35 +639,6 @@ $("payment-form").addEventListener("submit", (event) => {
   action("payment", verifyPayment, $("pay"), "verify");
 });
 
-$("sandbox-pay").addEventListener("click", () =>
-  action(
-    "payment",
-    async () => {
-      session = await request(sessionPath() + "/sandbox-confirm?kind=training", {});
-      renderSession();
-      if (session.checkout_status === "completed") {
-        goTo(3);
-        await startOrResumeTraining();
-      }
-    },
-    $("sandbox-pay"),
-    "verify",
-  ),
-);
-
-$("sandbox-sub-pay").addEventListener("click", () =>
-  action(
-    "payment",
-    async () => {
-      session = await request(sessionPath() + "/sandbox-confirm?kind=subscription", {});
-      renderSession();
-    },
-    $("sandbox-sub-pay"),
-    "verify",
-  ),
-);
-
-// Step 4: Train, Push to Verda, and Monthly Subscription
 async function startOrResumeTraining(retryRunId = null) {
   $("train").hidden = true;
   showError("train");
@@ -765,59 +663,6 @@ async function startOrResumeTraining(retryRunId = null) {
 $("train").addEventListener("click", () => startOrResumeTraining(
   currentRun?.status === "failed" ? currentRun.run_id : null
 ));
-
-async function deployPaidModel(runId) {
-  const dep = await request(`runs/${encodeURIComponent(runId)}/deploy`, {
-    min_replicas: 0, max_replicas: 2, is_spot: true,
-  });
-  renderDeployment(dep);
-}
-
-$("deploy-verda").addEventListener("click", () =>
-  action(
-    "train",
-    async () => {
-      const runId = currentRun?.run_id || session?.run_id;
-      if (!runId) throw new Error("Train a model before deploying to Verda.");
-      if (session.delivery_mode !== "hosted" && session.subscription_status !== "active") {
-        session = await request(sessionPath() + "/subscribe", {option_id: session.selected_option_id});
-        rememberSession(session.session_id);
-        renderMonthlyCard();
-        if (session.subscription_status !== "active") {
-          if (session.subscription_checkout_url) location.assign(session.subscription_checkout_url);
-          return;
-        }
-      }
-      await deployPaidModel(runId);
-    },
-    $("deploy-verda"),
-    "deploy",
-  ),
-);
-
-$("step4-sub-verify").addEventListener("click", () =>
-  action(
-    "train",
-    async () => {
-      session = await request(sessionPath() + "/subscribe/status");
-      renderMonthlyCard();
-    },
-    $("step4-sub-verify"),
-    "verify",
-  ),
-);
-
-$("step4-sub-sandbox").addEventListener("click", () =>
-  action(
-    "train",
-    async () => {
-      session = await request(sessionPath() + "/sandbox-confirm?kind=subscription", {});
-      renderMonthlyCard();
-    },
-    $("step4-sub-sandbox"),
-    "verify",
-  ),
-);
 
 // Provider status is optional. A slow provider must never delay checkout recovery.
 (async function loadWarmStatus() {
@@ -868,7 +713,13 @@ $("step4-sub-sandbox").addEventListener("click", () =>
         if (params.has("sub_paid")) resumeUrl.searchParams.set("sub_paid", "1");
         history.replaceState(null, "", resumeUrl);
         $("task").value = session.request.prompt;
-        $("equipment").value = session.request.usage.own_compute_notes;
+        const equipment = $("equipment");
+        const savedCompute = session.request.usage.own_compute_notes;
+        if (savedCompute && !Array.from(equipment.options).some(option => option.value === savedCompute)
+            && !/host on verda/i.test(savedCompute)) {
+          equipment.add(new Option(savedCompute, savedCompute));
+        }
+        equipment.value = /host on verda/i.test(savedCompute) ? "I don't know" : savedCompute || "";
         $("requests-per-day").value = session.request.usage.requests_per_day;
         $("inference-budget").value = session.request.usage.inference_budget_usd_per_month ?? "50";
         brief = readBrief();
@@ -888,19 +739,7 @@ $("step4-sub-sandbox").addEventListener("click", () =>
             showError("payment", error.message);
           }
         }
-        if (session.run_id && params.has("sub_paid")) {
-          try {
-            session = await request(sessionPath() + "/subscribe/status");
-            renderMonthlyCard();
-            if (session.subscription_status === "active") {
-              await deployPaidModel(session.run_id);
-              resumeUrl.searchParams.delete("sub_paid");
-              history.replaceState(null, "", resumeUrl);
-            }
-          } catch (error) {
-            showError("train", error.message);
-          }
-        }
+
       },
       null,
       "verify",

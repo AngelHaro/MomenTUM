@@ -195,7 +195,7 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path, scenario: s
                 json={"option_id": "balanced", "use_test_sandbox": True},
             )
             assert chk_resp.status_code == 200
-            assert json.loads(product_route.calls.last.request.content)["price"] == 10000
+            assert json.loads(product_route.calls.last.request.content)["price"] == 2000
             assert chk_resp.json()["checkout_id"] == "chk_vf_999"
 
             body = json.dumps({"eventType":"checkout.completed","object":{"id":"chk_vf_999","metadata":{"session_id":sid}}}).encode()
