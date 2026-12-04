@@ -369,11 +369,12 @@ class KimiPlannerAgent:
             tier="strong",
             max_tokens=3600,
         )
-        session.task_spec = self._parse_task_spec(raw.get("task_spec"))
-        parsed_io = self._parse_sample_io(raw.get("sample_io_pairs"))
-        if len(parsed_io) != 3:
-            raise LLMError("Kimi must supply three examples.")
-        session.sample_io_pairs = parsed_io
+        if not should_confirm:
+            session.task_spec = self._parse_task_spec(raw.get("task_spec"))
+            parsed_io = self._parse_sample_io(raw.get("sample_io_pairs"))
+            if len(parsed_io) != 3:
+                raise LLMError("Kimi must supply three examples.")
+            session.sample_io_pairs = parsed_io
         if raw.get("io_confirmed") is True or should_confirm:
             should_confirm = True
         if isinstance(raw.get("option_proposals"), list):
