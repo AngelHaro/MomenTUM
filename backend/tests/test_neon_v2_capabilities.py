@@ -20,6 +20,8 @@ import httpx
 import pytest
 import respx
 
+from .intake_fixture import register_inference_response
+
 from app.clients.verda_cloud import VERDA_GPU_CATALOG, VerdaCloudClient
 from app.config import Settings
 from app.main import create_app
@@ -133,7 +135,9 @@ async def test_same_gpu_warm_worker_reused_across_retrain_and_consecutive_runs(t
     cfg = Settings(
         database_path=str(tmp_path / "vf.db"),
         runs_dir=str(tmp_path / "runs"),
-        llm_provider="heuristic",
+        verda_inference_api_key="fixture",
+        llm_provider="verda",
+        verda_inference_base_url="https://inference.test/v1",
         verda_client_id="cid",
         verda_client_secret="sec",
         verda_sfs_volume_id="vol_sfs_1",
@@ -141,6 +145,7 @@ async def test_same_gpu_warm_worker_reused_across_retrain_and_consecutive_runs(t
         verda_poll_interval_seconds=0.05,
         verda_keep_warm_seconds=1800,
     )
+    register_inference_response()
     app = create_app(settings=cfg)
 
     import json
@@ -395,11 +400,13 @@ async def test_creem_three_account_splits_and_monthly_recurring_subscription(tmp
         verda_inference_api_key="fixture", creem_test_mode=True, creem_api_key="", creem_webhook_secret="fixture-secret",
         database_path=str(tmp_path / "splits.db"),
         runs_dir=str(tmp_path / "runs"),
-        llm_provider="heuristic",
+        llm_provider="verda",
+        verda_inference_base_url="https://inference.test/v1",
         creem_verda_recipient="settlements@verda.com",
         creem_boat_recipient="settlements@boat.dev",
         creem_us_account_label="VerdaForge (Merchant)",
     )
+    register_inference_response()
     app = create_app(settings=cfg)
 
     async with app.router.lifespan_context(app):

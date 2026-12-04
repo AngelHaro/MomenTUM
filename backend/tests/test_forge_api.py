@@ -14,6 +14,8 @@ import httpx
 import pytest
 import respx
 
+from .intake_fixture import register_inference_response
+
 from app.config import Settings
 from app.main import create_app
 from app.pipeline.hosting_usage import InvoiceLine, reconcile
@@ -113,7 +115,8 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path, scenario: s
         creem_webhook_secret="fixture-secret",
         database_path=str(tmp_path / "verdaforge.db"),
         runs_dir=str(tmp_path / "runs"),
-        llm_provider="heuristic",
+        llm_provider="verda",
+        verda_inference_base_url="https://inference.test/v1",
         verda_client_id="cid_test",
         verda_client_secret="csec_test",
         verda_inference_api_key="dc_test_inf",
@@ -122,6 +125,7 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path, scenario: s
         verda_poll_interval_seconds=0.05,
         public_base_url="https://boat-demo.example.com",
     )
+    register_inference_response()
     app = create_app(settings=cfg)
 
     async with app.router.lifespan_context(app):

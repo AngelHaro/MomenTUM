@@ -59,6 +59,7 @@ async def deploy(repo_url: str, branch: str, name: str, port: int, ttl_seconds: 
         runtime_env = {
             "PYTHONPATH": "/home/user/MomenTUM/backend",
             "PUBLIC_BASE_URL": public_url,
+            "FRONTEND_BASE_URL": settings.frontend_base_url,
             "LLM_PROVIDER": settings.llm_provider,
             "VERDA_CLIENT_ID": settings.verda_client_id,
             "VERDA_CLIENT_SECRET": settings.verda_client_secret,
@@ -79,6 +80,7 @@ async def deploy(repo_url: str, branch: str, name: str, port: int, ttl_seconds: 
             "CREEM_ENABLED": str(settings.creem_enabled).lower(),
             "CREEM_TEST_MODE": str(settings.creem_test_mode).lower(),
             "CREEM_API_KEY": settings.creem_api_key,
+            "CREEM_SANDBOX_API_KEY": settings.creem_sandbox_api_key,
             "CREEM_WEBHOOK_SECRET": settings.creem_webhook_secret,
             "CREEM_ENABLE_SPLITS": str(settings.creem_enable_splits).lower(),
             "CREEM_VERDA_RECIPIENT": settings.creem_verda_recipient,

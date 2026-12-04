@@ -15,7 +15,7 @@ from typing import Any, Literal
 
 from app.clients.huggingface import HuggingFaceClient
 from app.clients.keenable import FetchedPage, KeenableClient, SearchResult
-from app.clients.llm import LLMOutputError, LLMClient
+from app.clients.llm import LLMClient, LLMError, LLMOutputError
 from app.pipeline.prompts import (
     KIMI_REAL_DATA_EXTRACT_SYSTEM,
 )
@@ -510,8 +510,6 @@ class DataCurator:
         hf_row_coros = [self._hf.fetch_real_rows(ref.dataset_id, limit=15) for ref in hf_refs[:2]]
         fetched_pages, *hf_row_lists = await asyncio.gather(fetch_coro, *hf_row_coros)
 
-        if any(not page.ok for page in fetched_pages):
-            raise ValueError("Keenable could not fetch the requested sources.")
         curated_sources: list[CuratedSource] = []
         fetched_by_url = {p.url: p for p in fetched_pages}
         for res in all_search[:self._max_pages]:
@@ -561,26 +559,62 @@ class DataCurator:
                                           if verified(s)])
         seen_inputs = {" ".join(s.user.casefold().split()) for s in real_combined}
         accepted_web = 0
-        for start in range(0, len(passages), 6):
-            remaining = max(target_samples, self._min_viable_count) - len(real_combined)
-            if remaining <= 0:
+        async def collect_passages(passages: list[tuple[str, str]]) -> None:
+            nonlocal accepted_web
+            for start in range(0, len(passages), 6):
+                remaining = max(target_samples, self._min_viable_count) - len(real_combined)
+                if remaining <= 0:
+                    break
+                rows = await self._extract_web_batch(
+                    task_spec=task_spec, confirmed_io=confirmed_io,
+                    passages=passages[start:start + 6], limit=min(remaining, 6))
+                for row in rows:
+                    key = " ".join(row.user.casefold().split())
+                    if key in seen_inputs or not verified(row):
+                        continue
+                    seen_inputs.add(key)
+                    accepted_web += 1
+                    row.id = f"kn_{accepted_web:03d}"
+                    real_combined.append(row)
+
+        await collect_passages(passages)
+        fetched_urls = set(top_urls)
+        for angle in ("case studies with worked examples", "practical scenarios and answers"):
+            if len(real_combined) >= self._min_viable_count or not self._max_pages or not self._max_queries:
                 break
-            rows = await self._extract_web_batch(
-                task_spec=task_spec, confirmed_io=confirmed_io,
-                passages=passages[start:start + 6], limit=min(remaining, 6))
-            for row in rows:
-                key = " ".join(row.user.casefold().split())
-                if key in seen_inputs or not verified(row):
-                    continue
-                seen_inputs.add(key)
-                accepted_web += 1
-                row.id = f"kn_{accepted_web:03d}"
-                real_combined.append(row)
+            await _emit(80.0, 15, f"Keeping {len(real_combined)} verified examples and looking for more sources…")
+            hits = await search(f"{task_spec.domain} {task_spec.title} {angle}")
+            batch = []
+            for hit in [*all_search, *hits]:
+                if hit.url and hit.url not in fetched_urls:
+                    batch.append(hit)
+                    fetched_urls.add(hit.url)
+                    if len(batch) >= self._max_pages:
+                        break
+            for offset in range(0, len(batch), 8):
+                group = batch[offset:offset + 8]
+                pages = await self._safe_keenable_fetch([hit.url for hit in group], session_id=session_id)
+                fetched_pages.extend(pages)
+                by_url = {page.url: page for page in pages}
+                for hit in group:
+                    page = by_url.get(hit.url)
+                    curated_sources.append(CuratedSource(title=hit.title[:120], url=hit.url,
+                        snippet=hit.snippet[:260], chars_fetched=page.total_chars if page and page.ok else len(hit.snippet),
+                        provider="keenable"))
+                await collect_passages(_extract_web_passages(pages, group))
+                if len(real_combined) >= self._min_viable_count:
+                    break
+
 
         all_samples = _split_train_val(real_combined)
         all_samples = [s for s in all_samples if verified(s)]
+        # Reserve at least four examples each for training and held-out validation on a reduced dataset.
+        if len(all_samples) < min(8, self._min_viable_count):
+            raise ValueError(f"Insufficient real source examples after broadening the search ({len(all_samples)} usable). Add more labeled examples to the brief.")
+        reduced_note = ""
         if len(all_samples) < self._min_viable_count:
-            raise ValueError(f"Insufficient real source examples: {len(all_samples)} format-valid rows; {self._min_viable_count} required ({rejected_format} rejected for format).")
+            reduced_note = f" Continuing with {len(all_samples)} verified examples after additional searches; the smaller validation set makes accuracy less certain."
+            await _emit(95.0, 0, reduced_note.strip())
         prov = _build_provenance(
             all_samples,
             skipped_keenable=False,
@@ -588,7 +622,7 @@ class DataCurator:
                 f"Strict real-data hierarchy applied: {sum(1 for s in all_samples if s.source == 'user_seed')} user seed, "
                 f"{sum(1 for s in all_samples if s.source == 'keenable_real')} Keenable real web, "
                 f"{sum(1 for s in all_samples if s.source == 'hf_real')} Hugging Face real rows, "
-                f"{sum(1 for s in all_samples if s.source == 'synthetic_fallback')} last-resort synthetic."
+                f"{sum(1 for s in all_samples if s.source == 'synthetic_fallback')} last-resort synthetic.{reduced_note}"
             ),
         )
         await _emit(100.0, 0, f"Dataset ready: {len(all_samples)} format-verified examples ({rejected_format} rejected) ({prov.user_real_pct + prov.external_real_pct:.0f}% real data).")
@@ -608,16 +642,24 @@ class DataCurator:
     async def _safe_keenable_search(
         self, query: str, *, session_id: str | None
     ) -> list[SearchResult]:
-        return await self._keenable.search(
-            query, max_results=8, snippet_max_length=1200, session_id=session_id
-        )
+        try:
+            return await self._keenable.search(
+                query, max_results=8, snippet_max_length=1200, session_id=session_id
+            )
+        except Exception as exc:
+            logger.warning("Keenable search skipped for %r: %s", query, exc)
+            return []
 
     async def _safe_keenable_fetch(
         self, urls: list[str], *, session_id: str | None
     ) -> list[FetchedPage]:
         if not urls:
             return []
-        return await self._keenable.fetch(urls, max_chars=12000, session_id=session_id)
+        try:
+            return await self._keenable.fetch(urls, max_chars=12000, session_id=session_id)
+        except Exception as exc:
+            logger.warning("Keenable fetch skipped: %s", exc)
+            return [FetchedPage(url=url, title="", content="", error_code="batch_failed") for url in urls]
 
     async def _extract_web_batch(
         self, *, task_spec: TaskSpec, confirmed_io: list[SampleIOPair],
@@ -631,6 +673,9 @@ class DataCurator:
             logger.warning("Invalid Kimi extraction for %d passages", len(passages))
             if len(passages) <= 1:
                 return []
+        except LLMError:
+            logger.warning("Skipping web extraction batch because inference is unavailable")
+            return []
         middle = len(passages) // 2
         rows = []
         for group in (passages[:middle], passages[middle:]):

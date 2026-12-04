@@ -447,6 +447,23 @@ class VerdaCloudClient:
         if preferred_image in supported_images:
             return preferred_image
 
+        for fallback in (
+            "24.04.cuda12.9.docker",
+            "24.04.cuda12.9-v100.docker",
+            "24.04.cuda13.0.docker",
+            "24.04.cuda13.4.docker",
+            "ubuntu-24.04-cuda-12.6-docker",
+            "26.04.cuda13.4.docker",
+        ):
+            if fallback in supported_images:
+                logger.warning(
+                    "Verda does not support image %s on %s. Using %s.",
+                    preferred_image,
+                    instance_type,
+                    fallback,
+                )
+                return fallback
+
         raise VerdaCloudError(
             f"Verda image {preferred_image} is incompatible with {instance_type}. "
             "Set VERDA_CUDA_IMAGE to a supported Ubuntu CUDA image. "
@@ -609,7 +626,7 @@ class VerdaCloudClient:
             payload["ssh_key_ids"] = [ssh_id]
         if startup_script_id:
             payload["startup_script_id"] = startup_script_id
-        vol_id = sfs_volume_id or self._settings.verda_sfs_volume_id
+        vol_id = self._settings.verda_sfs_volume_id if sfs_volume_id is None else sfs_volume_id
         if vol_id:
             payload["existing_volumes"] = [vol_id]
 

@@ -486,10 +486,10 @@ on_boot_err() {{
 }}
 trap on_boot_err ERR
 
-poll_status "installing" "false" "Verda GPU VM online — mounting storage & checking persistent PyTorch environment..."
+poll_status "installing" "false" "Verda GPU VM online — preparing the training environment..."
 
 apt-get -o DPkg::Lock::Timeout=120 update -qq
-apt-get -o DPkg::Lock::Timeout=120 install -y -qq python3-venv nfs-common curl >/dev/null
+apt-get -o DPkg::Lock::Timeout=120 install -y -qq python3-venv {"nfs-common" if sfs_nfs_target else ""} curl >/dev/null
 {nfs_mount_block}
 if [ "{int(require_sfs)}" = 1 ] && [ "$VERDAFORGE_SFS_MOUNTED" != 1 ]; then
   reason=$(tail -n 8 /opt/verdaforge/bootstrap.log | tr -cd '[:alnum:] .:/_=-' | tail -c 380)
