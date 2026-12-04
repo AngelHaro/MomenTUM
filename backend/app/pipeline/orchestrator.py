@@ -706,7 +706,8 @@ class VerdaForgeOrchestrator:
             existing = await self._store.get_run(session.run_id)
             if existing is not None and not (
                 existing.run_id == retry_failed_run and existing.status == "failed"
-                and existing.dataset is None and not existing.attempts and not existing.total_accrued_verda_usd
+                and ((existing.dataset is None and not existing.attempts and not existing.total_accrued_verda_usd)
+                     or "Shared storage is unavailable" in (existing.error_message or ""))
             ):
                 return existing
 
@@ -716,7 +717,7 @@ class VerdaForgeOrchestrator:
         if option is None:
             raise ValueError("No selected option found on this session.")
 
-        tier_limit = {"lean": 20, "balanced": 60, "max_accuracy": 120}[option.option_id]
+        tier_limit = {"lean": 30, "balanced": 70, "max_accuracy": 150}[option.option_id]
         if option.pricing.verda_training_usd > min(tier_limit, session.request.budget_usd):
             raise RuntimeError("Verda training estimate exceeds the approved plan or session budget.")
         if not self._verda.configured:
@@ -733,6 +734,7 @@ class VerdaForgeOrchestrator:
             run_id=run_id,
             session_id=session.session_id,
             worker_token=worker_token,
+            verda_budget_limit_usd=min(tier_limit, session.request.budget_usd),
             status="curating",
             task_spec=session.task_spec,
             selected_option=option,
@@ -781,7 +783,7 @@ class VerdaForgeOrchestrator:
         start_wall = time.monotonic()
         option = run.selected_option
         gpu = VERDA_GPU_CATALOG.get(option.training_gpu) or VERDA_GPU_CATALOG["A100_40GB"]
-        verda_budget_cap = option.pricing.verda_training_usd
+        verda_budget_cap = run.verda_budget_limit_usd or option.pricing.verda_training_usd
         terminal_saved = False
 
         try:
@@ -841,6 +843,7 @@ class VerdaForgeOrchestrator:
                 callback_base=callback_base,
                 run_id=run_id,
                 on_status=_on_prov_status,
+                require_sfs=session.delivery_mode != "download",
             )
             logger.info("run=%s provisioning_seconds=%.3f reused=%s", run_id, time.monotonic() - provision_start, reused_warm)
             self.start_background_reaper()
@@ -875,6 +878,7 @@ class VerdaForgeOrchestrator:
                         gpu_hourly_usd=hourly_rate,
                         phase=phase,
                         output_format=run.task_spec.output_format,
+                        require_sfs=session.delivery_mode != "download",
                     )
                     self._last_train_scripts[run_id] = train_script
 
@@ -1101,6 +1105,7 @@ class VerdaForgeOrchestrator:
         callback_base: str,
         run_id: str,
         on_status: Any = None,
+        require_sfs: bool = False,
     ) -> tuple[WarmWorkerState, bool]:
         """Return an existing warm Verda GPU worker if compatible & healthy, otherwise provision one with retries."""
         async with self._worker_lock:
@@ -1117,7 +1122,7 @@ class VerdaForgeOrchestrator:
                             alive = False
                     except VerdaCloudError:
                         alive = False
-                if alive:
+                if alive and (not require_sfs or existing.sfs_mounted):
                     logger.info(
                         "Reusing warm Verda GPU %s (%s) for run %s — zero CUDA/PyTorch reinstall!",
                         existing.instance_id,
@@ -1133,7 +1138,10 @@ class VerdaForgeOrchestrator:
             worker_id = f"wrk_{uuid.uuid4().hex[:10]}"
             worker_secret = f"vws_{secrets.token_urlsafe(24)}"
             sfs_nfs_target = await self._verda.get_sfs_nfs_target()
+            if require_sfs and not sfs_nfs_target:
+                raise RuntimeError("Verda did not return an NFS target for the configured shared filesystem")
             bootstrap = generate_persistent_worker_bootstrap_script(
+                require_sfs=require_sfs,
                 worker_id=worker_id,
                 worker_secret=worker_secret,
                 callback_base_url=callback_base,
@@ -1263,7 +1271,7 @@ class VerdaForgeOrchestrator:
         )
 
         # Evaluate early stopping via hard budget guardrail + Kimi K3.1 Pro supervisor
-        verda_cap = run.selected_option.pricing.verda_training_usd
+        verda_cap = run.verda_budget_limit_usd or run.selected_option.pricing.verda_training_usd
         directive = EarlyStopDirective(action="continue", reasoning="Training progressing within budget.")
 
         worker_finished = telemetry.status in {"completed", "failed"}
