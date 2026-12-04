@@ -185,7 +185,7 @@
           <div>
             <h3 style="margin:0; font-size:16px;">Select a Fixed-Price Verda Fine-Tuning Plan</h3>
             <p style="margin:2px 0 0; font-size:12.5px; color:var(--ink-muted);">
-              Each tier has a flat upfront training price. Ask Kimi how the recommended model fits your data and accuracy target.
+              Each tier has a one-time training price. Ask Kimi how the recommended model fits your data and accuracy target.
             </p>
           </div>
           <label style="display:flex; align-items:center; gap:7px; font-size:12.5px; color:var(--ink-secondary); cursor:pointer;">
@@ -194,6 +194,8 @@
           </label>
         </div>
 
+        <label for="studio-delivery">Model delivery</label>
+        <select id="studio-delivery"><option value="download">Download weights</option><option value="hosted">Host on Verda</option></select>
         <div class="options-grid" id="options-grid"></div>
 
         <!-- Pending / Paid CREEM Checkout Box -->
@@ -400,6 +402,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=1df37d316552"></script>
 </body>
 </html>

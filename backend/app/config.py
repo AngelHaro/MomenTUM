@@ -81,6 +81,7 @@ class Settings(BaseSettings):
     # CREEM Merchant of Record (Live Checkout, Multi-Account Splits & Monthly Subscriptions)
     creem_enabled: bool = True
     creem_test_mode: bool = False
+    creem_sandbox_api_key: str = ""
     creem_api_key: str = ""
     creem_webhook_secret: str = ""
     creem_product_id: str = ""

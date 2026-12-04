@@ -98,6 +98,8 @@ async def creem_webhook(
     if event_type in {"subscription.paid", "subscription.canceled", "subscription.expired"}:
         product = obj.get("product")
         product_id = product.get("id") if isinstance(product, dict) else product
+        if session is None and obj.get("id"):
+            session = await store.get_session_by_subscription(obj["id"])
         if session is None and product_id:
             session = await store.get_session_by_hosting_product(product_id)
         if (session and product_id == session.subscription_product_id
@@ -105,6 +107,10 @@ async def creem_webhook(
             session.subscription_status = "canceled" if event_type == "subscription.canceled" else "expired"
             await store.save_session(session)
             return {"received": True, "status": session.subscription_status}
+        if session and event_type == "subscription.paid" and session.delivery_mode == "hosted" and not session.subscription_id:
+            # Checkout verification binds the customer and subscription before we accept renewals.
+            await orchestrator.verify_checkout_and_mark_paid(session.session_id)
+            session = await store.get_session(session.session_id)
         if session and event_type == "subscription.paid" and await orchestrator.apply_paid_hosting_period(session, obj):
             return {"received": True, "session_id": session.session_id, "status": "subscription_active"}
     if session is None and checkout_id:
@@ -112,7 +118,10 @@ async def creem_webhook(
 
     if session is not None:
         if event_type in {"checkout.completed", "payment.succeeded", "order.paid"} and session.checkout_id and checkout_id == session.checkout_id:
-            await orchestrator.mark_session_paid(session)
+            if session.delivery_mode == "hosted":
+                await orchestrator.verify_checkout_and_mark_paid(session.session_id)
+            else:
+                await orchestrator.mark_session_paid(session)
             return {"received": True, "session_id": session.session_id, "status": "paid"}
 
     return {"received": True, "event_type": event_type}

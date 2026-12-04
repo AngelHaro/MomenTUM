@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, computed_field, field_validator
 
 
 def utc_now_iso() -> str:
@@ -53,6 +53,7 @@ class SessionCheckoutRequest(BaseModel):
     option_id: Literal["lean", "balanced", "max_accuracy"]
     customer_email: str | None = Field(default=None, max_length=180)
     use_test_sandbox: bool = False
+    delivery_mode: Literal["download", "hosted"] | None = None
     include_monthly_subscription: bool = False
 
 
@@ -178,6 +179,12 @@ class PricingBreakdown(BaseModel):
 
 
 class PlanOption(BaseModel):
+    @computed_field
+    @property
+    def request_price_usd(self) -> float:
+        from app.clients.hosting_catalog import TIERS
+        return float(TIERS[self.option_id][2])
+
     target_dataset_examples: int = Field(default=96, ge=60, le=120)
     max_device_batch_size: Literal[4, 8] = 8
     option_id: Literal["lean", "balanced", "max_accuracy"]
@@ -237,6 +244,8 @@ class PlanningSession(BaseModel):
     subscription_product_id: str | None = None
     subscription_id: str | None = None
     subscription_status: Literal["none", "pending", "active", "canceled", "expired"] = "none"
+    delivery_mode: Literal["download", "hosted"] | None = None
+    hosting_customer_id: str | None = None
     subscription_creem_mode: str | None = None
     subscription_request_limit: int | None = None
     subscription_monthly_usd: float = 0.0

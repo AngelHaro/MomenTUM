@@ -218,6 +218,8 @@
     // 3 Priced Options
     if (sess.options && sess.options.length) {
       $("options-section").classList.remove("hidden");
+      if (sess.delivery_mode) $("studio-delivery").value = sess.delivery_mode;
+      const hosted = $("studio-delivery").value === "hosted";
       $("options-grid").innerHTML = sess.options
         .map((opt) => {
           const p = opt.pricing;
@@ -228,9 +230,9 @@
                 <strong style="font-size:15px;">${esc(opt.label)}</strong>
                 ${opt.recommended ? `<span class="badge badge-emerald">RECOMMENDED</span>` : `<span class="badge badge-muted">${opt.model_params_b}B</span>`}
               </div>
-              <div class="option-price">${usd(p.fixed_customer_price_usd)} <span style="font-size:12px; font-weight:500; color:var(--ink-muted);">fixed upfront</span></div>
+              <div class="option-price">${usd(p.fixed_customer_price_usd)} <span style="font-size:12px; font-weight:500; color:var(--ink-muted);">one-time training</span></div>
               <div class="mono" style="font-size:12px; color:var(--emerald-ink); margin:4px 0 10px;">
-                Est. Inference: ${usd(p.estimated_monthly_inference_usd)}/mo · ETA ~${opt.estimated_duration_minutes}m
+                ${hosted ? `$0 today. The first invoice after 30 days includes completed training. Later invoices cover hosting only: $${opt.request_price_usd.toFixed(3)}/successful request ($1 monthly minimum), estimated ${usd(Math.max(1, opt.request_price_usd * sess.request.usage.requests_per_day * 30))}/month.` : "Pay once at checkout and download the trained weights."}
               </div>
 
               <div class="option-specs">
@@ -251,7 +253,7 @@
             </div>
 
             <button type="button" class="btn ${opt.recommended ? "btn-primary" : "btn-dark"}" data-option-id="${esc(opt.option_id)}">
-              Select &amp; Pay ${usd(p.fixed_customer_price_usd)} via CREEM →
+              Continue to Creem checkout →
             </button>
           </article>`;
         })
@@ -365,6 +367,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           option_id: optionId,
+          delivery_mode: $("studio-delivery").value,
           use_test_sandbox: $("chk-creem-sandbox").checked,
         }),
       });
@@ -372,7 +375,7 @@
       const sess = await res.json();
       renderSession(sess);
       if (sess.checkout_url) {
-        window.open(sess.checkout_url, "_blank", "noopener,noreferrer");
+        location.assign(sess.checkout_url);
       }
     } catch (err) {
       alert(`CREEM checkout failed: ${err.message}`);
@@ -691,6 +694,7 @@
   $("intake-form").addEventListener("submit", submitIntake);
   $("chat-form").addEventListener("submit", sendChat);
   $("btn-confirm-io").addEventListener("click", confirmIO);
+  $("studio-delivery").addEventListener("change", () => renderSession({...state.session, delivery_mode: null}));
   $("btn-verify-creem").addEventListener("click", verifyCreemPayment);
   $("btn-launch-paid-run").addEventListener("click", launchPaidRun);
   $("btn-deploy-verda").addEventListener("click", deployToVerda);

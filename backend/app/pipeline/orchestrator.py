@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from typing import Any, BinaryIO
 from weakref import WeakValueDictionary
 
+from app.clients.hosting_catalog import hosted_product, training_product
 from app.clients.creem import CreemClient, CreemError
 from app.clients.huggingface import HuggingFaceClient
 from app.clients.keenable import KeenableClient
@@ -339,6 +340,7 @@ class VerdaForgeOrchestrator:
         public_origin: str,
         customer_email: str | None = None,
         use_test_sandbox: bool = False,
+        delivery_mode: str | None = None,
         include_monthly_subscription: bool = False,
     ) -> PlanningSession:
         session = await self._store.get_session(session_id)
@@ -355,20 +357,46 @@ class VerdaForgeOrchestrator:
         boat_pct = split_cfg.boat_pct if split_cfg else 8
 
         success_url = f"{public_origin.rstrip('/')}/?session_id={session.session_id}&paid=1"
-        checkout = await self._creem.create_option_checkout(
-            title=f"VerdaForge: {session.task_spec.title} ({option.label})",
-            description=(
-                f"Fixed-price SLM fine-tuning ({option.model_id} on Verda {option.training_gpu}). "
-                f"Auto-split across Verda, Boat, and VerdaForge."
-            ),
-            amount_usd=option.pricing.fixed_customer_price_usd,
-            success_url=success_url,
-            customer_email=customer_email,
-            metadata={"session_id": session.session_id, "option_id": option.option_id, "billing_kind": "training"},
-            use_test_sandbox=use_test_sandbox,
-            verda_split_pct=verda_pct,
-            boat_split_pct=boat_pct,
-        )
+        if delivery_mode is not None:
+            if session.checkout_status == "completed":
+                raise ValueError("This training session has already been purchased.")
+            key, mode = await self._creem.ensure_live_api_key(force_test_sandbox=use_test_sandbox)
+            sandbox = mode == "test_sandbox"
+            definition = hosted_product(option_id) if delivery_mode == "hosted" else training_product(option_id)
+            pid = await self._creem.catalog_product(definition, api_key=key, sandbox=sandbox)
+            if (session.checkout_status == "pending" and session.checkout_product_id == pid
+                    and session.creem_mode == mode and session.delivery_mode == delivery_mode):
+                return session
+            split_id = await self._creem.catalog_split(pid, api_key=key, sandbox=sandbox,
+                                                      verda_pct=verda_pct, boat_pct=boat_pct)
+            result = await self._creem.create_checkout(product_id=pid, success_url=success_url,
+                    customer_email=customer_email, api_key=key, use_test_sandbox=sandbox,
+                    metadata={"session_id": session_id, "billing_kind": delivery_mode},
+                    request_id=f"{session_id}-{pid}-{uuid.uuid4().hex[:8]}")
+            checkout = {"product_id": pid, "creem_mode": mode, "checkout_id": result["id"],
+                        "checkout_url": result["checkout_url"], "split_id": split_id}
+            session.delivery_mode = delivery_mode
+            session.subscription_product_id = pid if delivery_mode == "hosted" else None
+            session.subscription_checkout_id = result["id"] if delivery_mode == "hosted" else None
+            session.subscription_checkout_url = result["checkout_url"] if delivery_mode == "hosted" else None
+            session.subscription_status = "pending" if delivery_mode == "hosted" else "none"
+            session.subscription_creem_mode = mode if delivery_mode == "hosted" else None
+            session.subscription_request_limit = session.request.usage.requests_per_day * 36
+        else:
+            checkout = await self._creem.create_option_checkout(
+                title=f"VerdaForge: {session.task_spec.title} ({option.label})",
+                description=(
+                    f"Fixed-price SLM fine-tuning ({option.model_id} on Verda {option.training_gpu}). "
+                    f"Auto-split across Verda, Boat, and VerdaForge."
+                ),
+                amount_usd=option.pricing.fixed_customer_price_usd,
+                success_url=success_url,
+                customer_email=customer_email,
+                metadata={"session_id": session.session_id, "option_id": option.option_id, "billing_kind": "training"},
+                use_test_sandbox=use_test_sandbox,
+                verda_split_pct=verda_pct,
+                boat_split_pct=boat_pct,
+            )
 
         session.selected_option_id = option.option_id
         session.checkout_id = checkout["checkout_id"]
@@ -404,6 +432,8 @@ class VerdaForgeOrchestrator:
         session = await self._store.get_session(session_id)
         if session is None:
             raise ValueError(f"Session {session_id} not found.")
+        if session.delivery_mode in {"download", "hosted"}:
+            raise ValueError("Hosting is selected during plan checkout.")
         if session.checkout_status != "completed":
             raise ValueError("Complete the training checkout before subscribing to hosting.")
         if option_id and option_id != session.selected_option_id:
@@ -483,7 +513,19 @@ class VerdaForgeOrchestrator:
         )
         remote_status = str(data.get("status") or "").lower()
         if remote_status in {"completed", "paid", "succeeded"}:
-            await self.mark_session_paid(session)
+            if session.delivery_mode == "hosted":
+                sub = data.get("subscription")
+                subscription_id = sub.get("id") if isinstance(sub, dict) else sub
+                if not subscription_id:
+                    raise CreemError("Awaiting the hosting subscription from Creem.", status_code=409)
+                subscription = await self._creem.get_subscription(subscription_id, api_key=api_key,
+                                                                 use_test_sandbox=use_sandbox)
+                if subscription.get("status") not in {"trialing", "active", "scheduled_cancel"}:
+                    raise CreemError("Hosting checkout is awaiting confirmation.", status_code=409)
+                if not await self.apply_paid_hosting_period(session, subscription):
+                    raise CreemError("Creem subscription does not match the selected product.", status_code=409)
+            else:
+                await self.mark_session_paid(session)
         elif remote_status in {"expired", "canceled", "cancelled"}:
             session.checkout_status = "expired"
             session.updated_at = utc_now_iso()
@@ -563,6 +605,14 @@ class VerdaForgeOrchestrator:
         product_id = product.get("id") if isinstance(product, dict) else product
         if not product_id or product_id != session.subscription_product_id:
             return False
+        if session.delivery_mode == "hosted":
+            if session.subscription_id and session.subscription_id != subscription["id"]:
+                return False
+            customer = subscription.get("customer")
+            customer_id = customer.get("id") if isinstance(customer, dict) else customer
+            if not customer_id:
+                return False
+            session.hosting_customer_id = customer_id
         start = datetime.fromisoformat(subscription["current_period_start_date"])
         end = datetime.fromisoformat(subscription["current_period_end_date"])
         if not start.tzinfo or not end.tzinfo or end <= start:
@@ -570,7 +620,16 @@ class VerdaForgeOrchestrator:
         limit = session.subscription_request_limit or session.request.usage.requests_per_day * 30 * 120 // 100
         await self._store.save_hosting_period(session.session_id, int(start.timestamp()), int(end.timestamp()), limit)
         if start <= datetime.now(UTC) < end:
-            await self.mark_subscription_active(session, subscription_id=subscription["id"])
+            if session.delivery_mode == "hosted":
+                session.subscription_id = subscription["id"]
+                session.subscription_status = "active"
+                session.checkout_status = "completed"
+                if not session.run_id:
+                    session.status = "paid"
+                session.updated_at = utc_now_iso()
+                await self._store.save_session(session)
+            else:
+                await self.mark_subscription_active(session, subscription_id=subscription["id"])
         return True
 
     async def mark_subscription_active(
@@ -648,6 +707,8 @@ class VerdaForgeOrchestrator:
             if existing is not None:
                 return existing
 
+        if session.delivery_mode == "hosted" and (session.subscription_status != "active" or not await self._store.has_hosting_period(session_id)):
+            raise PermissionError("An active hosting subscription is required before training.")
         option = next((o for o in session.options if o.option_id == session.selected_option_id), None)
         if option is None:
             raise ValueError("No selected option found on this session.")
@@ -1503,10 +1564,22 @@ class VerdaForgeOrchestrator:
         }
         session_id, period_start = await self._store.reserve_hosting_request(deployment.run_id)
         try:
-            return await self._verda.forward_inference(
+            session = await self._store.get_session(session_id)
+            metered = session and session.delivery_mode == "hosted"
+            if metered and (not session.hosting_customer_id or not session.subscription_id
+                            or session.subscription_status != "active"):
+                raise VerdaCloudError("An active metered hosting subscription is required.", status_code=402)
+            response = await self._verda.forward_inference(
                 container_chat_url=f"{deployment.verda_container_url.rstrip('/')}/v1/chat/completions",
                 payload=payload,
             )
         except (Exception, asyncio.CancelledError):
             await self._store.refund_hosting_request(session_id, period_start)
             raise
+        if metered:
+            await self._store.queue_usage(session.creem_mode, {
+                "event_id": uuid.uuid4().hex, "name": "api_call", "timestamp": utc_now_iso(),
+                "customer_id": session.hosting_customer_id,
+                "properties": {"subscription_id": session.subscription_id, "deployment_id": deployment.deployment_id},
+            })
+        return response

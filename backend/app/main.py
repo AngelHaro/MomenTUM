@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -68,9 +69,24 @@ def create_app(
             creem=creem,
             store=store,
         )
+        async def send_usage_events():
+            while True:
+                for mode, event in await store.pending_usage():
+                    try:
+                        await creem.ingest_usage(event, mode)
+                    except Exception:
+                        logging.exception("Could not deliver usage event %s", event["event_id"])
+                        await store.record_usage_delivery(event["event_id"], False)
+                    else:
+                        await store.record_usage_delivery(event["event_id"], True)
+                await asyncio.sleep(5)
+
+        usage_sender = asyncio.create_task(send_usage_events())
         try:
             yield
         finally:
+            usage_sender.cancel()
+            await asyncio.gather(usage_sender, return_exceptions=True)
             await app.state.orchestrator.shutdown()
             if keenable_client is None:
                 await keenable.aclose()

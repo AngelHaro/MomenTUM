@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 
+from app.clients.hosting_catalog import METERS
 from app.config import Settings
 
 
@@ -64,6 +65,8 @@ class CreemClient:
         if not force_test_sandbox and self._settings.creem_api_key:
             mode = "test_keyed" if self._settings.creem_test_mode else "live_production"
             return self._settings.creem_api_key, mode
+        if self._settings.creem_sandbox_api_key:
+            return self._settings.creem_sandbox_api_key, "test_sandbox"
         if self._ephemeral_sandbox_key:
             return self._ephemeral_sandbox_key, "test_sandbox"
         sandbox = await self.create_keyless_sandbox()
@@ -192,6 +195,72 @@ class CreemClient:
                 status_code=resp.status_code,
             )
         return resp.json()
+
+    async def catalog_product(self, definition: dict, *, api_key: str, sandbox: bool) -> str:
+        base = self._base_url(use_test_sandbox=sandbox)
+        meters = {}
+        for meter in METERS if definition.get("usage_prices") else []:
+            result = await self._http.post(base + "/v1/meters", headers=self._headers(api_key), json=meter)
+            if not result.is_success:
+                raise CreemError("Creem request metering is unavailable.", status_code=502)
+            meters[meter["external_id"]] = result.json()["id"]
+        response = await self._http.post(
+            base + "/v1/products",
+            headers=self._headers(api_key), json=definition,
+        )
+        if not response.is_success:
+            raise CreemError("Creem could not configure this product: " + response.text[:300],
+                             status_code=response.status_code)
+        product_id = response.json()["id"]
+        if meters:
+            result = await self._http.get(base + "/v1/products/" + product_id, headers=self._headers(api_key))
+            result.raise_for_status()
+            actual = result.json()
+            prices = {p["meter_id"]: p for p in actual.get("usage_prices", [])}
+            if actual.get("price") != definition["price"] or actual.get("trial_period_days") != 30:
+                raise CreemError("Creem returned an unexpected hosting price.", status_code=502)
+            for price in definition["usage_prices"]:
+                item = prices.get(meters[price["meter_external_id"]], {})
+                if (str(item.get("settlement_mode")) != "postpaid" or item.get("trial_usage_mode") != "accrue"
+                        or float(item.get("unit_price", -1)) != price["unit_price"]
+                        or (item.get("free_allowance") or 0) != price.get("free_allowance", 0)):
+                    raise CreemError("The store did not confirm the requested metered rate.", status_code=502)
+        return product_id
+
+    async def catalog_split(self, product_id: str, *, api_key: str, sandbox: bool,
+                            verda_pct: int, boat_pct: int) -> str | None:
+        if not self._settings.creem_enable_splits:
+            return None
+        page = 1
+        while True:
+            result = await self._http.get(self._base_url(use_test_sandbox=sandbox) + "/v1/splits",
+                                          headers=self._headers(api_key), params={"page_number": page, "page_size": 100})
+            if not result.is_success:
+                raise CreemError("Unable to check the product revenue split.", status_code=502)
+            data = result.json()
+            for split in data.get("items", []):
+                if split.get("type_reference") == product_id:
+                    return split["id"]
+            if page >= data.get("pagination", {}).get("total_pages", 1):
+                break
+            page += 1
+        return await self._try_attach_split(product_id=product_id, verda_pct=verda_pct, boat_pct=boat_pct,
+                                            description="VerdaForge hosting and training revenue split",
+                                            api_key=api_key, is_test=sandbox)
+
+    async def ingest_usage(self, event: dict, mode: str) -> None:
+        sandbox = mode == "test_sandbox"
+        key, actual_mode = await self.ensure_live_api_key(force_test_sandbox=sandbox)
+        if actual_mode != mode:
+            raise CreemError("Creem usage event belongs to a different store mode.")
+        response = await self._http.post(
+            self._base_url(use_test_sandbox=sandbox) + "/v1/events/ingest",
+            headers=self._headers(key), json={"events": [event]},
+        )
+        if not response.is_success or response.json().get("accepted") != 1:
+            raise CreemError(f"Creem usage ingestion failed ({response.status_code}).")
+        if response.json().get("warnings"):
+            raise CreemError("Creem accepted a usage event with a billing warning; review required.")
 
     async def create_checkout(
         self,
