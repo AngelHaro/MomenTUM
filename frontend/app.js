@@ -373,6 +373,9 @@
       });
       if (!res.ok) throw new Error(await res.text());
       const sess = await res.json();
+      if (sess.delivery_mode !== $("studio-delivery").value || sess.selected_option_id !== optionId) {
+        throw new Error("Checkout could not confirm your delivery choice. Please try again.");
+      }
       renderSession(sess);
       if (sess.checkout_url) {
         location.assign(sess.checkout_url);

@@ -675,6 +675,9 @@ $("open-checkout").addEventListener("click", () =>
           use_test_sandbox: sandbox,
         });
       }
+      if (session.delivery_mode !== chosenDelivery() || session.selected_option_id !== picked) {
+        throw new Error("Checkout could not confirm your delivery choice. Please try again.");
+      }
       renderSession();
       if (session.checkout_url) location.assign(session.checkout_url);
     },
