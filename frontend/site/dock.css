@@ -1,0 +1,36 @@
+/* dock: floating bottom-right buddy + nudge. z-index 9050 (header 9100, app overlay 9500). */
+#dock.sec-dock { position: fixed; right: 28px; bottom: 24px; z-index: 9050; padding: 0; width: 64px; height: 77px; margin: 0; pointer-events: none;
+  transform: translateY(0); transition: transform .7s cubic-bezier(.2, 1.3, .4, 1), visibility 0s; }
+#dock.sec-dock.is-away { transform: translateY(110%); visibility: hidden; transition: transform .45s cubic-bezier(.5, -.35, .8, .6), visibility 0s .45s; }
+
+#dock .dock__buddy { position: absolute; inset: 0; width: 64px; height: 77px; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; border-radius: 50%; }
+#dock .dock__buddy canvas { display: block; width: 64px; height: 77px; pointer-events: none; }
+#dock .dock__buddy:focus-visible { outline: 2px solid var(--accent); outline-offset: -6px; border-radius: 50%; }
+
+#dock .dock__nudge { position: absolute; right: 0; bottom: calc(100% + 6px); width: max-content; max-width: 250px; background: #000; color: var(--snow); border-radius: 18px 18px 5px 18px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1), 0 10px 30px rgba(0, 0, 0, .55); transform-origin: bottom right; pointer-events: auto; }
+#dock .dock__nudge[hidden] { display: none; }
+#dock .dock__nudge.is-in { animation: dock-pop .5s var(--spring-b) both; }
+#dock .dock__nudge.is-out { opacity: 0; transform: translateY(6px) scale(.9); transition: opacity .2s, transform .2s; pointer-events: none; }
+@keyframes dock-pop { from { opacity: 0; transform: translateY(8px) scale(.85); } to { opacity: 1; transform: none; } }
+
+#dock .dock__msg { display: block; width: 100%; min-height: 44px; padding: 12px 16px; border: 0; background: none; color: inherit; text-align: left; cursor: pointer;
+  font: 400 14px/1.45 var(--font-body); letter-spacing: -.01em; border-radius: inherit; }
+#dock .dock__msg:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+
+/* 44px hit area, small visible disc on the top-left corner */
+#dock .dock__x { position: absolute; top: -22px; left: -22px; width: 44px; height: 44px; padding: 0; border: 0; background: none; cursor: pointer; display: grid; place-items: center; color: var(--mist); -webkit-tap-highlight-color: transparent; }
+#dock .dock__x span { width: 22px; height: 22px; border-radius: 50%; background: var(--ink3); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14); display: grid; place-items: center; font: 500 15px/1 var(--font-body); padding-bottom: 1px; transition: background .2s, color .2s; }
+#dock .dock__x:hover span { background: var(--accent-solid); color: var(--on-accent); }
+#dock .dock__x:focus-visible { outline: 2px solid var(--accent); outline-offset: -8px; border-radius: 50%; }
+
+@media (max-width: 640px) {
+  #dock.sec-dock { right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+  #dock .dock__nudge { max-width: min(250px, calc(100vw - 40px)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #dock.sec-dock, #dock.sec-dock.is-away { transform: none; transition: opacity .25s, visibility 0s; }
+  #dock.sec-dock.is-away { opacity: 0; visibility: hidden; transition: opacity .25s, visibility 0s .25s; }
+  #dock .dock__nudge.is-in { animation: none; }
+  #dock .dock__nudge.is-out { transform: none; transition: opacity .2s; }
+}

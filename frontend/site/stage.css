@@ -1,0 +1,75 @@
+/* stage: hero, morph bar -> glass panel hosting the step flow (#flow). Owner FLOW. */
+.sec-stage { padding: 0; --panel-w: min(760px, 100vw - 32px); --panel-h: calc(100svh - 150px); }
+.sec-stage { height: 100svh; min-height: 560px; }
+.sec-stage .stage__view { position: relative; height: 100%; overflow: hidden; }
+.sec-stage.is-instant, .sec-stage.is-instant * { transition: none !important; }
+
+/* canvas + text */
+.sec-stage .stage__m { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; transition: opacity 1s, filter 1s; }
+.sec-stage.s4 .stage__m { opacity: .8; filter: blur(3px); }
+.sec-stage .stage__text { position: absolute; left: 0; right: 0; bottom: calc(152px + var(--bar-h, 56px) + 28px); z-index: 1; display: grid; place-items: center; text-align: center; padding: 0 20px; pointer-events: none; }
+.sec-stage .stage__t { grid-area: 1 / 1; opacity: 0; filter: blur(8px); transition: opacity .5s, filter .5s; }
+.sec-stage.s0 .stage__t[data-text="0"],
+.sec-stage:is(.s1, .s3) .stage__t[data-text="1"] { opacity: 1; filter: none; transition-delay: .15s; }
+.sec-stage .stage__eyebrow { font: 500 14px/1.6 var(--font-body); letter-spacing: -.01em; color: #b9c6e8; }
+.sec-stage h1 { font: 500 30px/1.25 var(--font-head); letter-spacing: -.03em; color: var(--snow); margin-top: 6px; }
+.sec-stage .stage__line { font: 500 22px/1.4 var(--font-head); letter-spacing: -.03em; color: var(--snow); margin-top: 6px; max-width: 520px; text-wrap: balance; }
+
+/* morph element */
+.sec-stage .morph { position: absolute; left: 50%; bottom: 152px; width: 560px; height: var(--bar-h, 56px); transform: translateX(-50%); border-radius: 28px; overflow: hidden; z-index: 3;
+  transition: width .6s var(--ease-out), height .7s var(--ease-morph), bottom .7s var(--ease-morph), border-radius .5s; }
+.sec-stage.s0 .morph:focus-within { box-shadow: var(--glass-edge), 0 0 0 2px rgba(var(--accent-rgb), .55); }
+.sec-stage:is(.s2, .s3) .morph { width: 196px; height: 48px; bottom: 156px; transition: width .6s var(--ease-morph), height .85s var(--ease-morph), bottom .85s var(--ease-morph), border-radius .5s; }
+.sec-stage.s4 .morph { width: var(--panel-w); height: var(--panel-h); bottom: 20px; transition: width .6s var(--ease-out), height 1.3s var(--open-spring) .28s, bottom .9s var(--ease-out) .28s, border-radius .6s; }
+
+.sec-stage .morph__bar { position: absolute; inset: 0; margin: 0; display: flex; align-items: center; padding: 0 64px 0 22px; opacity: 1; transition: opacity .35s; }
+.sec-stage:is(.s2, .s3, .s4) .morph__bar { opacity: 0; }
+.sec-stage #task { display: block; width: 100%; height: 24px; max-height: 72px; padding: 0; margin: 0; border: 0; outline: 0; background: none; resize: none; color: var(--snow); caret-color: var(--accent);
+  font: 400 16px/24px var(--font-body); letter-spacing: -.01em; overflow-y: auto; scrollbar-width: none; transition: opacity .2s; }
+.sec-stage #task::placeholder { color: rgba(211, 216, 226, .62); }
+.sec-stage:is(.s1, .s2, .s3, .s4) #task { opacity: 0; pointer-events: none; }
+.sec-stage .morph__query { position: absolute; left: 22px; right: 64px; top: 50%; font: 400 16px/24px var(--font-body); letter-spacing: -.01em; color: var(--snow); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  opacity: 0; filter: blur(4px); transform: translateY(calc(-50% + 8px)); transition: opacity .3s, filter .3s, transform .3s var(--ease-out); pointer-events: none; }
+.sec-stage:is(.s1, .s2, .s3, .s4) .morph__query { opacity: 1; filter: none; transform: translateY(-50%); }
+.sec-stage .morph__send { position: absolute; right: 8px; bottom: 8px; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: var(--mist); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .28); background: transparent; transition: background .25s, color .25s, box-shadow .25s, transform .35s var(--ease-press); }
+.sec-stage.s0 .morph.has-text .morph__send { background: var(--accent-solid); color: var(--on-accent); box-shadow: none; }
+.sec-stage.s0 .morph__send:hover { transform: scale(1.06); }
+.sec-stage .morph__send:active { transform: scale(.94); }
+
+.sec-stage .morph__search { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; font: 500 14px/1 var(--font-body); color: var(--text-2); white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .25s; }
+.sec-stage:is(.s2, .s3) .morph__search { opacity: 1; transition: opacity .35s .3s; }
+
+/* panel */
+.sec-stage .morph__panel { position: absolute; top: 0; left: 50%; width: var(--panel-w); height: var(--panel-h); margin-left: calc(var(--panel-w) / -2);
+  opacity: 0; filter: blur(8px); visibility: hidden; transform: translateY(110vh);
+  transition: opacity .25s, filter .25s, visibility 0s .25s, transform 0s .25s; }
+.sec-stage.s4 .morph__panel { opacity: 1; filter: none; visibility: visible; transform: none; transition: opacity .5s .7s, filter .5s .7s, visibility 0s, transform 0s .4s; }
+.sec-stage .morph__panel > .flow { position: absolute; inset: 0; }
+
+/* hint */
+.sec-stage .stage__hint { position: absolute; left: 0; right: 0; bottom: 44px; z-index: 2; text-align: center; font: 400 12px/1.4 var(--font-body); color: rgba(220, 230, 255, .55); padding: 0 20px; transition: opacity .4s; }
+.sec-stage:not(.s0) .stage__hint { opacity: 0; pointer-events: none; }
+
+@media (max-width: 640px) {
+  .sec-stage { --panel-w: calc(100vw - 16px); --panel-h: calc(100svh - 106px - env(safe-area-inset-bottom, 0px)); }
+  .sec-stage .stage__text { bottom: calc(150px + var(--bar-h, 56px) + 36px); }
+  .sec-stage h1 { font-size: 26px; }
+  .sec-stage .stage__line { font-size: 20px; }
+  .sec-stage .morph { width: calc(100vw - 32px); bottom: 150px; }
+  .sec-stage:is(.s2, .s3) .morph { width: 196px; bottom: 154px; }
+  .sec-stage.s4 .morph { bottom: 8px; border-radius: 24px; }
+  .sec-stage.s4 .morph.glass { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(10, 12, 20, .94); }
+}
+@media (max-height: 620px) {
+  .sec-stage .stage__text { bottom: calc(64px + var(--bar-h, 56px) + 16px); }
+  .sec-stage h1 { font-size: 26px; }
+  .sec-stage .stage__line { font-size: 19px; }
+  .sec-stage .stage__eyebrow { font-size: 13px; line-height: 1.4; }
+  .sec-stage .morph { bottom: 64px; }
+  .sec-stage:is(.s2, .s3) .morph { bottom: 68px; }
+      .sec-stage .stage__hint { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sec-stage .stage__t, .sec-stage .morph__query { filter: none; }
+  .sec-stage.s4 .stage__m { filter: none; }
+}

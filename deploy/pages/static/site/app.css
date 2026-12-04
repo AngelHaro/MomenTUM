@@ -1,0 +1,246 @@
+/* MomenTUM step flow: top bar + sliding track (#flow, owned by app.js) and slides 1-5. Slide 0 lives in intake.css. */
+@keyframes appGrow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+#flow { display: flex; flex-direction: column; width: 100%; height: 100%; }
+
+/* top bar: step indicator + close */
+#flow .flow__top { flex: none; display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 8px; height: 56px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--line); }
+#flow .flow__nav { min-width: 0; display: flex; justify-content: center; }
+#flow .flow__steps { position: relative; display: grid; grid-template-columns: repeat(var(--n, 6), minmax(0, 1fr)); width: min(552px, 100%); padding: 4px; border-radius: 999px; background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px var(--line); }
+#flow .flow__steps .seg-ind { top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / var(--n, 6)); transition: transform .45s var(--ease-out); }
+#flow .flow__steps li:not(.seg-ind) { position: relative; z-index: 1; }
+#flow .flow__steps button { width: 100%; min-height: 40px; padding: 0 4px; border-radius: 999px; font: 600 13px/1.1 var(--font-body); color: var(--muted); white-space: nowrap; transition: color .3s; }
+#flow .flow__steps button[aria-current="step"] { color: var(--text); }
+#flow .flow__steps button:not(:disabled):not([aria-current]):hover { color: #fff; }
+#flow .flow__steps button:disabled { opacity: .4; cursor: not-allowed; }
+#flow .flow__sn { display: none; }
+#flow .flow__x { grid-column: 3; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-size: 26px; line-height: 1; color: var(--muted); transition: background .2s, color .2s; }
+#flow .flow__x:hover { background: rgba(255, 255, 255, .1); color: #fff; }
+
+/* sliding track: one slide per step, full panel width; only the active slide is interactive (inert on the rest) */
+#flow .flow__viewport { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; overflow: clip; touch-action: pan-y; }
+#flow .flow__track { display: flex; width: 100%; height: 100%; transition: transform .55s var(--ease-out); will-change: transform; }
+#flow .flow__step { flex: 0 0 100%; width: 100%; height: 100%; min-width: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .25) transparent; }
+#flow .flow__viewport[inert] { opacity: .96; }
+#flow .flow__in { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+#flow .flow__body { flex: 1 1 auto; min-height: 0; display: grid; gap: 24px; align-content: start; padding: 24px 32px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .25) transparent; }
+#flow .flow__head { display: grid; gap: 8px; }
+#flow .flow__head .flow-title:focus { outline: none; }
+#flow .flow__head .flow-sub { margin-top: 0; }
+#flow .flow__actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 16px 32px; border-top: 1px solid var(--line); }
+#flow .flow__grow { flex: 1 1 0; }
+#flow .flow__actions:not(:has(> .btn:not([hidden]))) { display: none; }
+#flow .flow__actions .btn-text { margin-left: -4px; }
+
+/* pending banner: a strip under the slides */
+#flow .flow__pending { flex: none; display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 24px; border-top: 1px solid var(--line); font-size: 13.5px; color: var(--text-2); background: rgba(255, 255, 255, .04); }
+#flow .flow__pending #pending-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#flow .flow__elapsed { color: var(--muted); }
+
+/* status tags: green = ok (class names are set by app.js) */
+#flow .tag-teal { color: var(--ok); box-shadow: inset 0 0 0 1px rgba(108, 197, 155, .45); }
+
+/* shared bits */
+#flow .btn { white-space: normal; text-align: center; line-height: 1.25; padding-top: 10px; padding-bottom: 10px; }
+#flow .btn-sm { min-height: 40px; }
+#flow .btn-text { padding-left: 4px; padding-right: 12px; }
+#flow .app__err { display: flex; align-items: flex-start; gap: 8px; color: var(--bad); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+#flow .app__err::before { content: ""; flex: none; width: 6px; height: 6px; margin-top: 8px; border-radius: 50%; background: var(--bad); }
+#flow .app__headrow { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
+#flow .app__headrow .tag { max-width: 100%; }
+#flow .app__links { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+
+/* slide 1: examples (INPUT | OUTPUT cards) + edits */
+#flow .app__examples { display: grid; gap: 16px; }
+#flow .app__ex { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 0; overflow: hidden; }
+#flow .app__exbar, #flow .app__exfoot { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px 0 20px; min-height: 44px; }
+#flow .app__exnum { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+#flow .app__exedit { min-height: 36px; }
+#flow .app__exfoot { justify-content: flex-end; padding: 0 20px 16px; border-top: 1px solid var(--line); padding-top: 12px; }
+#flow .app__ex.is-editing { box-shadow: var(--glass-edge), inset 0 0 0 1px rgba(var(--accent-rgb), .45); }
+#flow .app__exarea { min-height: 150px; resize: vertical; font-size: 14.5px; line-height: 1.6; }
+#flow .app__exarea.mono { font: 500 12.5px/1.6 var(--font-mono); letter-spacing: 0; }
+#flow .app__col { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 8px; padding: 16px 20px; min-width: 0; }
+#flow .app__col + .app__col { border-left: 1px solid var(--line); }
+#flow .app__lbl { font: 600 11.5px/1.4 var(--font-body); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+#flow .app__txt { max-height: 150px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .25) transparent; font-size: 14.5px; line-height: 1.6; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+#flow .app__txt.mono { font-size: 12.5px; line-height: 1.6; color: var(--text); }
+#flow .app__txt:focus-visible { outline-offset: 2px; }
+
+#flow .app__chat { display: grid; align-content: start; gap: 10px; max-height: 220px; overflow-y: auto; padding: 2px; scrollbar-width: thin; }
+#flow .app__chat:focus-visible { outline-offset: 0; }
+#flow .app__msg.is-user { display: flex; justify-content: flex-end; }
+#flow .app__reply { font-size: 14px; line-height: 1.65; color: var(--muted); overflow-wrap: anywhere; }
+#flow .app__reply b { color: var(--text-2); font-weight: 600; }
+#flow .app__composer { display: flex; align-items: flex-end; gap: 10px; }
+#flow .app__composer textarea { flex: 1; min-height: 56px; resize: none; }
+
+#flow .app__price { font: 700 44px/1 var(--font-head); letter-spacing: -.03em; color: var(--accent); font-variant-numeric: tabular-nums; }
+
+/* step 2: three plan tiles (look of the pricing section) + hosting add-on */
+#flow .app__tiers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+#flow .app__plan { position: relative; display: flex; flex-direction: column; min-width: 0; cursor: pointer; border-radius: var(--r-tile); background: rgba(127, 127, 127, .18); padding: 20px 18px 18px; transition: box-shadow .25s, background .25s, transform .35s var(--ease-pop); }
+#flow .app__plan:hover { background: rgba(127, 127, 127, .26); }
+#flow .app__plan:active { transform: scale(.992); }
+#flow .app__plan.is-on { background: linear-gradient(160deg, rgba(var(--accent-solid-rgb), .32), rgba(var(--accent-solid-rgb), .1)); box-shadow: inset 0 0 0 1.5px rgba(var(--accent-rgb), .6); }
+#flow .app__plan:has(.app__radio:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
+#flow .app__radio { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+#flow .app__pbody { display: flex; flex-direction: column; flex: 1; }
+#flow .app__pname { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font: 700 17px/1.3 var(--font-head); letter-spacing: -.02em; color: var(--snow); }
+#flow .app__prec { font-size: 11px; padding: 1px 8px; }
+#flow .app__psz { font-size: 13px; line-height: 1.5; color: var(--muted); margin-top: 2px; }
+#flow .app__pbig { font: 700 44px/1 var(--font-head); letter-spacing: -.03em; color: var(--snow); margin-top: 16px; }
+#flow .app__pbig sup { font-size: .45em; font-weight: 700; vertical-align: top; position: relative; top: .1em; margin-right: 2px; letter-spacing: 0; }
+#flow .app__plan.is-on .app__pbig { color: var(--accent); }
+#flow .app__pper { font-size: 12.5px; line-height: 1.5; color: var(--muted); margin-top: 8px; }
+#flow .app__pul { display: grid; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 13.5px; line-height: 1.4; color: var(--text-2); }
+#flow .app__pul li { position: relative; padding-left: 16px; }
+#flow .app__pul li::before { content: ""; position: absolute; left: 0; top: .5em; width: 6px; height: 6px; border-radius: 50%; background: var(--accent-2); }
+#flow .app__host { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 24px; align-items: center; padding: 16px 20px; border-radius: 16px; border: 1.5px dashed rgba(211, 216, 226, .35); transition: box-shadow .3s, border-color .3s, background .3s; }
+#flow .app__host h4 { grid-column: 1; font: 700 16px/1.3 var(--font-head); color: var(--snow); }
+#flow .app__hpr { grid-column: 1; font: 700 20px/1.3 var(--font-head); letter-spacing: -.02em; color: var(--accent-2); }
+#flow .app__hd { grid-column: 1; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
+#flow .app__htoggle { grid-column: 2; grid-row: 1 / span 3; justify-self: end; }
+#flow .app__host.is-on { box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), .55); border-color: rgba(var(--accent-rgb), .3); background: rgba(var(--accent-solid-rgb), .12); }
+
+/* step 3: payment */
+#flow .pay { display: grid; gap: 24px; padding: 24px; }
+#flow .pay__sum { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px 24px; }
+#flow .pay__what { display: grid; gap: 4px; min-width: 0; }
+#flow .pay__plan { font: 700 20px/1.3 var(--font-head); letter-spacing: -.02em; color: var(--snow); }
+#flow .pay__per { font-size: 13.5px; color: var(--muted); }
+#flow .pay__hosting { margin-top: 8px; font-size: 13.5px; color: var(--text-2); }
+#flow .pay__amt { display: grid; justify-items: end; gap: 0; text-align: right; }
+#flow .pay__was { font-size: 14px; line-height: 1.5; color: var(--muted-2); text-decoration: line-through; font-variant-numeric: tabular-nums; }
+#flow .pay__for { font-size: 13px; line-height: 1.5; color: var(--muted); margin-top: 4px; }
+#flow .pay__cta { display: grid; gap: 8px; justify-items: stretch; }
+#flow .pay__done { text-align: center; font: 600 15px/1.4 var(--font-body); color: var(--ok); }
+#flow .pay__cta .btn-text { justify-self: center; }
+#flow .pay__cta .app__err { justify-content: center; text-align: center; }
+#flow .pay__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding-top: 8px; border-top: 1px solid var(--line); }
+#flow .pay__test { font-size: 13px; color: var(--muted); }
+#flow .pay__foot .btn-text { padding: 0; }
+#flow .pay__creem-wrap { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+#flow .pay__by { font-size: 12px; line-height: 1; color: var(--muted-2); }
+#flow .pay__creem { font: 700 13px/1 var(--font-body); letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+
+/* run view (training) */
+#flow .app__status { display: grid; gap: 16px; padding: 24px 24px 28px; }
+#flow .app__statusrow { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+#flow #status-label { flex: 1 1 0; font-size: 16px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+#flow .app__pct { flex: none; font: 700 56px/1 var(--font-head); letter-spacing: -.04em; color: var(--text); }
+#flow progress { appearance: none; -webkit-appearance: none; display: block; width: 100%; height: 16px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+#flow progress::-webkit-progress-bar { background: rgba(255, 255, 255, .1); border-radius: 999px; }
+#flow progress::-webkit-progress-value { background: var(--accent-solid); border-radius: 999px; transition: width .6s var(--ease-out); }
+#flow progress::-moz-progress-bar { background: var(--accent-solid); border-radius: 999px; }
+#flow .app__logs { display: grid; gap: 4px; max-height: 128px; overflow-y: auto; font: 500 12px/1.5 var(--font-mono); letter-spacing: 0; color: var(--muted); scrollbar-width: thin; }
+#flow .app__logs:empty { display: none; }
+#flow .app__logs li { padding-left: 14px; position: relative; overflow-wrap: anywhere; }
+#flow .app__logs li::before { content: ""; position: absolute; left: 0; top: .6em; width: 5px; height: 5px; border-radius: 50%; background: var(--slate); }
+#flow .app__logs li:last-child { color: var(--text-2); }
+#flow .app__logs li:last-child::before { background: var(--accent-2); }
+#flow .app__live { display: grid; gap: 16px; }
+#flow .app__prov { display: grid; gap: 12px; padding: 20px 22px; }
+#flow .app__prov .card-title { margin-bottom: 0; }
+#flow .app__bar { display: flex; height: 14px; border-radius: 999px; overflow: hidden; background: rgba(255, 255, 255, .08); gap: 2px; }
+#flow .app__seg { display: block; flex-basis: 0; min-width: 3px; transform-origin: 0 50%; animation: appGrow .8s cubic-bezier(.5, 0, .2, 1) both; }
+#flow .app__seg-user { background: var(--accent-solid); }
+#flow .app__seg-ext { background: var(--accent-2); }
+#flow .app__seg-syn { background: var(--slate); }
+#flow .app__plegend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--muted); }
+#flow .app__plegend li { display: inline-flex; align-items: center; gap: 4px; }
+#flow .app__plegend b { color: var(--text); font-weight: 600; }
+#flow .app__sw { display: inline-block; flex: none; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; }
+#flow .app__pline { font-size: 14px; color: var(--text-2); }
+#flow .app__prov .note { line-height: 1.55; }
+#flow .app__tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+#flow .app__tiles .tile b { font-size: 20px; }
+#flow .app__chartcard { padding: 20px 22px; }
+#flow .app__chartcard .card-title { margin-bottom: 8px; }
+#flow .app__chart { min-height: 120px; }
+#flow .app__chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+#flow .app__empty { display: grid; place-items: center; min-height: 120px; font-size: 14px; color: var(--muted); }
+#flow .app__grid { stroke: rgba(255, 255, 255, .1); stroke-dasharray: 3 5; }
+#flow .app__base { stroke: rgba(255, 255, 255, .22); }
+#flow .app__tick { fill: var(--muted-2); font: 500 10px var(--font-mono); letter-spacing: 0; }
+#flow .app__tick-acc { fill: rgba(108, 197, 155, .9); }
+#flow .app__ln { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+#flow .app__ln-train { stroke: var(--text-2); stroke-width: 2; }
+#flow .app__ln-val { stroke: var(--accent-2); stroke-width: 2; }
+#flow .app__ln-acc { stroke: var(--ok); stroke-width: 1.5; }
+#flow .app__dot-train { fill: var(--text-2); }
+#flow .app__dot-val { fill: var(--accent-2); }
+#flow .app__dot-acc { fill: var(--ok); }
+#flow .app__stop { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 4; }
+#flow .app__stoplbl { fill: var(--accent); font: 600 10.5px var(--font-body); }
+#flow .app__legend { margin-top: 10px; }
+#flow .app__legend .chip { display: inline-flex; align-items: center; }
+#flow .app__legend .app__sw { width: 14px; height: 3px; border-radius: 2px; }
+#flow .app__sw-train { background: var(--text-2); }
+#flow .app__sw-val { background: var(--accent-2); }
+#flow .app__sw-acc { background: var(--ok); }
+#flow .app__decision { display: grid; gap: 2px; font-size: 14px; line-height: 1.6; color: var(--muted); }
+#flow .app__decision.is-stop b { color: var(--accent); font-weight: 600; }
+#flow .app__decision.is-stop span { color: var(--mist); }
+#flow .app__delivery { display: grid; gap: 16px; }
+#flow .app__options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+#flow .app__opt { display: grid; gap: 8px; align-content: start; padding: 24px; }
+#flow .app__opt h3 { font: 600 17px/1.3 var(--font-head); letter-spacing: -.02em; color: #fff; }
+#flow .app__opt p { font-size: 14px; line-height: 1.55; color: var(--muted); margin-bottom: 8px; }
+#flow .app__opt .btn { justify-self: start; }
+#flow .code pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+#flow .app__dep { display: grid; gap: 12px; padding: 20px 22px; }
+#flow .app__dep .card-title { margin-bottom: 0; }
+#flow .app__kv { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; font-size: 13.5px; }
+#flow .app__kv > span { color: var(--muted); }
+#flow .app__kv code, #flow .app__kv a.mono { font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; word-break: break-all; }
+#flow .app__kv a.mono { color: var(--accent); }
+
+/* test mode: strip under the step bar, inert links and the disabled download (all added by app.js / demo.js only in test mode) */
+#flow .flow__demo { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 32px; padding: 8px 32px; box-shadow: inset 0 -1px 0 var(--line); background: rgba(var(--accent-rgb), .1); color: var(--text-2); font-size: 12px; line-height: 16px; }
+#flow .flow__demo-text { min-width: 0; }
+#flow .flow__demo-exit { flex: none; min-height: 32px; margin: -8px -8px -8px 0; padding: 0 8px; font: 600 12px/16px var(--font-body); color: var(--accent); border-radius: 8px; }
+#flow .flow__demo-exit:hover { color: #fff; }
+#flow a[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+#flow .app__demonote { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted-2); }
+
+
+/* phone: slides use the full panel width, numbers only in the step indicator, actions stay reachable */
+@media (max-width: 640px) {
+  #flow .flow__top { grid-template-columns: 8px minmax(0, 1fr) 44px; padding: 0 4px 0 8px; gap: 4px; }
+  #flow .flow__steps button { padding: 0; font-size: 14px; }
+  #flow .flow__sn { display: inline; }
+  #flow .flow__sl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  #flow .flow__body { gap: 16px; padding: 16px; }
+  #flow .flow__actions { padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); }
+  #flow .flow__actions .btn-primary { flex: 1 1 auto; }
+  #flow .flow__pending { padding: 0 16px; font-size: 12.5px; }
+  #flow .flow__demo { padding: 8px 16px; }
+  #flow .flow__demo-exit { margin-right: -8px; }
+  #flow .app__ex { grid-template-columns: minmax(0, 1fr); }
+  #flow .app__col { padding: 16px; }
+  #flow .app__exbar { padding: 8px 8px 0 16px; }
+  #flow .app__exfoot { padding: 12px 16px 16px; }
+  #flow .app__col + .app__col { border-left: 0; border-top: 1px solid var(--line); }
+  #flow .app__price { font-size: 36px; }
+  #flow .app__tiers { grid-template-columns: minmax(0, 1fr); }
+  #flow .app__plan { display: block; padding: 16px; }
+  #flow .app__pbody { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }
+  #flow .app__pname { grid-column: 1; grid-row: 1; }
+  #flow .app__psz { grid-column: 1; grid-row: 2; }
+  #flow .app__pbig { grid-column: 2; grid-row: 1 / span 2; margin: 0; font-size: 36px; align-self: center; text-align: right; }
+  #flow .app__pper { grid-column: 1 / -1; margin-top: 8px; }
+  #flow .app__pul { grid-column: 1 / -1; margin-top: 12px; padding-top: 12px; }
+  #flow .app__host { grid-template-columns: minmax(0, 1fr); padding: 16px; }
+  #flow .app__htoggle { grid-column: 1; grid-row: auto; justify-self: start; margin-top: 4px; }
+  #flow .pay { padding: 16px; gap: 16px; }
+  #flow .pay__amt { justify-items: start; text-align: left; }
+  #flow .pay__sum { flex-direction: column; }
+  #flow .app__status { padding: 20px 16px 24px; }
+  #flow .app__pct { font-size: 44px; }
+  #flow .app__prov, #flow .app__chartcard, #flow .app__dep, #flow .app__opt { padding: 16px; }
+  #flow .app__options { grid-template-columns: minmax(0, 1fr); }
+  #flow .app__kv { grid-template-columns: minmax(0, 1fr) auto; }
+  #flow .app__kv > span { grid-column: 1 / -1; }
+  #flow .app__composer { flex-direction: column; align-items: stretch; }
+}

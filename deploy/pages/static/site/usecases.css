@@ -1,0 +1,62 @@
+.sec-usecases { padding: 72px 0 40px; }
+.sec-usecases .uc__head { margin-bottom: 22px; }
+.sec-usecases .uc__track {
+  display: flex; gap: 14px; overflow-x: auto; overflow-y: hidden;
+  scroll-snap-type: x mandatory; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain; border-radius: var(--r-card); outline: none;
+}
+.sec-usecases .uc__track::-webkit-scrollbar { display: none; }
+.sec-usecases .uc__track:focus-visible { box-shadow: 0 0 0 2px rgba(var(--accent-rgb), .6); }
+.sec-usecases .uc__track.is-grab { scroll-snap-type: none; cursor: grabbing; user-select: none; -webkit-user-select: none; }
+.sec-usecases .uc__track.is-grab * { pointer-events: none; }
+.sec-usecases .uc__card {
+  position: relative; flex: 0 0 244px; aspect-ratio: 4 / 5; scroll-snap-align: start;
+  border-radius: var(--r-card); overflow: hidden; background: var(--ink2);
+  box-shadow: var(--glass-edge); isolation: isolate;
+}
+.sec-usecases .uc__art {
+  position: absolute; inset: 0; z-index: 0;
+  background: linear-gradient(160deg, #141826, #070912);
+  transition: transform .6s var(--ease-out); transform-origin: 50% 35%;
+}
+.sec-usecases .uc__art::before {
+  content: ""; position: absolute; inset: 0;
+  background: radial-gradient(circle at 70% 28%, rgba(var(--accent-solid-rgb), .5), transparent 60%);
+}
+.sec-usecases .uc__card[data-glow="teal"] .uc__art::before {
+  background: radial-gradient(circle at 70% 28%, rgba(var(--violet-rgb), .38), transparent 60%);
+}
+.sec-usecases .uc__art svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; fill: none; stroke: var(--mist); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sec-usecases .uc__art svg .o { stroke: var(--accent); fill: none; }
+.sec-usecases .uc__art svg circle.o { fill: var(--accent); stroke: none; }
+.sec-usecases .uc__art svg rect.o { fill: rgba(var(--accent-rgb), .16); }
+.sec-usecases .uc__card::after {
+  content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: linear-gradient(to bottom, transparent 40%, rgba(3, 4, 8, .6) 68%, rgba(3, 4, 8, .94));
+}
+.sec-usecases .uc__body { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; padding: 16px 18px 18px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.sec-usecases .uc__type { font-size: 12px; color: var(--mist); letter-spacing: .02em; }
+.sec-usecases .uc__body h3 { font: 600 16px/1.25 var(--font-head); color: var(--snow); margin: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sec-usecases .uc__prompt { font-size: 13px; line-height: 1.45; color: var(--mist); margin: 0 0 6px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.sec-usecases .uc__use { position: relative; min-height: 36px; }
+.sec-usecases .uc__use::before { content: ""; position: absolute; inset: -4px -6px; }
+.sec-usecases .uc__nav { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+.sec-usecases .uc__nav button {
+  position: relative; width: 34px; height: 34px; border-radius: 50%; background: rgba(255, 255, 255, .12); color: var(--snow);
+  font-size: 20px; line-height: 1; display: grid; place-items: center; padding: 0 0 2px; transition: opacity .2s, background .2s, transform .35s var(--ease-pop);
+}
+.sec-usecases .uc__nav button::before { content: ""; position: absolute; inset: -5px; }
+.sec-usecases .uc__nav button:hover:not([disabled]) { background: rgba(255, 255, 255, .2); }
+.sec-usecases .uc__nav button:active:not([disabled]) { transform: scale(.94); }
+.sec-usecases .uc__nav button[disabled] { opacity: .3; cursor: default; }
+@media (hover: hover) { .sec-usecases .uc__card:hover .uc__art { transform: scale(1.04); } }
+@media (max-width: 640px) { .sec-usecases .uc__card { flex-basis: 275px; } }
+@media (prefers-reduced-motion: reduce) {
+  .sec-usecases .uc__art { transition: none; }
+  .sec-usecases .uc__card:hover .uc__art { transform: none; }
+}
+@media (max-width: 640px) {
+  .sec-usecases .uc__use { min-height: 44px; }
+  .sec-usecases .uc__use::before { inset: 0 -6px; }
+  .sec-usecases .uc__nav button::before { inset: -5px; }
+}

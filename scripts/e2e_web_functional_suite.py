@@ -2,7 +2,7 @@
 """Live Web Functional Test Suite for VerdaForge (Neon-v2).
 
 Exercises EVERY product capability end-to-end against a live deployed web URL:
-1. Web UI & Assets: GET /, /static/wizard.js, /static/wizard.css, /studio, /api/v1/status
+1. Web UI & Assets: GET /, /static/site/app.js, /wizard, /studio, /api/v1/status
 2. Kimi Planning & Consultation: POST /sessions -> POST /chat -> POST /confirm-io (3 tiers)
 3. CREEM 3-Account Splits (Verda, Boat, Us) & Monthly Recurring Subscriptions:
    - Upfront training checkout + live CREEM /v1/splits verification
@@ -97,11 +97,10 @@ async def run_suite(base_url: str, *, release_gpu_at_end: bool = False) -> None:
     async with httpx.AsyncClient(timeout=120.0, follow_redirects=True) as client:
         print(f"=== [1/6] Web UI & System Readiness ({base}) ===", flush=True)
         html = (await client.get(f"{base}/")).text
-        js = (await client.get(f"{base}/static/wizard.js")).text
-        css = (await client.get(f"{base}/static/wizard.css")).text
+        js = (await client.get(f"{base}/static/site/app.js")).text
         assert "deploy-verda" in html and "download-model" in html and "pending-banner" in html
         assert "EventSource" in js and "telemetry" in js
-        assert ".pending-bar" in css
+        assert (await client.get(f"{base}/wizard")).status_code == 200  # previous UI stays reachable
 
         st = (await client.get(f"{base}/api/v1/status")).json()
         assert st["creem_mode"] == "test", "Run this suite on a Creem test-mode deployment."

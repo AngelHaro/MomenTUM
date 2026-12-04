@@ -1,0 +1,31 @@
+<section id="how" class="sec sec-pipeline" data-section="pipeline">
+  <div class="wrap">
+    <div class="sec-head"><h2 class="sec-title">How it works</h2></div>
+    <p class="sec-lead">One conversation in, a fine-tuned model out. Five steps.</p>
+      <div class="card reveal pipe">
+        <ol class="pipe__rail" role="tablist" aria-label="Steps">
+          <li role="presentation"><button type="button" role="tab" id="pipe-tab-1" aria-controls="pipe-stage" aria-selected="false" tabindex="0" data-step="1"><span class="pipe__n">1</span><span class="pipe__t">Plan</span></button></li>
+          <li role="presentation"><button type="button" role="tab" id="pipe-tab-2" aria-controls="pipe-stage" aria-selected="false" tabindex="-1" data-step="2"><span class="pipe__n">2</span><span class="pipe__t">Pay</span></button></li>
+          <li role="presentation"><button type="button" role="tab" id="pipe-tab-3" aria-controls="pipe-stage" aria-selected="false" tabindex="-1" data-step="3"><span class="pipe__n">3</span><span class="pipe__t">Curate</span></button></li>
+          <li role="presentation"><button type="button" role="tab" id="pipe-tab-4" aria-controls="pipe-stage" aria-selected="false" tabindex="-1" data-step="4"><span class="pipe__n">4</span><span class="pipe__t">Train</span></button></li>
+          <li role="presentation"><button type="button" role="tab" id="pipe-tab-5" aria-controls="pipe-stage" aria-selected="false" tabindex="-1" data-step="5"><span class="pipe__n">5</span><span class="pipe__t">Deliver</span></button></li>
+        </ol>
+        <div class="pipe__line" aria-hidden="true"><i></i></div>
+        <div id="pipe-stage" class="pipe__stage" role="tabpanel" aria-live="polite" aria-labelledby="pipe-tab-1">
+          <div class="pipe__mv" data-mv="1" aria-hidden="true"><div class="pipe__fit pipe__mplan"><div class="pipe__q">“Sort our tickets by urgency”</div><div class="pipe__ch"><span>Starter</span><span class="sel">Pro</span><span>Business</span></div></div></div>
+          <div class="pipe__mv" data-mv="2" aria-hidden="true"><div class="pipe__fit pipe__mpay"><div class="lk"><i class="sh"></i><i class="bd"></i></div><span class="pd">PAID</span></div></div>
+          <div class="pipe__mv" data-mv="3" aria-hidden="true"><div class="pipe__fit pipe__mkb"><div class="blk b1">Your data</div><span class="plus">+</span><div class="blk b2">Keenable</div><div class="kb"><div><b>Knowledge base</b>real, clean examples</div></div></div></div>
+          <div class="pipe__mv" data-mv="4" aria-hidden="true"><div class="pipe__fit pipe__mloss"><span class="sup">supervisor watches the loss</span><svg viewBox="0 0 240 110" aria-hidden="true"><path class="tr" d="M10 12 C60 60 100 80 150 88 S210 96 232 98"/><path class="va" d="M10 20 C60 64 100 82 150 84"/><line class="st" x1="150" y1="6" x2="150" y2="104"/></svg><span class="stx">early stop</span></div></div>
+          <div class="pipe__mv" data-mv="5" aria-hidden="true"><div class="pipe__fit pipe__mout"><svg viewBox="0 0 150 150" aria-hidden="true">
+            <path d="M75 18 C42 18 22 40 22 66 C22 80 28 90 28 100 C28 118 44 132 62 132 L75 132 Z" fill="none" stroke="#d3d8e2" stroke-width="5" stroke-linejoin="round"/>
+            <path d="M50 52 C58 48 62 56 56 62 M40 84 C52 80 60 92 50 100" fill="none" stroke="#d3d8e2" stroke-width="4" stroke-linecap="round"/>
+            <g class="nn"><line x1="80" y1="40" x2="112" y2="60"/><line x1="80" y1="40" x2="112" y2="96"/><line x1="80" y1="75" x2="112" y2="60"/><line x1="80" y1="75" x2="112" y2="96"/><line x1="80" y1="110" x2="112" y2="60"/><line x1="80" y1="110" x2="112" y2="96"/><line x1="112" y1="60" x2="136" y2="78"/><line x1="112" y1="96" x2="136" y2="78"/>
+              <circle cx="80" cy="40" r="7"/><circle cx="80" cy="75" r="7"/><circle cx="80" cy="110" r="7"/><circle cx="112" cy="60" r="7"/><circle cx="112" cy="96" r="7"/><circle cx="136" cy="78" r="8"/></g></svg>
+            <div class="chips"><span>↓ weights</span><span>Verda endpoint</span></div></div></div>
+          <span class="sr-only" data-live></span>
+        </div>
+        <p class="pipe__desc" data-desc></p>
+        <p class="pipe__note">The supervisor watches the loss and stops early when the model is good enough. Your price stays the same.</p>
+      </div>
+  </div>
+</section>

@@ -1,0 +1,41 @@
+<section id="pricing" class="sec sec-pricing" data-section="pricing">
+  <div class="wrap">
+    <div class="sec-head"><h2 class="sec-title">One model, one fixed price</h2></div>
+    <p class="sec-lead">You pay once, before any GPU starts.</p>
+      <div class="card reveal price">
+        <div class="price__tiers">
+        <section class="tile price__tier" data-tier="starter">
+          <h4 class="price__name">Starter</h4>
+          <p class="price__sz">Small model</p>
+          <p class="price__pr tnum"><sup>$</sup><span data-to="50">50</span></p>
+          <p class="price__per">per model, fixed upfront</p>
+          <ul class="price__ul"><li>Fine-tuned on your task</li><li>Weights to download</li><li>Hosted API $0.001 per request</li></ul>
+          <button type="button" class="btn btn-glass btn-block price__btn" data-choose="starter" aria-describedby="price-fine">Choose Starter</button>
+        </section>
+        <section class="tile price__tier is-featured" data-tier="pro">
+          <h4 class="price__name">Pro</h4>
+          <p class="price__sz">Medium model</p>
+          <p class="price__pr tnum"><sup>$</sup><span data-to="100">100</span></p>
+          <p class="price__per">per model, fixed upfront</p>
+          <ul class="price__ul"><li>Fine-tuned on your task</li><li>Weights to download</li><li>Hosted API $0.002 per request</li></ul>
+          <button type="button" class="btn btn-primary btn-block price__btn" data-choose="pro" aria-describedby="price-fine">Choose Pro</button>
+        </section>
+        <section class="tile price__tier" data-tier="business">
+          <h4 class="price__name">Business</h4>
+          <p class="price__sz">Large model</p>
+          <p class="price__pr tnum"><sup>$</sup><span data-to="200">200</span></p>
+          <p class="price__per">per model, fixed upfront</p>
+          <ul class="price__ul"><li>Fine-tuned on your task</li><li>Weights to download</li><li>Hosted API $0.004 per request</li></ul>
+          <button type="button" class="btn btn-glass btn-block price__btn" data-choose="business" aria-describedby="price-fine">Choose Business</button>
+        </section>
+        </div>
+        <section class="price__host" id="price-host">
+          <h4>+ Hosting on Verda</h4>
+          <p class="price__hpr">Per request, $1 monthly minimum</p>
+          <p class="price__hd">Serverless endpoint with your API key; scales to zero when idle. $0 today: the first invoice comes after 30 days. Billed through CREEM.</p>
+          <label class="switch price__toggle"><input type="checkbox" id="price-hosting"><i></i><span>Add hosting</span></label>
+        </section>
+        <p class="price__fine" id="price-fine">One fixed price per model. Without hosting you pay once through CREEM, before any GPU starts. With hosting the training price is on your first invoice.</p>
+      </div>
+  </div>
+</section>

@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="api-origin" content="https://box-node-aa26a7fc03dc05ec-8000.on.boat.dev">
+  <title>VerdaForge — Train & Deploy an SLM</title>
+  <script>
+    try {
+      const query = new URLSearchParams(location.search);
+      if (query.has("session_id") || query.has("checkout_id") || sessionStorage.getItem("vf.wizard.session")) {
+        document.documentElement.classList.add("restoring-session");
+      }
+    } catch { /* Storage is optional. */ }
+  </script>
+  <link rel="stylesheet" href="/static/wizard.css?v=7eec0b60c7c2">
+  <script type="module" src="/static/wizard.js?v=e9994b25ed31"></script>
+</head>
+<body>
+  <main class="wizard" aria-label="Train a model">
+    <p id="restore-status" role="status">Restoring your saved session…</p>
+    <nav aria-label="Steps">
+      <ol class="steps">
+        <li><button type="button" data-step="0" aria-current="step"><span>1</span> Describe</button></li>
+        <li><button type="button" data-step="1" disabled><span>2</span> Consult</button></li>
+        <li><button type="button" data-step="2" disabled><span>3</span> Payment</button></li>
+        <li><button type="button" data-step="3" disabled><span>4</span> Train &amp; Deploy</button></li>
+      </ol>
+    </nav>
+
+    <div class="stage">
+      <div id="pending-banner" class="pending-banner" role="status" aria-live="polite" hidden>
+        <div class="pending-bar" aria-hidden="true"></div>
+        <div class="pending-row">
+          <span class="pending-dot" aria-hidden="true"></span>
+          <span id="pending-text">Working…</span>
+          <span id="pending-elapsed" class="pending-elapsed">0s</span>
+        </div>
+      </div>
+
+      <!-- STEP 1: DESCRIBE -->
+      <section class="pane" aria-labelledby="describe-title">
+        <div class="heading-row">
+          <h1 id="describe-title" tabindex="-1">What should it do?</h1>
+          <button type="button" class="text-button small-link" id="fill-demo">Fill sample brief</button>
+        </div>
+        <form id="brief-form">
+          <label for="task">Task</label>
+          <textarea id="task" minlength="10" maxlength="4000" rows="4" placeholder="Summarize customer messages and flag anything urgent." required></textarea>
+          <div class="brief-fields">
+            <div>
+              <label for="inference-budget">Monthly inference budget ($)</label>
+              <input id="inference-budget" type="number" min="0" step="0.01" placeholder="50" required>
+            </div>
+            <div>
+              <label for="requests-per-day">Requests per day</label>
+              <input id="requests-per-day" type="number" min="10" max="50000000" step="1" placeholder="1000" required>
+            </div>
+          </div>
+          <label for="equipment">If you have your own equipment, what do you have? <span>Optional</span></label>
+          <input id="equipment" maxlength="300" placeholder="A desktop with a graphics card">
+          <div class="upload">
+            <label for="training-data">Training data <span>Optional</span></label>
+            <input id="training-data" type="file" accept=".json,.jsonl,.csv,application/json,text/csv">
+          </div>
+          <p id="brief-error" class="error" role="alert" hidden></p>
+          <footer class="actions">
+            <button type="submit" class="primary" id="continue-brief" data-loading="Preparing examples…">Continue <span aria-hidden="true">→</span></button>
+          </footer>
+        </form>
+      </section>
+
+      <!-- STEP 2: CONSULT -->
+      <section class="pane" aria-labelledby="consult-title" hidden>
+        <h1 id="consult-title" tabindex="-1">Let’s work it out.</h1>
+        <div id="chat" class="chat" role="log" aria-label="Consultation" tabindex="0" hidden></div>
+        <div id="review" class="review">
+          <div class="examples" id="examples" aria-label="Three sample inputs and outputs"></div>
+        </div>
+        <form id="chat-form" class="composer" hidden>
+          <label for="answer" class="sr-only">What should change?</label>
+          <textarea id="answer" maxlength="3000" rows="2" placeholder="What should change?" required></textarea>
+          <button type="submit" class="primary send" id="regenerate" data-loading="Updating…">Regenerate</button>
+        </form>
+        <p id="consult-error" class="error" role="alert" hidden></p>
+        <footer class="actions">
+          <button type="button" class="text-button back" data-back="0"><span aria-hidden="true">←</span> Back</button>
+          <div class="review-actions">
+            <button type="button" class="text-button" id="revise" aria-expanded="false" aria-controls="chat-form">Write edits</button>
+            <button type="button" class="primary" id="approve" data-loading="Pricing plans…">Confirm <span aria-hidden="true">→</span></button>
+          </div>
+        </footer>
+      </section>
+
+      <!-- STEP 3: PAYMENT & REVENUE SPLITS -->
+      <section class="pane" aria-labelledby="payment-title" hidden>
+        <div id="tiers-view">
+          <h1 id="payment-title" tabindex="-1">Choose a plan.</h1>
+          <fieldset id="delivery-choice">
+            <legend>How will you use your model?</legend>
+            <label><input type="radio" name="delivery" value="download" checked> Download weights</label>
+            <label><input type="radio" name="delivery" value="hosted"> Host on Verda</label>
+          </fieldset>
+          <div class="checkout-toggles">
+            <label class="checkbox-row"><input id="sandbox" type="checkbox" checked> Use Creem test checkout</label>
+          </div>
+          <div class="tiers" id="tiers" role="group" aria-label="Payment tiers"></div>
+          <footer class="actions">
+            <button type="button" class="text-button back" data-back="1"><span aria-hidden="true">←</span> Back</button>
+            <button type="button" class="primary" id="open-checkout" data-loading="Preparing checkout…">Continue to checkout <span aria-hidden="true">→</span></button>
+          </footer>
+        </div>
+
+        <div id="checkout-view" hidden>
+          <div class="heading-row">
+            <h1 id="checkout-title" tabindex="-1">Payment</h1>
+            <p class="price" id="price"></p>
+          </div>
+          <div id="split-card" class="split-card" aria-label="Multi-account CREEM revenue split"></div>
+          <form id="payment-form" autocomplete="off">
+            <div class="checkout-links">
+              <a class="secondary" id="creem-link" target="_blank" rel="noopener noreferrer">Open Creem training checkout ↗</a>
+              <button type="button" class="secondary" id="sandbox-pay" data-loading="Confirming sandbox…" hidden>Complete test payment</button>
+            </div>
+            <div id="sub-checkout-box" class="sub-box" hidden>
+              <p id="sub-checkout-summary" class="subtle-line"></p>
+              <div class="checkout-links">
+                <a class="secondary" id="creem-sub-link" target="_blank" rel="noopener noreferrer">Open monthly subscription checkout ↗</a>
+                <button type="button" class="text-button" id="sandbox-sub-pay" data-loading="Activating…" hidden>Activate test subscription</button>
+              </div>
+            </div>
+            <footer class="actions">
+              <button type="button" class="text-button back" id="back-to-tiers"><span aria-hidden="true">←</span> Plans</button>
+              <button type="submit" class="primary" id="pay" data-loading="Checking payment…">Check payment <span aria-hidden="true">→</span></button>
+            </footer>
+          </form>
+        </div>
+        <p id="payment-error" class="error" role="alert" hidden></p>
+      </section>
+
+      <!-- STEP 4: TRAIN, DOWNLOAD, DEPLOY TO VERDA & MONTHLY HOSTING -->
+      <section class="pane" aria-labelledby="train-title" hidden>
+        <div class="heading-row">
+          <h1 id="train-title" tabindex="-1">Training</h1>
+          <span id="warm-gpu-badge" class="badge" hidden>Warm GPU ready</span>
+        </div>
+        <div class="run-status">
+          <div class="status-heading">
+            <p id="status-label" role="status">Ready to train</p>
+            <p id="percent" class="percent" aria-hidden="true">0%</p>
+          </div>
+          <progress id="progress" max="100" value="0" aria-label="Training progress"></progress>
+          <ol class="logs" id="logs" aria-label="Training log"></ol>
+        </div>
+        <p id="train-error" class="error" role="alert" hidden></p>
+
+        <div id="delivery-panel" class="delivery-panel" hidden>
+          <div class="delivery-actions">
+            <a class="secondary" id="download-model" download>Download model (.zip)</a>
+            <button type="button" class="primary" id="deploy-verda" data-loading="Opening hosting…">Host on Verda <span aria-hidden="true">→</span></button>
+          </div>
+
+          <div id="deployment-card" class="deployment-card" hidden>
+            <div class="deploy-header">
+              <strong>Live Verda API Endpoint</strong>
+              <span id="deploy-status-pill" class="badge">deploying</span>
+            </div>
+            <div class="kv-row">
+              <span>API URL</span>
+              <code id="deploy-api-url"></code>
+              <button type="button" class="copy-btn" data-copy="deploy-api-url">Copy</button>
+            </div>
+            <div class="kv-row">
+              <span>API Key</span>
+              <code id="deploy-api-key"></code>
+              <button type="button" class="copy-btn" data-copy="deploy-api-key">Copy</button>
+            </div>
+            <div class="kv-row">
+              <span>Verda Container</span>
+              <a id="deploy-console-link" class="small-link" target="_blank" rel="noopener noreferrer">Console ↗</a>
+            </div>
+            <pre class="curl-box"><code id="deploy-curl"></code></pre>
+          </div>
+
+          <div id="monthly-sub-card" class="split-card">
+            <div class="deploy-header">
+              <strong id="monthly-title">Monthly Managed Hosting</strong>
+              <span id="monthly-status-pill" class="badge">Not subscribed</span>
+            </div>
+            <p id="monthly-split-note" class="subtle-line"></p>
+            <div class="checkout-links">
+              <a class="secondary" id="step4-sub-link" target="_blank" rel="noopener noreferrer" hidden>Open monthly checkout ↗</a>
+              <button type="button" class="text-button" id="step4-sub-verify" data-loading="Verifying…" hidden>Verify subscription</button>
+              <button type="button" class="text-button" id="step4-sub-sandbox" data-loading="Activating…" hidden>Activate test subscription</button>
+            </div>
+          </div>
+        </div>
+
+        <footer class="actions">
+          <button type="button" class="text-button back" data-back="2"><span aria-hidden="true">←</span> Back</button>
+          <button type="button" class="primary" id="train" data-loading="Launching GPU…">Train</button>
+        </footer>
+      </section>
+    </div>
+  </main>
+  <div id="action-status" class="visually-hidden" role="status"></div>
+</body>
+</html>

@@ -1,0 +1,175 @@
+<section class="flow__step sec-app" id="step-examples" data-flow-step="1" aria-labelledby="consult-title">
+  <div class="flow__in">
+    <div class="flow__body">
+      <header class="flow__head">
+        <h2 id="consult-title" class="flow-title" tabindex="-1">Does this look right?</h2>
+        <p class="flow-sub">Sample inputs and outputs for your task. Edit any of them, or ask for changes.</p>
+      </header>
+      <div id="review" class="app__review">
+        <div class="app__examples" id="examples" aria-label="Three sample inputs and outputs"></div>
+      </div>
+      <div id="chat" class="app__chat" role="log" aria-label="Conversation" tabindex="0" hidden></div>
+      <form id="chat-form" class="app__composer" hidden>
+        <label for="answer" class="sr-only">What should change?</label>
+        <textarea id="answer" class="input" maxlength="3000" rows="2" placeholder="What should change?" required></textarea>
+        <button type="button" data-submit="chat-form" id="regenerate" class="btn btn-primary" data-loading="Updating…">Regenerate</button>
+      </form>
+      <p id="consult-error" class="error app__err" role="alert" hidden></p>
+    </div>
+    <div class="flow__actions">
+      <button type="button" class="btn btn-text" data-back="0"><span aria-hidden="true">←</span> Back</button>
+      <span class="flow__grow"></span>
+      <button type="button" id="revise" class="btn btn-glass" aria-expanded="false" aria-controls="chat-form">Ask for changes</button>
+      <button type="button" id="approve" class="btn btn-primary" data-loading="Pricing plans…">Confirm</button>
+    </div>
+  </div>
+</section>
+
+<section class="flow__step sec-app" id="step-plan" data-flow-step="2" aria-labelledby="payment-title">
+  <div class="flow__in">
+    <div class="flow__body">
+      <header class="flow__head">
+        <h2 id="payment-title" class="flow-title" tabindex="-1">Choose a plan.</h2>
+      </header>
+      <div id="tiers" class="app__tiers" role="radiogroup" aria-label="Plans"></div>
+      <div class="app__host" id="plan-host">
+        <h4>+ Hosting on Verda</h4>
+        <p class="app__hpr" id="plan-host-price">Billed by usage</p>
+        <p class="app__hd" id="plan-host-note">Serverless endpoint with your API key; scales to zero when idle. Billed through CREEM.</p>
+        <label class="switch app__htoggle"><input id="include-monthly" type="checkbox"><i></i><span>Add hosting</span></label>
+      </div>
+      <p id="plan-error" class="error app__err" role="alert" hidden></p>
+    </div>
+    <div class="flow__actions">
+      <button type="button" class="btn btn-text" data-back="1"><span aria-hidden="true">←</span> Back</button>
+      <span class="flow__grow"></span>
+      <button type="button" id="open-checkout" class="btn btn-primary" data-loading="Preparing checkout…">Continue</button>
+    </div>
+  </div>
+</section>
+
+<section class="flow__step sec-app" id="step-pay" data-flow-step="3" aria-labelledby="checkout-title">
+  <div class="flow__in">
+    <div class="flow__body">
+      <header class="flow__head">
+        <h2 id="checkout-title" class="flow-title" tabindex="-1">Payment</h2>
+      </header>
+      <form id="payment-form" class="card pay" autocomplete="off">
+        <div class="pay__sum">
+          <div class="pay__what">
+            <p class="pay__plan" id="pay-plan"></p>
+            <p class="pay__per">per model, fixed upfront</p>
+            <p class="pay__hosting" id="pay-hosting" hidden>Hosting on Verda: added, billed by usage</p>
+          </div>
+          <div class="pay__amt">
+            <p class="pay__was" id="price-was" hidden></p>
+            <p class="app__price" id="price"></p>
+            <p class="pay__for" id="pay-for">one-time payment</p>
+          </div>
+        </div>
+        <div class="pay__cta">
+          <p id="pay-done" class="pay__done" role="status" hidden>Payment received.</p>
+          <a class="btn btn-primary btn-block" id="creem-link" target="_blank" rel="noopener noreferrer">Pay with CREEM</a>
+          <button type="button" data-submit="payment-form" id="pay" class="btn btn-text" data-loading="Checking payment…">I've paid — check payment</button>
+          <p id="payment-error" class="error app__err" role="alert" hidden></p>
+        </div>
+        <div class="pay__foot">
+          <label class="switch pay__test"><input id="sandbox" type="checkbox" checked><i></i><span>Test checkout (no real charge)</span></label>
+          <button type="button" id="sandbox-pay" class="btn btn-text" data-loading="Confirming…" hidden>Complete test payment</button>
+        </div>
+      </form>
+    </div>
+    <div class="flow__actions">
+      <button type="button" id="back-to-tiers" class="btn btn-text"><span aria-hidden="true">←</span> Plans</button>
+      <span class="flow__grow"></span>
+      <!-- CREEM mark: plain text for now. To use the official logo, drop the file in as frontend/site/creem-logo.svg and reference it here (e.g. an <img src="creem-logo.svg" alt="CREEM"> inside this span). Do not draw or imitate it. -->
+      <p class="pay__creem-wrap"><span class="pay__by">Powered by</span> <span class="pay__creem" data-creem-logo>CREEM</span></p>
+    </div>
+  </div>
+</section>
+
+<section class="flow__step sec-app" id="step-train" data-flow-step="4" aria-labelledby="train-title">
+  <div class="flow__in">
+    <div class="flow__body">
+      <header class="flow__head app__headrow">
+        <h2 id="train-title" class="flow-title" tabindex="-1">Training</h2>
+        <span id="warm-gpu-badge" class="tag tag-teal" hidden>Warm GPU ready</span>
+      </header>
+      <div class="card app__status">
+        <div class="app__statusrow">
+          <p id="status-label" role="status">Ready to train</p>
+          <p id="percent" class="app__pct tnum" aria-hidden="true">0%</p>
+        </div>
+        <progress id="progress" max="100" value="0" aria-label="Training progress"></progress>
+      </div>
+      <p id="train-error" class="error app__err" role="alert" hidden></p>
+      <div class="app__live" id="app-live" hidden>
+        <div id="telemetry-tiles" class="tiles app__tiles" hidden></div>
+        <div class="card app__chartcard">
+          <div class="card-title"><span>Loss and accuracy</span><span id="app-attempt-chip" class="tag" hidden></span></div>
+          <div id="loss-chart" class="app__chart" role="img" aria-label="Training loss, validation loss and accuracy by step"></div>
+          <div class="chips app__legend" aria-hidden="true">
+            <span class="chip"><i class="app__sw app__sw-train"></i>Train loss</span>
+            <span class="chip"><i class="app__sw app__sw-val"></i>Validation loss</span>
+            <span class="chip"><i class="app__sw app__sw-acc"></i>Accuracy</span>
+          </div>
+        </div>
+        <div id="decision-line" class="app__decision" role="status" hidden></div>
+        <div id="provenance" class="card app__prov" hidden></div>
+      </div>
+      <ol class="app__logs" id="logs" aria-label="Training log"></ol>
+    </div>
+    <div class="flow__actions">
+      <button type="button" class="btn btn-text" data-back="3"><span aria-hidden="true">←</span> Back</button>
+      <span class="flow__grow"></span>
+      <button type="button" id="train" class="btn btn-primary" data-loading="Launching GPU…">Start training</button>
+    </div>
+  </div>
+</section>
+
+<section class="flow__step sec-app" id="step-deliver" data-flow-step="5" aria-labelledby="deliver-title">
+  <div class="flow__in">
+    <div class="flow__body">
+      <header class="flow__head">
+        <h2 id="deliver-title" class="flow-title" tabindex="-1">Your model is ready.</h2>
+        <p class="flow-sub" id="deliver-sub">Download the weights, or let us host it for you.</p>
+      </header>
+      <div id="delivery-panel" class="app__delivery" hidden>
+        <div class="app__options">
+          <div class="card app__opt">
+            <h3>Download</h3>
+            <p>The model weights as a .zip. Run it anywhere.</p>
+            <a class="btn btn-primary" id="download-model" download>Download model (.zip)</a>
+          </div>
+          <div class="card app__opt" id="host-card">
+            <h3>Host it</h3>
+            <p>A live endpoint on Verda that speaks the OpenAI API.</p>
+            <p class="note" id="host-note"></p>
+            <button type="button" id="deploy-verda" class="btn btn-glass" data-loading="Deploying…">Host it on Verda</button>
+          </div>
+        </div>
+
+        <div id="deployment-card" class="card app__dep" hidden>
+          <div class="card-title"><span>Live Verda API endpoint</span><span id="deploy-status-pill" class="tag tag-teal">deploying</span></div>
+          <div class="app__kv">
+            <span>API URL</span>
+            <code id="deploy-api-url" class="mono"></code>
+            <button type="button" class="btn btn-glass btn-sm" data-copy="deploy-api-url">Copy</button>
+          </div>
+          <div class="app__kv">
+            <span>API key</span>
+            <code id="deploy-api-key" class="mono"></code>
+            <button type="button" class="btn btn-glass btn-sm" data-copy="deploy-api-key">Copy</button>
+          </div>
+          <div class="app__kv" id="deploy-console-row">
+            <span>Verda console</span>
+            <span></span>
+            <a id="deploy-console-link" class="btn btn-glass btn-sm" target="_blank" rel="noopener noreferrer">Console ↗</a>
+          </div>
+          <div class="code"><div class="code-bar"><span>cURL</span><span>chat completions</span></div><pre><code id="deploy-curl"></code></pre></div>
+        </div>
+      </div>
+      <p id="deliver-error" class="error app__err" role="alert" hidden></p>
+    </div>
+  </div>
+</section>

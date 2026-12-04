@@ -1,0 +1,62 @@
+<section id="faq" class="sec sec-faq" data-section="faq">
+  <div class="wrap faq__in">
+  <div class="faq__head"><h2>Questions</h2></div>
+  <div class="faq__list" id="faq-list">
+    <details class="faq__item" name="faq"><summary><span>What do I need to start?</span><i class="faq__plus" aria-hidden="true"></i></summary>
+      <div class="faq__card"><p><b>Three answers.</b> Your use case in plain words, your maximum budget, and whether the model runs locally or in the cloud. Optional: requests per day, a monthly inference budget, your own hardware, and training data as JSONL, JSON or CSV.</p></div></details>
+    <details class="faq__item" name="faq"><summary><span>Can I change things before I pay?</span><i class="faq__plus" aria-hidden="true"></i></summary>
+      <div class="faq__card"><p><b>Yes.</b> The agent first shows sample inputs and outputs for your task. Write what should change and it regenerates them. You pay only after you pick one of three plans.</p></div></details>
+    <details class="faq__item" name="faq"><summary><span>How is the price fixed?</span><i class="faq__plus" aria-hidden="true"></i></summary>
+      <div class="faq__card"><p><b>It is the price of your plan.</b> Starter $50, Pro $100 or Business $200 per model. Without hosting you pay that price once through CREEM, before any GPU starts. With hosting you pay $0 today and the price is on your first invoice. If training stops early, the price does not change.</p></div></details>
+    <details class="faq__item" name="faq"><summary><span>Where does the training data come from?</span><i class="faq__plus" aria-hidden="true"></i></summary>
+      <div class="faq__card"><p><b>Your data first.</b> With 50 or more clean examples, we use only yours. Otherwise the agent adds real examples found with Keenable and from public Hugging Face datasets. Synthetic data is the last resort. A provenance bar shows the split.</p></div></details>
+    <details class="faq__item" name="faq"><summary><span>Which models can it train?</span><i class="faq__plus" aria-hidden="true"></i></summary>
+      <div class="faq__card"><p><b>Open-weight small models.</b> Qwen2.5 (0.5B to 7B), Llama 3.2 (1B, 3B) and SmolLM2 1.7B, fine-tuned with LoRA or QLoRA on Verda GPUs. Starter, Pro and Business go from smaller and faster to larger and more accurate; the plan step names the exact base model picked for your task.</p></div></details>
+    <details class="faq__item" name="faq"><summary><span>What does the supervisor do?</span><i class="faq__plus" aria-hidden="true"></i></summary>
+      <div class="faq__card"><p><b>It watches training.</b> Kimi K3.1 Pro on Verda reads the loss and accuracy as training runs. It stops early when the target is reached, retrains with adjusted settings when training goes wrong, and stops near the budget cap, keeping the best checkpoint.</p></div></details>
+    <details class="faq__item" name="faq"><summary><span>What do I get at the end?</span><i class="faq__plus" aria-hidden="true"></i></summary>
+      <div class="faq__card"><p><b>Your model, two ways.</b> Download the weights bundle: LoRA adapter, configs, training script, model card and dataset. Or deploy it to Verda and get an OpenAI-compatible endpoint with an API key.</p></div></details>
+    <details class="faq__item" name="faq"><summary><span>How does hosting work?</span><i class="faq__plus" aria-hidden="true"></i></summary>
+      <div class="faq__card"><p><b>Serverless, billed by request.</b> Hosting runs on Verda and scales to zero when idle. You pay per successful request ($0.001, $0.002 or $0.004 by plan) with a $1 monthly minimum, billed monthly through CREEM after a 30-day start. It is optional: with the weights you can run the model yourself.</p></div></details>
+  </div>
+  <div class="faq__arrows"><button type="button" id="faq-prev" aria-label="Previous question"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" id="faq-next" aria-label="Next question"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 3v10M3.5 8.5L8 13l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+  </div>
+</section>
+
+<section id="start-cta" class="sec sec-faq" data-section="start-cta">
+  <div class="wrap">
+    <div class="cta__card glass">
+      <div class="cta__copy"><h2 class="cta__title">Your task. Your model.</h2><p>Three questions, three priced plans, one fixed price.</p></div>
+      <div class="cta__btns"><button type="button" id="cta-train" class="btn btn-primary">Train a model</button><a id="cta-pricing" class="btn btn-glass" href="#pricing">See pricing</a></div>
+    </div>
+  </div>
+</section>
+
+<footer id="site-footer" class="sec-faq" data-section="footer">
+  <div class="wrap foot__in">
+    <div class="foot__grid">
+      <div class="foot__brand">
+        <p class="foot__word"><span>MomenTUM</span></p>
+        <p class="foot__desc">Your task, described in plain words, becomes your own small model: fine-tuned, deployed, at a fixed price.</p>
+      </div>
+      <nav class="foot__col" aria-label="Product"><h3>Product</h3>
+        <a href="#how">How it works</a>
+        <a href="#pricing">Pricing</a>
+        <a href="#usecases">Use cases</a>
+      </nav>
+      <div class="foot__col"><h3>Built with</h3>
+        <span>Verda</span><span>CREEM</span><span>Keenable</span><span>Boat</span>
+      </div>
+      <nav class="foot__col" aria-label="Help"><h3>Help</h3>
+        <a href="#faq">FAQ</a>
+        <a href="#" id="foot-resume" hidden>Resume your session</a>
+        <a href="/api/v1/status" target="_blank" rel="noopener">API status</a>
+        <a href="?demo=1" class="foot__quiet">Test mode</a>
+      </nav>
+    </div>
+    <div class="foot__legal">
+      <p>Team MomenTUM · Ángel, Julian, Daniel, Francisca · TUM · Built at NS27.</p>
+      <p>Payments by CREEM. Training and hosting on Verda. Prices in USD.</p>
+    </div>
+  </div>
+</footer>

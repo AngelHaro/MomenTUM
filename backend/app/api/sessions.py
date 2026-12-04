@@ -13,6 +13,7 @@ from app.schemas import (
     PlanningSession,
     SessionChatRequest,
     SessionCheckoutRequest,
+    UpdateSampleIORequest,
 )
 from app.storage import RunStore
 
@@ -86,6 +87,23 @@ async def confirm_sample_io(
         )
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/{session_id}/sample-io", response_model=PlanningSession)
+async def update_sample_io(
+    session_id: str,
+    payload: UpdateSampleIORequest,
+    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+) -> PlanningSession:
+    """Save sample Input -> Output pairs edited directly by the user."""
+    try:
+        return await orchestrator.update_sample_io(
+            session_id, [(p.input_text, p.output_text) for p in payload.pairs]
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.post("/{session_id}/checkout", response_model=PlanningSession)

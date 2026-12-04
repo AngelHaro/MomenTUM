@@ -1,0 +1,63 @@
+/* intake: step 0 of the flow (#step-brief). Every selector starts with .sec-intake. Spacing on an 8px grid. */
+.sec-intake .intake__form { display: flex; flex-direction: column; }
+.sec-intake .intake__plan { justify-self: start; display: inline-flex; align-items: center; gap: 8px; margin-top: -8px; padding-right: 4px; background: var(--accent-solid); color: var(--on-accent); box-shadow: none; }
+.sec-intake .intake__plan b { color: var(--on-accent); font-weight: 600; }
+.sec-intake .intake__plan button { position: relative; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; color: rgba(255,255,255,.8); font-size: 16px; line-height: 1; }
+.sec-intake .intake__plan button::before { content: ""; position: absolute; inset: -10px; }
+.sec-intake .intake__plan button:hover { color: #fff; background: rgba(255,255,255,.18); }
+
+/* use case */
+.sec-intake #task-echo { min-height: 96px; padding: 12px 16px; resize: none; overflow: hidden; line-height: 1.6; font-size: 16px; }
+.sec-intake #task-echo.is-scroll { overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.25) transparent; }
+.sec-intake .intake__nudge { color: var(--accent); font-size: 13px; line-height: 1.5; }
+
+/* budget | where it runs */
+.sec-intake .intake__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 32px; align-items: start; }
+.sec-intake .intake__q { margin: 0; padding: 0; border: 0; min-width: 0; display: grid; gap: 8px; align-content: start; }
+.sec-intake .intake__row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 24px; }
+.sec-intake .intake__lbl { float: none; width: auto; padding: 0; margin: 0; font: 600 13px/24px var(--font-body); color: var(--text-2); }
+.sec-intake legend.intake__lbl { display: block; width: 100%; margin-bottom: 8px; }
+.sec-intake .intake__value { font: 600 17px/24px var(--font-body); letter-spacing: -.02em; color: var(--text); font-variant-numeric: tabular-nums; }
+.sec-intake .intake__hint { font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.sec-intake .intake__q .intake__hint { margin-top: 0; }
+
+/* slider: 4px track, 24px white thumb with soft shadow, filled part --accent-solid, 44px hit area */
+.sec-intake .intake__range { --pf: .672; -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 44px; margin: 0; padding: 0; background: transparent; cursor: pointer; outline: none; touch-action: pan-y; }
+.sec-intake .intake__range::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--accent-solid) 0, var(--accent-solid) calc(12px + (100% - 24px) * var(--pf)), rgba(255,255,255,.18) calc(12px + (100% - 24px) * var(--pf)), rgba(255,255,255,.18) 100%); }
+.sec-intake .intake__range::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 24px; height: 24px; margin-top: -10px; border-radius: 50%; border: 0; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3), 0 3px 10px rgba(0,0,0,.35); transition: transform .25s var(--ease-out), box-shadow .2s; }
+.sec-intake .intake__range:active::-webkit-slider-thumb { transform: scale(1.08); }
+.sec-intake .intake__range:focus-visible::-webkit-slider-thumb { box-shadow: 0 1px 2px rgba(0,0,0,.3), 0 0 0 4px rgba(var(--accent-rgb), .55); }
+.sec-intake .intake__range::-moz-range-track { height: 4px; border-radius: 2px; background: rgba(255,255,255,.18); }
+.sec-intake .intake__range::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--accent-solid); }
+.sec-intake .intake__range::-moz-range-thumb { width: 24px; height: 24px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3), 0 3px 10px rgba(0,0,0,.35); }
+.sec-intake .intake__range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 4px rgba(var(--accent-rgb), .55); }
+
+
+/* optional disclosure: grid-template-rows 0fr -> 1fr */
+.sec-intake .intake__more > summary { list-style: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; font: 600 14px/1 var(--font-body); color: var(--text-2); border-radius: 8px; }
+.sec-intake .intake__more > summary::-webkit-details-marker { display: none; }
+.sec-intake .intake__more > summary::after { content: ""; width: 7px; height: 7px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); transition: transform .2s; margin-top: 1px; }
+.sec-intake .intake__more[open] > summary::after { transform: rotate(45deg); }
+.sec-intake .intake__more > summary:hover { color: #fff; }
+.sec-intake .intake__more::details-content { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .45s var(--ease-out), content-visibility .45s allow-discrete; }
+.sec-intake .intake__more[open]::details-content { grid-template-rows: 1fr; }
+.sec-intake .intake__more-in { min-height: 0; overflow: hidden; margin: 0 -8px; padding: 0 8px; display: grid; gap: 16px; }
+.sec-intake .intake__more[open] .intake__more-in { padding-top: 8px; padding-bottom: 8px; }
+.sec-intake .intake__opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; }
+.sec-intake .intake__opts .input[aria-invalid="true"] { box-shadow: inset 0 0 0 1.5px var(--bad); }
+.sec-intake .intake__pick { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.sec-intake .intake__pick .btn-sm { flex: none; min-height: 40px; }
+.sec-intake .intake__fname { flex: 1 1 auto; min-width: 0; font-size: 14px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sec-intake .intake__fname.is-set { color: var(--text); }
+.sec-intake .intake__clear { flex: none; min-height: 44px; padding: 0 8px; font: 500 14px/1 var(--font-body); color: var(--accent); }
+.sec-intake .intake__clear:hover { color: #fff; }
+.sec-intake .intake__file:has(input:focus-visible) .btn { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+.sec-intake .intake__error { color: var(--bad); font-size: 14px; line-height: 1.5; }
+.sec-intake #continue-brief { min-width: 128px; }
+
+@media (max-width: 640px) {
+  .sec-intake .flow__body { gap: 24px; }
+  .sec-intake .intake__grid, .sec-intake .intake__opts { grid-template-columns: minmax(0, 1fr); }
+  .sec-intake #task-echo { min-height: 88px; }
+}

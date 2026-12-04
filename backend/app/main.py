@@ -134,6 +134,10 @@ def create_app(
 
         @app.get("/", include_in_schema=False)
         async def serve_frontend() -> FileResponse:
+            return FileResponse(FRONTEND_DIR / "site.html")
+
+        @app.get("/wizard", include_in_schema=False)
+        async def serve_wizard() -> FileResponse:
             return FileResponse(FRONTEND_DIR / "wizard.html")
 
         @app.get("/studio", include_in_schema=False)

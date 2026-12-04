@@ -1,0 +1,47 @@
+<section id="stage" class="sec sec-stage s0" data-section="stage">
+  <div class="stage__view">
+    <canvas id="hero-m" class="stage__m" aria-hidden="true"></canvas>
+    <div class="stage__text" aria-live="polite">
+      <div class="stage__t" data-text="0"><p class="stage__eyebrow">MomenTUM</p><h1>Small models. Big answers.</h1></div>
+      <div class="stage__t" data-text="1" aria-hidden="true"><p class="stage__eyebrow">Task received</p><p class="stage__line">Two quick questions, then three priced plans.</p></div>
+    </div>
+    <div id="morph" class="morph glass">
+      <form id="hero-form" class="morph__bar" autocomplete="off">
+        <label for="task" class="sr-only">Your use case</label>
+        <textarea id="task" name="prompt" rows="1" maxlength="4000" placeholder="Describe your task in plain words"></textarea>
+        <div class="morph__query" aria-hidden="true"></div>
+        <button id="hero-send" class="morph__send" type="button" data-submit="hero-form" aria-label="Start"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg></button>
+      </form>
+      <div class="morph__search" aria-hidden="true">Reading your task <span class="typing" style="position:static;opacity:1"><i></i><i></i><i></i></span></div>
+      <div class="morph__panel" inert>
+        <div id="flow" class="flow" role="region" aria-label="Your model">
+          <header class="flow__top">
+            <span class="flow__lead" aria-hidden="true"></span>
+            <nav class="flow__nav" aria-label="Steps">
+              <ol class="flow__steps" style="--n:6;--i:0">
+                <li class="seg-ind" aria-hidden="true"></li>
+                <li><button type="button" data-step="0" aria-current="step" aria-label="Brief"><span class="flow__sn" aria-hidden="true">1</span><span class="flow__sl">Brief</span></button></li>
+                <li><button type="button" data-step="1" aria-label="Examples" disabled><span class="flow__sn" aria-hidden="true">2</span><span class="flow__sl">Examples</span></button></li>
+                <li><button type="button" data-step="2" aria-label="Plan" disabled><span class="flow__sn" aria-hidden="true">3</span><span class="flow__sl">Plan</span></button></li>
+                <li><button type="button" data-step="3" aria-label="Pay" disabled><span class="flow__sn" aria-hidden="true">4</span><span class="flow__sl">Pay</span></button></li>
+                <li><button type="button" data-step="4" aria-label="Training" disabled><span class="flow__sn" aria-hidden="true">5</span><span class="flow__sl">Training</span></button></li>
+                <li><button type="button" data-step="5" aria-label="Deliver" disabled><span class="flow__sn" aria-hidden="true">6</span><span class="flow__sl">Deliver</span></button></li>
+              </ol>
+            </nav>
+            <button type="button" id="app-close" class="flow__x" aria-label="Close">&times;</button>
+          </header>
+          <div class="flow__viewport">
+            <div class="flow__track" data-slot="steps"></div>
+          </div>
+          <div id="pending-banner" class="flow__pending" role="status" aria-live="polite" hidden>
+            <span class="typing" style="position:static;opacity:1" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span id="pending-text">Working…</span>
+            <span id="pending-elapsed" class="flow__elapsed tnum">0s</span>
+          </div>
+          <div id="action-status" class="sr-only" role="status"></div>
+        </div>
+      </div>
+    </div>
+    <p class="stage__hint">Press Enter to start, or scroll to see how it works.</p>
+  </div>
+</section>

@@ -1,0 +1,77 @@
+<section id="usecases" class="sec sec-usecases" data-section="usecases">
+  <div class="wrap">
+    <div class="sec-head uc__head"><h2 class="sec-title">Start from an example</h2></div>
+    <p class="sec-lead">Six example tasks. Pick one and make it yours.</p>
+  </div>
+  <div class="wrap uc__wrap">
+  <div class="uc__track" id="uc-track" tabindex="0" aria-label="Example tasks">
+    <article class="uc__card reveal" style="--d:0" data-usecase="tickets" data-glow="or">
+      <div class="uc__art" aria-hidden="true">
+        <svg viewBox="-20 22 240 300" preserveAspectRatio="xMidYMin slice" focusable="false"><rect x="46" y="96" width="26" height="40"/><rect x="87" y="76" width="26" height="60"/><rect class="o" x="128" y="48" width="26" height="88"/><path d="M36 136h128"/></svg>
+      </div>
+      <div class="uc__body">
+        <span class="uc__type">Classification</span>
+        <h3>Ticket triage</h3>
+        <p class="uc__prompt">Sort our support tickets by urgency and route them to the right team.</p>
+        <button type="button" class="btn btn-glass btn-sm uc__use" data-use>Use this task</button>
+      </div>
+    </article>
+    <article class="uc__card reveal" style="--d:1" data-usecase="returns" data-glow="teal">
+      <div class="uc__art" aria-hidden="true">
+        <svg viewBox="-20 22 240 300" preserveAspectRatio="xMidYMin slice" focusable="false"><path d="M72 44c-14 0-18 6-18 16v20c0 8-6 12-14 14 8 2 14 6 14 14v20c0 10 4 16 18 16"/><path d="M128 44c14 0 18 6 18 16v20c0 8 6 12 14 14-8 2-14 6-14 14v20c0 10-4 16-18 16"/><path d="M82 84h20M82 112h36"/><path class="o" d="M82 98h26"/></svg>
+      </div>
+      <div class="uc__body">
+        <span class="uc__type">Extraction</span>
+        <h3>Returns inbox to JSON</h3>
+        <p class="uc__prompt">Classify e-commerce customer support emails about returns, damaged items, late deliveries, and chargebacks into strict JSON with intent, priority (low|medium|high|urgent), and recommended_action.</p>
+        <button type="button" class="btn btn-glass btn-sm uc__use" data-use>Use this task</button>
+      </div>
+    </article>
+    <article class="uc__card reveal" style="--d:2" data-usecase="invoices" data-glow="or">
+      <div class="uc__art" aria-hidden="true">
+        <svg viewBox="-20 22 240 300" preserveAspectRatio="xMidYMin slice" focusable="false"><path d="M62 36h60l20 20v92H62z"/><path d="M122 36v20h20"/><path d="M76 74h34M76 92h46M76 110h28"/><path class="o" d="M76 130h50"/></svg>
+      </div>
+      <div class="uc__body">
+        <span class="uc__type">Extraction</span>
+        <h3>Invoice fields</h3>
+        <p class="uc__prompt">Extract supplier name, invoice date, total and VAT from invoice text into strict JSON.</p>
+        <button type="button" class="btn btn-glass btn-sm uc__use" data-use>Use this task</button>
+      </div>
+    </article>
+    <article class="uc__card reveal" style="--d:3" data-usecase="calls" data-glow="teal">
+      <div class="uc__art" aria-hidden="true">
+        <svg viewBox="-20 22 240 300" preserveAspectRatio="xMidYMin slice" focusable="false"><path d="M44 44h40M44 68h40M44 92h40M44 116h40M44 140h40"/><path d="M92 44l36 48M92 68l36 24M92 92h36M92 116l36-24M92 140l36-48"/><path class="o" d="M128 92h40"/></svg>
+      </div>
+      <div class="uc__body">
+        <span class="uc__type">Summarization</span>
+        <h3>Sales call notes</h3>
+        <p class="uc__prompt">Summarize sales call transcripts into five bullet points and a list of next steps.</p>
+        <button type="button" class="btn btn-glass btn-sm uc__use" data-use>Use this task</button>
+      </div>
+    </article>
+    <article class="uc__card reveal" style="--d:4" data-usecase="sql" data-glow="or">
+      <div class="uc__art" aria-hidden="true">
+        <svg viewBox="-20 22 240 300" preserveAspectRatio="xMidYMin slice" focusable="false"><path d="M62 62l-26 30 26 30"/><path d="M138 62l26 30-26 30"/><path d="M110 56l-20 72"/><path class="o" d="M96 142h30"/></svg>
+      </div>
+      <div class="uc__body">
+        <span class="uc__type">Code</span>
+        <h3>Questions to SQL</h3>
+        <p class="uc__prompt">Turn plain-English questions about our orders table into PostgreSQL queries.</p>
+        <button type="button" class="btn btn-glass btn-sm uc__use" data-use>Use this task</button>
+      </div>
+    </article>
+    <article class="uc__card reveal" style="--d:5" data-usecase="manual" data-glow="teal">
+      <div class="uc__art" aria-hidden="true">
+        <svg viewBox="-20 22 240 300" preserveAspectRatio="xMidYMin slice" focusable="false"><path d="M44 48h112a8 8 0 0 1 8 8v64a8 8 0 0 1-8 8H92l-28 20v-20H44a8 8 0 0 1-8-8V56a8 8 0 0 1 8-8z"/><path d="M58 76h70M58 98h46"/><circle class="o" cx="140" cy="98" r="6"/></svg>
+      </div>
+      <div class="uc__body">
+        <span class="uc__type">Q&amp;A</span>
+        <h3>Product manual answers</h3>
+        <p class="uc__prompt">Answer customer questions about our product manual in two or three friendly sentences.</p>
+        <button type="button" class="btn btn-glass btn-sm uc__use" data-use>Use this task</button>
+      </div>
+    </article>
+  </div>
+  <div class="uc__nav"><button type="button" id="uc-prev" aria-label="Previous" disabled>&#8249;</button><button type="button" id="uc-next" aria-label="Next">&#8250;</button></div>
+  </div>
+</section>

@@ -147,7 +147,13 @@ The verified archive begins with `50 4b 03 04`. For checkout testing, select Cre
 
 ## Cloudflare frontend
 
-`frontend/` is the wizard served directly by Boat. `deploy/pages/` contains the separate assets verified against the public Cloudflare deployment, including the API origin and the progress polling fallback. To publish those assets when intentionally updating the frontend, run the following from the repository root with the project's authenticated Wrangler CLI:
+Boat serves the MomenTUM site (`frontend/site.html` and `frontend/site/`) at `/`. The previous wizard is still at `/wizard` and the Studio at `/studio`. `deploy/pages/` holds the copy for the separate Cloudflare origin: `index.html` is the site with the API origin meta tag, `static/site/` holds its assets, and `wizard.html` is the previous wizard. Rebuild it after editing the site:
+
+```sh
+python scripts/build_site.py --pages https://box-node-aa26a7fc03dc05ec-8000.on.boat.dev
+```
+
+To publish those assets when intentionally updating the frontend, run the following from the repository root with the project's authenticated Wrangler CLI:
 
 ```sh
 npx wrangler pages deploy deploy/pages --project-name momentum-bp6 --branch "${PAGES_PRODUCTION_BRANCH:?Set the production branch from the Pages dashboard}"

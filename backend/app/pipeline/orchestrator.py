@@ -49,6 +49,7 @@ from app.schemas import (
     LossPoint,
     PlanningSession,
     ProgressUpdate,
+    SampleIOPair,
     TrainingAttempt,
     VerdaDeployment,
     utc_now_iso,
@@ -330,6 +331,27 @@ class VerdaForgeOrchestrator:
         updated = await self.planner.handle_chat(session, user_message=message, confirm_io=confirm_io)
         await self._store.save_session(updated)
         return updated
+
+    async def update_sample_io(self, session_id: str, pairs: list[tuple[str, str]]) -> PlanningSession:
+        """Replace the sample Input -> Output pairs with the user's own edits (before training starts)."""
+        session = await self._store.get_session(session_id)
+        if session is None:
+            raise ValueError(f"Session {session_id} not found.")
+        if session.run_id:
+            raise PermissionError("Training has already started; the examples can no longer be changed.")
+        previous = session.sample_io_pairs
+        session.sample_io_pairs = [
+            SampleIOPair(
+                id=previous[i].id if i < len(previous) else f"io_{i + 1}",
+                input_text=inp.strip(),
+                output_text=out.strip(),
+                rationale="Edited by the customer.",
+            )
+            for i, (inp, out) in enumerate(pairs)
+        ]
+        session.updated_at = utc_now_iso()
+        await self._store.save_session(session)
+        return session
 
     async def create_session_checkout(
         self,
