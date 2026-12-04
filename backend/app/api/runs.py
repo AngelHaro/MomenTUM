@@ -57,6 +57,7 @@ def _public_origin(request: Request) -> str:
 async def start_paid_training_run(
     session_id: str,
     request: Request,
+    retry_failed_run: str | None = None,
     orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
 ) -> FineTuneRun:
     """Kick off strict real-data curation + live Verda GPU training after CREEM payment is confirmed."""
@@ -64,6 +65,7 @@ async def start_paid_training_run(
         return await orchestrator.start_paid_run(
             session_id=session_id,
             public_origin=_public_origin(request),
+            retry_failed_run=retry_failed_run,
         )
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

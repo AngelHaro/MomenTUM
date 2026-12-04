@@ -239,6 +239,30 @@ async def test_web_extraction_checks_evidence_and_fetches_beyond_first_batch():
     curator = DataCurator(keenable=web, hf=hf, llm=llm, min_viable_count=1)
     rows, summary = await curator.curate_strict_real(task_spec=spec, confirmed_io=[], target_samples=4)
     assert web.search.await_count == 6 and web.fetch.await_count == 2
-    assert llm.complete_json.await_count == 1
+    assert llm.complete_json.await_count == 3
     assert len(summary.keenable_sources) == 16
     assert [(row.source_url, row.source_excerpt) for row in rows] == [(urls[0], snippets[0])]
+
+@pytest.mark.asyncio
+async def test_truncated_extraction_splits_and_recovers_grounded_pairs():
+    from unittest.mock import AsyncMock, Mock
+    from app.clients.llm import extract_json_object
+
+    passages = [("Domain evidence number " + str(i), f"https://example.org/{i}") for i in range(4)]
+    sizes = []
+
+    async def respond(*, user_prompt, **kwargs):
+        sources = [(text, url) for text, url in passages if url in user_prompt]
+        sizes.append(len(sources))
+        if len(sources) > 2:
+            return extract_json_object('{"pairs":[{"user":"Question"},{"assistant":"unfinished')
+        return {"pairs": [{"user": text, "assistant": "answer", "source_url": url, "evidence": text}
+                          for text, url in sources]}
+
+    llm = Mock()
+    llm.complete_json = AsyncMock(side_effect=respond)
+    curator = DataCurator(keenable=Mock(), hf=Mock(), llm=llm)
+    spec = _fallback_task_spec("Explain domain evidence", UsageProfile())
+    rows = await curator._extract_web_batch(task_spec=spec, confirmed_io=[], passages=passages, limit=4)
+    assert sizes == [4, 2, 2]
+    assert [(row.source_excerpt, row.source_url) for row in rows] == passages
