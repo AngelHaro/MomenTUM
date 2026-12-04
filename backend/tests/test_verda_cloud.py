@@ -184,3 +184,22 @@ async def test_verda_cloud_training_instance_lifecycle(
         assert del_route.called
     finally:
         await client.aclose()
+
+@pytest.mark.asyncio
+async def test_readiness_requires_named_adapter_and_chat_response():
+    from app.clients.verda_cloud import VerdaCloudError
+
+    advertised = ["base"]
+    def reply(request):
+        assert request.headers["Authorization"] == "Bearer fixture"
+        if request.url.path == "/v1/models":
+            return httpx.Response(200, json={"data": [{"id": name} for name in advertised]})
+        assert json.loads(request.content)["model"] == "refund-adapter"
+        return httpx.Response(200, json={"model": "refund-adapter", "choices": [{"message": {"content": "OK"}}]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as http:
+        cloud = VerdaCloudClient(Settings(verda_inference_api_key="fixture"), http_client=http)
+        with pytest.raises(VerdaCloudError, match="did not list"):
+            await cloud.verify_hosted_adapter("https://container.example", "refund-adapter")
+        advertised.append("refund-adapter")
+        assert await cloud.verify_hosted_adapter("https://container.example", "refund-adapter")
