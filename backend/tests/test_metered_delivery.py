@@ -36,7 +36,16 @@ async def test_delivery_checkout_and_usage(tmp_path, delivery):
         usage = UsageProfile(requests_per_day=100)
         spec = _fallback_task_spec("Classify support tickets", usage)
         options = _build_three_options(task_spec=spec, usage=usage, seed_audit=SeedAudit(), settings=cfg,
-                                       budget_usd=25)
+                                       budget_usd=25, kimi_proposals=[
+                                           dict(option_id=tier, recommended=tier == "lean",
+                                                model_id="Qwen/Qwen2.5-1.5B-Instruct", serving_gpu="A100_40GB",
+                                                lora_r=16, learning_rate=0.0002, epochs=2, use_spot_for_pilot=True,
+                                                estimated_gpu_hours=1, pilot_runs=1, estimated_duration_minutes=60,
+                                                expected_accuracy_range="80–90%", tradeoffs="Lower cost",
+                                                data_strategy="Curated examples", target_dataset_examples=96,
+                                                max_device_batch_size=8)
+                                           for tier in ("lean", "balanced", "max_accuracy")
+                                       ])
         session = PlanningSession(session_id="test", request=CreateSessionRequest(prompt="Classify support tickets"),
                                   task_spec=spec, seed_audit=SeedAudit(), options=options)
         await store.save_session(session)
