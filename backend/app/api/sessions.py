@@ -49,7 +49,7 @@ async def get_session(
     sess = await store.get_session(session_id)
     if sess is None:
         raise HTTPException(status_code=404, detail=f"Session {session_id!r} not found.")
-    if sess.subscription_status in {"canceled", "expired"} and await store.has_hosting_period(session_id):
+    if sess.delivery_mode != "hosted" and sess.subscription_status in {"canceled", "expired"} and await store.has_hosting_period(session_id):
         # A cancellation leaves the already paid billing period usable.
         sess.subscription_status = "active"
     return sess
@@ -103,6 +103,7 @@ async def create_creem_checkout_for_option(
             public_origin=_public_origin(request),
             customer_email=payload.customer_email,
             use_test_sandbox=payload.use_test_sandbox,
+            delivery_mode=payload.delivery_mode,
             include_monthly_subscription=payload.include_monthly_subscription,
         )
     except ValueError as exc:
