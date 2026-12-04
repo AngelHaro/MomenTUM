@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import aiosqlite
@@ -102,6 +103,9 @@ class RunStore:
                 session_id TEXT NOT NULL, starts INTEGER NOT NULL, ends INTEGER NOT NULL,
                 request_limit INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (session_id, starts))""")
+            await db.execute("""CREATE TABLE IF NOT EXISTS creem_usage_outbox (
+                event_id TEXT PRIMARY KEY, store_mode TEXT NOT NULL, payload TEXT NOT NULL,
+                retry_after INTEGER NOT NULL DEFAULT 0, delivered INTEGER NOT NULL DEFAULT 0)""")
             await db.commit()
 
     # ------------------------------------------------------------------
@@ -217,6 +221,17 @@ class RunStore:
                     run.model_dump_json(),
                 ),
             )
+            if run.status == "completed" and (previous is None or previous.status != "completed"):
+                async with db.execute("SELECT payload_json FROM sessions WHERE session_id=?", (run.session_id,)) as cur:
+                    session_row = await cur.fetchone()
+                if session_row:
+                    session = PlanningSession.model_validate_json(session_row[0])
+                    if session.delivery_mode == "hosted":
+                        event = {"event_id": "training-" + session.session_id, "name": "vf_training_completed",
+                                 "customer_id": session.hosting_customer_id, "timestamp": utc_now_iso(),
+                                 "properties": {"subscription_id": session.subscription_id}}
+                        await db.execute("INSERT OR IGNORE INTO creem_usage_outbox(event_id, store_mode, payload) "
+                                         "VALUES (?, ?, ?)", (event["event_id"], session.creem_mode, json.dumps(event)))
             await db.commit()
 
     async def get_run(self, run_id: str) -> FineTuneRun | None:
@@ -323,10 +338,17 @@ class RunStore:
             row = await cur.fetchone()
             return VerdaDeployment.model_validate_json(row[0]) if row else None
 
+    async def get_session_by_subscription(self, subscription_id: str) -> PlanningSession | None:
+        async with aiosqlite.connect(self._db_path) as db:
+            async with db.execute("SELECT payload_json FROM sessions WHERE json_extract(payload_json, '$.subscription_id')=?",
+                                  (subscription_id,)) as cur:
+                row = await cur.fetchone()
+        return PlanningSession.model_validate_json(row[0]) if row else None
+
     async def get_session_by_hosting_product(self, product_id: str) -> PlanningSession | None:
         async with aiosqlite.connect(self._db_path) as db:
             async with db.execute(
-                "SELECT payload_json FROM sessions WHERE json_extract(payload_json, '$.subscription_product_id')=?",
+                "SELECT payload_json FROM sessions WHERE json_extract(payload_json, '$.delivery_mode') IS NULL AND json_extract(payload_json, '$.subscription_product_id')=?",
                 (product_id,),
             ) as cur:
                 row = await cur.fetchone()
@@ -367,6 +389,25 @@ class RunStore:
         async with aiosqlite.connect(self._db_path) as db:
             await db.execute("UPDATE hosting_periods SET used=used-1 WHERE session_id=? AND starts=? AND used>0",
                              (sid, starts))
+            await db.commit()
+
+    async def queue_usage(self, mode: str, event: dict) -> None:
+        async with aiosqlite.connect(self._db_path) as db:
+            await db.execute("INSERT INTO creem_usage_outbox(event_id, store_mode, payload) "
+                             "VALUES (?, ?, ?) ON CONFLICT(event_id) DO NOTHING",
+                             (event["event_id"], mode, json.dumps(event)))
+            await db.commit()
+
+    async def pending_usage(self) -> list:
+        async with aiosqlite.connect(self._db_path) as db:
+            async with db.execute("SELECT store_mode, payload FROM creem_usage_outbox WHERE delivered=0 "
+                                  "AND retry_after<=unixepoch() ORDER BY rowid LIMIT 100") as cur:
+                return [(mode, json.loads(payload)) for mode, payload in await cur.fetchall()]
+
+    async def record_usage_delivery(self, event_id: str, delivered: bool) -> None:
+        async with aiosqlite.connect(self._db_path) as db:
+            await db.execute("UPDATE creem_usage_outbox SET delivered=?, retry_after=unixepoch()+60 "
+                             "WHERE event_id=? AND delivered=0", (int(delivered), event_id))
             await db.commit()
 
     async def hosting_usage(self, dep_id: str) -> dict:

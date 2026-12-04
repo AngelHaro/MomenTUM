@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from app.clients.hosting_catalog import TIERS
 from app.clients.verda_cloud import SLM_BY_ID, VERDA_GPU_CATALOG, VerdaGPUSpec
 from app.config import Settings
 from app.schemas import AccountSplitAllocation, PricingBreakdown, UsageProfile
 
-TRAINING_PRICES_USD = {"lean": 50, "balanced": 100, "max_accuracy": 200}
+TRAINING_PRICES_USD = {tier: spec[1] for tier, spec in TIERS.items()}
 
 
 def _build_three_way_split(

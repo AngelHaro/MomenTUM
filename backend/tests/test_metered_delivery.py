@@ -1,0 +1,77 @@
+from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
+
+import pytest
+
+from app.clients.hosting_catalog import hosted_product, training_product
+from app.config import Settings
+from app.main import create_app
+from app.pipeline.planner_agent import _build_three_options, _fallback_task_spec
+from app.schemas import (ChatCompletionRequest, CreateSessionRequest, FineTuneRun, PlanningSession,
+                         ProgressUpdate, SeedAudit, UsageProfile, VerdaDeployment)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("delivery", ["download", "hosted"])
+async def test_delivery_checkout_and_usage(tmp_path, delivery):
+    cfg = Settings(database_path=str(tmp_path / "store.db"), runs_dir=str(tmp_path / "runs"),
+                   creem_api_key="test-key", creem_test_mode=True, creem_enable_splits=False)
+    creem = AsyncMock()
+    creem.ensure_live_api_key.return_value = ("test-key", "test_keyed")
+    creem.catalog_product.return_value = "prod_1"
+    creem.catalog_split.return_value = None
+    creem.create_checkout.return_value = {"id": "ch_1", "checkout_url": "https://checkout.example.test/"}
+    creem.get_checkout.return_value = {"id": "ch_1", "status": "completed", "subscription": "sub_1"}
+    now = datetime.now(UTC)
+    creem.get_subscription.return_value = {
+        "id": "sub_1", "product": "prod_1", "customer": {"id": "cust_1"}, "status": "trialing",
+        "current_period_start_date": (now - timedelta(minutes=1)).isoformat(),
+        "current_period_end_date": (now + timedelta(days=30)).isoformat(),
+    }
+    cloud = AsyncMock()
+    cloud.forward_inference.return_value = {"choices": []}
+    app = create_app(settings=cfg, creem_client=creem, verda_cloud_client=cloud)
+    async with app.router.lifespan_context(app):
+        store, orch = app.state.store, app.state.orchestrator
+        usage = UsageProfile(requests_per_day=100)
+        spec = _fallback_task_spec("Classify support tickets", usage)
+        options = _build_three_options(task_spec=spec, usage=usage, seed_audit=SeedAudit(), settings=cfg,
+                                       budget_usd=25)
+        session = PlanningSession(session_id="test", request=CreateSessionRequest(prompt="Classify support tickets"),
+                                  task_spec=spec, seed_audit=SeedAudit(), options=options)
+        await store.save_session(session)
+        await orch.create_session_checkout(session_id="test", option_id="lean", delivery_mode=delivery,
+                                           public_origin="https://test.example")
+        definition = creem.catalog_product.await_args.args[0]
+        if delivery == "hosted":
+            assert definition == hosted_product("lean")
+            assert [p["unit_price"] for p in definition["usage_prices"]] == [0.1, 5000]
+        else:
+            assert definition == training_product("lean")
+            assert "usage_prices" not in definition
+        session = await orch.verify_checkout_and_mark_paid("test")
+        assert session.checkout_status == "completed"
+        assert creem.create_checkout.await_count == 1
+        if delivery == "download":
+            assert not await store.has_hosting_period("test")
+            assert await store.pending_usage() == []
+            return
+        assert session.hosting_customer_id == "cust_1" and await store.has_hosting_period("test")
+        assert await store.get_ledger_by_session("test") is None
+        run = FineTuneRun(run_id="r", session_id="test", status="completed", worker_token="private",
+                          selected_option=options[0], task_spec=spec, sfs_output_dir="/mnt/one/test",
+                          progress=ProgressUpdate(stage="completed", status_text="Done", progress_pct=100, eta_seconds=0))
+        await store.save_run(run)
+        await store.save_run(run)
+        dep = VerdaDeployment(deployment_id="d", run_id="r", deployment_name="test", status="healthy",
+                              model_name="test", base_model_id="test", sfs_weights_path="/mnt/test",
+                              gpu_type="L40S", gpu_hourly_usd=1, api_key="fixture", verda_container_url="https://example.test",
+                              customer_endpoint_url="https://example.test", chat_completions_url="https://example.test/chat")
+        req = ChatCompletionRequest(messages=[{"role": "user", "content": "Hello"}])
+        await orch.infer_deployed_model(deployment=dep, req=req)
+        cloud.forward_inference.side_effect = RuntimeError("unavailable")
+        with pytest.raises(RuntimeError, match="unavailable"):
+            await orch.infer_deployed_model(deployment=dep, req=req)
+        events = [event for _, event in await store.pending_usage()]
+        assert [e["name"] for e in events] == ["vf_training_completed", "api_call"]
+        assert all(e["customer_id"] == "cust_1" and e["properties"]["subscription_id"] == "sub_1" for e in events)

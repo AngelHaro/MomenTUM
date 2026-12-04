@@ -12,8 +12,8 @@
       }
     } catch { /* Storage is optional. */ }
   </script>
-  <link rel="stylesheet" href="/static/wizard.css?v=aba29286a2ae">
-  <script type="module" src="/static/wizard.js?v=2fd11ad97838"></script>
+  <link rel="stylesheet" href="/static/wizard.css?v=7eec0b60c7c2">
+  <script type="module" src="/static/wizard.js?v=48a178f7ed85"></script>
 </head>
 <body>
   <main class="wizard" aria-label="Train a model">
@@ -95,6 +95,11 @@
       <section class="pane" aria-labelledby="payment-title" hidden>
         <div id="tiers-view">
           <h1 id="payment-title" tabindex="-1">Choose a plan.</h1>
+          <fieldset id="delivery-choice">
+            <legend>How will you use your model?</legend>
+            <label><input type="radio" name="delivery" value="download" checked> Download weights</label>
+            <label><input type="radio" name="delivery" value="hosted"> Host on Verda</label>
+          </fieldset>
           <div class="checkout-toggles">
             <label class="checkbox-row"><input id="sandbox" type="checkbox" checked> Use Creem test checkout</label>
           </div>
