@@ -358,7 +358,8 @@ class VerdaForgeOrchestrator:
         verda_pct = split_cfg.verda_pct if split_cfg else 50
         boat_pct = split_cfg.boat_pct if split_cfg else 8
 
-        success_url = f"{public_origin.rstrip('/')}/?session_id={session.session_id}&paid=1"
+        frontend_origin = self._settings.frontend_base_url or public_origin
+        success_url = f"{frontend_origin.rstrip('/')}/?session_id={session.session_id}&paid=1"
         if delivery_mode is not None:
             key, mode = await self._creem.ensure_live_api_key(force_test_sandbox=use_test_sandbox)
             sandbox = mode == "test_sandbox"
@@ -462,7 +463,8 @@ class VerdaForgeOrchestrator:
         verda_pct = msplit.verda_pct if msplit else 55
         boat_pct = msplit.boat_pct if msplit else 12
 
-        success_url = f"{public_origin.rstrip('/')}/?session_id={session.session_id}&sub_paid=1"
+        frontend_origin = self._settings.frontend_base_url or public_origin
+        success_url = f"{frontend_origin.rstrip('/')}/?session_id={session.session_id}&sub_paid=1"
         sub_chk = await self._creem.create_monthly_subscription_checkout(
             title=f"VerdaForge Hosting: {session.task_spec.title} ({option.label})",
             description=(
@@ -841,6 +843,7 @@ class VerdaForgeOrchestrator:
                 callback_base=callback_base,
                 run_id=run_id,
                 on_status=_on_prov_status,
+                require_sfs=session.delivery_mode == "hosted",
             )
             logger.info("run=%s provisioning_seconds=%.3f reused=%s", run_id, time.monotonic() - provision_start, reused_warm)
             self.start_background_reaper()
@@ -869,7 +872,7 @@ class VerdaForgeOrchestrator:
                         model_id=option.model_id,
                         hyperparams=current_hp,
                         max_device_batch_size=option.max_device_batch_size,
-                        sfs_output_dir=run.sfs_output_dir,
+                        sfs_output_dir=run.sfs_output_dir if session.delivery_mode == "hosted" else "",
                         callback_base_url=callback_base,
                         worker_token=run.worker_token,
                         gpu_hourly_usd=hourly_rate,
@@ -1100,6 +1103,7 @@ class VerdaForgeOrchestrator:
         location_code: str,
         callback_base: str,
         run_id: str,
+        require_sfs: bool = False,
         on_status: Any = None,
     ) -> tuple[WarmWorkerState, bool]:
         """Return an existing warm Verda GPU worker if compatible & healthy, otherwise provision one with retries."""
@@ -1117,7 +1121,7 @@ class VerdaForgeOrchestrator:
                             alive = False
                     except VerdaCloudError:
                         alive = False
-                if alive:
+                if alive and (not require_sfs or existing.sfs_mounted):
                     logger.info(
                         "Reusing warm Verda GPU %s (%s) for run %s — zero CUDA/PyTorch reinstall!",
                         existing.instance_id,
@@ -1132,7 +1136,7 @@ class VerdaForgeOrchestrator:
 
             worker_id = f"wrk_{uuid.uuid4().hex[:10]}"
             worker_secret = f"vws_{secrets.token_urlsafe(24)}"
-            sfs_nfs_target = await self._verda.get_sfs_nfs_target()
+            sfs_nfs_target = await self._verda.get_sfs_nfs_target() if require_sfs else None
             bootstrap = generate_persistent_worker_bootstrap_script(
                 worker_id=worker_id,
                 worker_secret=worker_secret,
@@ -1156,7 +1160,7 @@ class VerdaForgeOrchestrator:
                     allow_gpu_fallback=False,
                     startup_script_id=script_id,
                     location_code=location_code,
-                    sfs_volume_id=self._settings.verda_sfs_volume_id or None,
+                    sfs_volume_id=self._settings.verda_sfs_volume_id if require_sfs else "",
                     on_status=on_status,
                 )
             except BaseException:

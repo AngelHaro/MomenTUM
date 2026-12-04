@@ -336,16 +336,17 @@ def run_training() -> None:
 
     # Sync LoRA adapter to Verda Shared File System (SFS) if available for Serverless vLLM deployment
     sfs_synced = False
-    try:
-        sfs_out = Path(SFS_OUTPUT_DIR)
-        sfs_adapter = sfs_out / "lora_adapter"
-        sfs_adapter.mkdir(parents=True, exist_ok=True)
-        for item in adapter_dir.iterdir():
-            if item.is_file():
-                shutil.copy2(item, sfs_adapter / item.name)
-        sfs_synced = os.environ.get("VERDAFORGE_SFS_MOUNTED") == "1"
-    except Exception as exc:
-        print("SFS copy note:", exc, flush=True)
+    if os.environ.get("VERDAFORGE_SFS_MOUNTED") == "1" and {bool(sfs_output_dir)!r}:
+        try:
+            sfs_out = Path(SFS_OUTPUT_DIR)
+            sfs_adapter = sfs_out / "lora_adapter"
+            sfs_adapter.mkdir(parents=True, exist_ok=True)
+            for item in adapter_dir.iterdir():
+                if item.is_file():
+                    shutil.copy2(item, sfs_adapter / item.name)
+            sfs_synced = os.environ.get("VERDAFORGE_SFS_MOUNTED") == "1"
+        except Exception as exc:
+            print("SFS copy note:", exc, flush=True)
 
     # Package clean LoRA adapter ZIP and upload back to backend for user download
     zip_path = local_work / "weights.zip"
@@ -467,10 +468,10 @@ on_boot_err() {{
 }}
 trap on_boot_err ERR
 
-poll_status "installing" "false" "Verda GPU VM online — mounting storage & checking persistent PyTorch environment..."
+poll_status "installing" "false" "Verda GPU VM online — preparing the training environment..."
 
 apt-get -o DPkg::Lock::Timeout=120 update -qq
-apt-get -o DPkg::Lock::Timeout=120 install -y -qq python3-venv nfs-common curl >/dev/null
+apt-get -o DPkg::Lock::Timeout=120 install -y -qq python3-venv {"nfs-common" if sfs_nfs_target else ""} curl >/dev/null
 {nfs_mount_block}
 
 if [ "$VERDAFORGE_SFS_MOUNTED" = "1" ] && mkdir -p "{sfs_mount_path}/.verdaforge_cache/pip" "{sfs_mount_path}/.verdaforge_cache/hf" 2>/dev/null; then

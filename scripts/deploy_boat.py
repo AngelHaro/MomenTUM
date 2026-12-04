@@ -59,6 +59,7 @@ async def deploy(repo_url: str, branch: str, name: str, port: int, ttl_seconds: 
         runtime_env = {
             "PYTHONPATH": "/home/user/MomenTUM/backend",
             "PUBLIC_BASE_URL": public_url,
+            "FRONTEND_BASE_URL": settings.frontend_base_url,
             "LLM_PROVIDER": settings.llm_provider,
             "VERDA_CLIENT_ID": settings.verda_client_id,
             "VERDA_CLIENT_SECRET": settings.verda_client_secret,

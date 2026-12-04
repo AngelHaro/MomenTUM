@@ -345,10 +345,9 @@ class KimiPlannerAgent:
             sufficient_threshold=self._settings.user_seed_sufficient_count,
             expect_json=req.usage.request_shape == "structured_json",
         )
-        verda_ctx = await self._fetch_live_verda_context(req.location_code)
-
+        if self._llm.resolve_provider() != "verda":
+            raise LLMError("Verda inference is required to generate Kimi examples.")
         task_spec = _fallback_task_spec(req.prompt, req.usage)
-        sample_io = _fallback_sample_io(task_spec)
         clarifying_questions = [
             f"Are there specific edge cases or strict refusal/fallback labels we must enforce for {task_spec.domain}?",
             f"With ~{req.usage.requests_per_day:,} req/day and a {req.usage.latency_target_ms}ms latency target, do you prefer ultra-low latency (0.5B–1.5B) or maximum reasoning accuracy (3B–7B)?",
@@ -360,37 +359,33 @@ class KimiPlannerAgent:
             f"below and let me know if anything about the fields, tone, or edge cases should change — or click **Confirm Sample I/O Format** to generate your 3 options."
         )
 
-        if self._llm.resolve_provider() != "heuristic":
-            try:
-                seed_preview = [
-                    {"user": s.user[:220], "assistant": s.assistant[:220]}
-                    for s in seed_samples[:4]
-                ]
-                user_prompt = (
-                    f"User SLM Use Case:\n{req.prompt}\n\n"
-                    f"Max Training Budget: ${req.budget_usd:.2f} USD\n"
-                    f"Usage Profile: {req.usage.model_dump_json()}\n"
-                    f"Seed Dataset Audit: {seed_audit.model_dump_json()}\n"
-                    f"Seed Preview: {json.dumps(seed_preview, ensure_ascii=False)}\n"
-                    f"{verda_ctx}\n\n"
-                    f"Ask 2-3 crisp clarifying questions and generate 3 concrete Sample Input -> Output pairs for confirmation."
-                )
-                raw = await self._llm.complete_json(
-                    system_prompt=KIMI_INTERVIEW_SYSTEM,
-                    user_prompt=user_prompt,
-                    tier="fast",
-                    max_tokens=3200,
-                )
-                task_spec = self._parse_task_spec(raw.get("task_spec"), fallback=task_spec)
-                parsed_io = self._parse_sample_io(raw.get("sample_io_pairs"))
-                if parsed_io:
-                    sample_io = parsed_io
-                if raw.get("clarifying_questions"):
-                    clarifying_questions = [str(q) for q in raw["clarifying_questions"] if q][:3]
-                if raw.get("assistant_message"):
-                    assistant_msg = str(raw["assistant_message"]).strip()
-            except LLMError as exc:
-                logger.warning("Kimi start_session fallback: %s", exc)
+        seed_preview = [
+            {"user": s.user[:220], "assistant": s.assistant[:220]}
+            for s in seed_samples[:4]
+        ]
+        user_prompt = (
+            f"User SLM Use Case:\n{req.prompt}\n\n"
+            f"Max Training Budget: ${req.budget_usd:.2f} USD\n"
+            f"Usage Profile: {req.usage.model_dump_json()}\n"
+            f"Seed Dataset Audit: {seed_audit.model_dump_json()}\n"
+            f"Seed Preview: {json.dumps(seed_preview, ensure_ascii=False)}\n"
+            f"Ask 2-3 crisp clarifying questions and generate 3 concrete Sample Input -> Output pairs for confirmation."
+        )
+        raw = await self._llm.complete_json(
+            system_prompt=KIMI_INTERVIEW_SYSTEM,
+            user_prompt=user_prompt,
+            tier="fast",
+            max_tokens=3200,
+        )
+        task_spec = self._parse_task_spec(raw.get("task_spec"), fallback=task_spec)
+        parsed_io = self._parse_sample_io(raw.get("sample_io_pairs"))
+        if len(parsed_io) != 3:
+            raise LLMError("Kimi did not return three complete sample pairs.")
+        sample_io = parsed_io
+        if raw.get("clarifying_questions"):
+            clarifying_questions = [str(q) for q in raw["clarifying_questions"] if q][:3]
+        if raw.get("assistant_message"):
+            assistant_msg = str(raw["assistant_message"]).strip()
 
         return PlanningSession(
             session_id=session_id,

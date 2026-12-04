@@ -625,7 +625,7 @@ class VerdaCloudClient:
             payload["ssh_key_ids"] = [ssh_id]
         if startup_script_id:
             payload["startup_script_id"] = startup_script_id
-        vol_id = sfs_volume_id or self._settings.verda_sfs_volume_id
+        vol_id = self._settings.verda_sfs_volume_id if sfs_volume_id is None else sfs_volume_id
         if vol_id:
             payload["existing_volumes"] = [vol_id]
 

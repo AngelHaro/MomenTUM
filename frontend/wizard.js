@@ -3,6 +3,23 @@ const panes = [...document.querySelectorAll(".pane")];
 const steps = [...document.querySelectorAll("[data-step]")];
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
+const sitePages = [...document.querySelectorAll("[data-site-page]")];
+const siteLinks = [...document.querySelectorAll(".site-nav a")];
+
+function showSitePage(moveFocus = false) {
+  const page = sitePages.find((item) => "#" + item.id === location.hash) || sitePages[0];
+  for (const item of sitePages) item.hidden = item !== page;
+  for (const link of siteLinks) {
+    if (link.hash === "#" + page.id) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  if (moveFocus) {
+    if (page === sitePages[0]) focusHeading();
+    else page.querySelector("h1").focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
+}
+
 let currentStep = 0;
 let brief;
 let session;
@@ -10,6 +27,9 @@ let currentRun;
 let stream;
 let pollTimer;
 let pendingTimer;
+
+showSitePage();
+window.addEventListener("hashchange", () => showSitePage(true));
 
 const STAGE_HINTS = {
   brief: [
@@ -89,7 +109,10 @@ function goTo(step) {
   panes[step].hidden = false;
   currentStep = step;
   updateNavigation();
-  focusHeading();
+  if (!$("train-model").inert) {
+    focusHeading();
+    window.scrollTo(0, 0);
+  }
 }
 
 function showError(area, message = "") {
@@ -104,7 +127,6 @@ function addMessage(text, fromUser = false) {
   bubble.classList.toggle("user", fromUser);
   bubble.textContent = text;
   $("chat").append(bubble);
-  $("chat").scrollTop = $("chat").scrollHeight;
 }
 
 function focusHeading() {
@@ -145,9 +167,12 @@ function stopPendingBanner() {
   $("pending-banner").hidden = true;
 }
 
+const apiOrigin = document.querySelector('meta[name="api-origin"]')?.content || location.origin;
+const apiUrl = (path) => new URL(path, apiOrigin).href;
+
 async function request(path, body, options = {}) {
   const response = await fetch(
-    "/api/v1/" + path,
+    apiUrl("/api/v1/" + path),
     body === undefined
       ? options
       : {
@@ -175,7 +200,8 @@ async function request(path, body, options = {}) {
 const sessionPath = () => "sessions/" + encodeURIComponent(session.session_id);
 
 async function action(area, work, button, hintKey) {
-  const wizard = document.querySelector("main");
+  const wizard = $("train-model");
+  const previousStep = currentStep;
   if (wizard.inert) return;
   const originalLabel = button ? [...button.childNodes] : null;
   const loadingLabel = button?.dataset?.loading || "Working…";
@@ -201,6 +227,10 @@ async function action(area, work, button, hintKey) {
     }
     wizard.inert = false;
     wizard.removeAttribute("aria-busy");
+    if (currentStep !== previousStep && !wizard.hidden) {
+      focusHeading();
+      window.scrollTo(0, 0);
+    }
   }
 }
 
@@ -209,16 +239,24 @@ function showExamples() {
     ...(session.sample_io_pairs || []).map(({ input_text: input, output_text: output }, index) => {
       const row = document.createElement("article");
       row.className = "example";
-      row.setAttribute("aria-label", `Example ${index + 1}`);
+      const title = document.createElement("h2");
+      title.className = "example-title";
+      title.textContent = `Example ${index + 1}`;
+      row.append(title);
       for (const [label, value] of [
         ["Input", input],
         ["Output", output],
       ]) {
         const field = document.createElement("div");
-        const heading = document.createElement("h2");
+        const heading = document.createElement("h3");
         heading.textContent = label;
-        const text = document.createElement("p");
+        const text = document.createElement(label === "Output" ? "pre" : "p");
         text.textContent = value;
+        if (label === "Output" && /^\s*[\[{]/.test(value)) {
+          try {
+            text.textContent = JSON.stringify(JSON.parse(value), null, 2);
+          } catch { /* Keep plain text and partial JSON as supplied. */ }
+        }
         field.append(heading, text);
         row.append(field);
       }
@@ -272,6 +310,15 @@ function chosenDelivery() {
 
 function showTiers(options, picked = session.selected_option_id) {
   const dailyRequests = Number(brief?.requestsPerDay || session?.request?.usage?.requests_per_day || 1000);
+  const hosted = chosenDelivery() === "hosted";
+  const tierDescriptions = {
+    lean: ["For simple, repeatable tasks with clear rules.", "Start with a small set of consistent examples."],
+    balanced: ["For tasks with several rules and occasional edge cases.", "Include examples for each rule and common exceptions."],
+    max_accuracy: ["For complex tasks with overlapping rules or varied inputs.", "Include a broader set of examples that covers unusual cases."],
+  };
+  $("plan-billing").textContent = hosted
+    ? "$0 today. The first invoice after 30 days includes completed training and hosting. Later invoices cover hosting only."
+    : "Pay once at checkout and download the trained weights.";
   $("tiers").replaceChildren(
     ...options.map((option) => {
       const label = document.createElement("label");
@@ -298,14 +345,17 @@ function showTiers(options, picked = session.selected_option_id) {
       const details = document.createElement("ul");
       details.className = "tier-details";
       const rate = option.request_price_usd;
-      const hosted = chosenDelivery() === "hosted";
       const estimate = Math.max(1, rate * dailyRequests * 30);
+      const params = option.model_params_b;
+      const model = option.model_id.split("/").pop();
+      const specs = params > 0
+        ? `${model} · ${params}B parameters · about ${Number((params * 2).toFixed(1))} GB`
+        : model;
       for (const text of [
-        `Train ${option.model_id} on Verda ${option.training_gpu}`,
-        ...(option.recommended ? [option.tradeoffs] : []),
-        hosted ? `$0 today. First invoice after 30 days: ${money.format(option.pricing.fixed_customer_price_usd)} once for completed training, plus hosting. Later invoices: hosting only.` : "Pay once at checkout.",
-        hosted ? `$${rate.toFixed(3)} per successful API request ($1 monthly minimum) · estimated ${money.format(estimate)}/month at ${dailyRequests.toLocaleString()} requests/day` : "Download the trained weights. No hosting charges.",
-      ]) {
+        specs,
+        ...(tierDescriptions[option.option_id] || []),
+        hosted ? `$${rate.toFixed(3)} per successful API request · estimated ${money.format(estimate)}/month at ${dailyRequests.toLocaleString()} requests/day ($1 monthly minimum)` : null,
+      ].filter(Boolean)) {
         const item = document.createElement("li");
         item.textContent = text;
         details.append(item);
@@ -383,7 +433,7 @@ function renderSession() {
   showExamples();
   $("chat").replaceChildren();
   for (const turn of session.messages || []) addMessage(turn.content, turn.role === "user");
-  $("chat").hidden = !(session.messages || []).length;
+  $("consultation").hidden = !(session.messages || []).length;
   $("revise").hidden = Boolean(session.checkout_id && session.checkout_status === "completed");
   toggleEdits(false);
 
@@ -478,7 +528,7 @@ function applyRunState(run) {
     renderMonthlyCard();
     if (run.artifact_ready) {
       $("download-model").hidden = false;
-      $("download-model").href = `/api/v1/runs/${encodeURIComponent(run.run_id)}/download`;
+      $("download-model").href = apiUrl(`/api/v1/runs/${encodeURIComponent(run.run_id)}/download`);
     } else {
       $("download-model").hidden = true;
     }
@@ -499,7 +549,7 @@ function watchRun(runId) {
   $("train").disabled = true;
   showError("train");
 
-  const job = new EventSource(path + "/stream");
+  const job = new EventSource(apiUrl(path + "/stream"));
   stream = job;
 
   const onRunSnapshot = (event) => applyRunState(JSON.parse(event.data));
@@ -521,7 +571,7 @@ function watchRun(runId) {
   job.addEventListener("artifacts_ready", (event) => {
     const data = JSON.parse(event.data);
     $("download-model").hidden = false;
-    $("download-model").href = data.download_url || path + "/download";
+    $("download-model").href = apiUrl(data.download_url || path + "/download");
   });
 
   // Resilient HTTP poll fallback every 3s so proxy SSE buffering/reconnects NEVER freeze at 30%

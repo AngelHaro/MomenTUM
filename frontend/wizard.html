@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>VerdaForge — Train & Deploy an SLM</title>
+  <title>MomenTUM — Fine-tune a model</title>
   <script>
     try {
       const query = new URLSearchParams(location.search);
@@ -12,11 +12,20 @@
       }
     } catch { /* Storage is optional. */ }
   </script>
-  <link rel="stylesheet" href="/static/wizard.css?v=7eec0b60c7c2">
-  <script type="module" src="/static/wizard.js?v=e9994b25ed31"></script>
+  <link rel="stylesheet" href="/static/wizard.css?v=slm-explainer">
+  <script type="module" src="/static/wizard.js?v=review-layout"></script>
 </head>
 <body>
-  <main class="wizard" aria-label="Train a model">
+  <header class="site-header">
+    <a class="wordmark" href="#train-model">Momen<span>TUM</span></a>
+    <nav class="site-nav" aria-label="Main navigation">
+      <a href="#train-model" aria-current="page">Train a model</a>
+      <a href="#services">Our services</a>
+      <a href="#about">About us</a>
+    </nav>
+  </header>
+  <main>
+  <div class="wizard" id="train-model" data-site-page>
     <p id="restore-status" role="status">Restoring your saved session…</p>
     <nav aria-label="Steps">
       <ol class="steps">
@@ -72,10 +81,14 @@
       <!-- STEP 2: CONSULT -->
       <section class="pane" aria-labelledby="consult-title" hidden>
         <h1 id="consult-title" tabindex="-1">Let’s work it out.</h1>
-        <div id="chat" class="chat" role="log" aria-label="Consultation" tabindex="0" hidden></div>
+        <p class="review-intro">Review the examples to see what the model should receive and return.</p>
         <div id="review" class="review">
-          <div class="examples" id="examples" aria-label="Three sample inputs and outputs"></div>
+          <div class="examples" id="examples" aria-label="Sample inputs and outputs"></div>
         </div>
+        <details id="consultation" class="consultation" hidden>
+          <summary>Consultation history</summary>
+          <div id="chat" class="chat" role="log" aria-label="Consultation"></div>
+        </details>
         <form id="chat-form" class="composer" hidden>
           <label for="answer" class="sr-only">What should change?</label>
           <textarea id="answer" maxlength="3000" rows="2" placeholder="What should change?" required></textarea>
@@ -104,6 +117,8 @@
             <label class="checkbox-row"><input id="sandbox" type="checkbox" checked> Use Creem test checkout</label>
           </div>
           <div class="tiers" id="tiers" role="group" aria-label="Payment tiers"></div>
+          <p id="plan-billing" class="plan-note"></p>
+          <p class="plan-note">Size estimates are for full base-model weights at 16-bit precision. Download sizes vary.</p>
           <footer class="actions">
             <button type="button" class="text-button back" data-back="1"><span aria-hidden="true">←</span> Back</button>
             <button type="button" class="primary" id="open-checkout" data-loading="Preparing checkout…">Continue to checkout <span aria-hidden="true">→</span></button>
@@ -201,7 +216,85 @@
         </footer>
       </section>
     </div>
+  </div>
+
+  <section class="info-page" id="services" data-site-page aria-labelledby="services-title" hidden>
+    <h1 id="services-title" tabindex="-1">Our services</h1>
+    <p>Describe a task such as sorting support tickets by urgency. We turn it into a fine-tuned model you can run yourself or access through a hosted API.</p>
+    <ol class="service-steps" role="list">
+      <li><span class="service-icon" aria-hidden="true">📝</span><div><h2>Plan</h2><p>Tell us the task and your budget. Review example inputs and outputs, then compare three training plans.</p></div></li>
+      <li><span class="service-icon" aria-hidden="true">💳</span><div><h2>Pay</h2><p>Choose a fixed-price training plan. Hosted delivery also has usage-based charges. You can review the rates before checkout.</p></div></li>
+      <li><span class="service-icon" aria-hidden="true">🗂️</span><div><h2>Curate</h2><p>We prepare training examples using data you supply and relevant sources found through Keenable when needed.</p></div></li>
+      <li><span class="service-icon" aria-hidden="true">⚙️</span><div><h2>Train</h2><p>Our agent configures and monitors fine-tuning on Verda GPUs.</p></div></li>
+      <li><span class="service-icon" aria-hidden="true">📦</span><div><h2>Deliver</h2><p>Download your trained weights or use a hosted Verda API endpoint.</p></div></li>
+    </ol>
+    <section class="slm-explainer" aria-labelledby="slm-title">
+      <h2 id="slm-title">What is an SLM?</h2>
+      <p>A small language model (SLM) is an AI model that reads and generates text with fewer parameters than larger language models. Fine-tuning uses examples to teach it how to handle a specific task and return the format you need.</p>
+
+      <figure class="slm-figure">
+        <figcaption>Example · Routing a support ticket</figcaption>
+        <div class="slm-flow">
+          <div class="slm-example">
+            <span class="slm-label">Customer email</span>
+            <blockquote>“My order #84219 arrived broken.”</blockquote>
+          </div>
+          <span class="slm-arrow" aria-hidden="true"></span>
+          <div class="slm-model">
+            <strong>SLM</strong>
+            <span>Fine-tuned for support</span>
+          </div>
+          <span class="slm-arrow" aria-hidden="true"></span>
+          <div class="slm-example">
+            <span class="slm-label">Structured output</span>
+            <dl class="slm-output">
+              <div><dt>Order</dt><dd>#84219</dd></div>
+              <div><dt>Issue</dt><dd>Damaged item</dd></div>
+              <div><dt>Route to</dt><dd>Returns team</dd></div>
+            </dl>
+          </div>
+        </div>
+      </figure>
+
+      <dl class="slm-strengths">
+        <div><dt>Less compute</dt><dd>Smaller models usually need less memory to run and can fit on modest hardware.</dd></div>
+        <div><dt>Repeatable text tasks</dt><dd>Classify messages, extract fields, summarize notes, or draft replies.</dd></div>
+        <div><dt>Fits into your workflow</dt><dd>Use structured output to update records, route tickets, or trigger the next step in your software.</dd></div>
+      </dl>
+    </section>
+    <a class="primary" href="#train-model">Train a model <span aria-hidden="true">→</span></a>
+  </section>
+
+  <section class="info-page" id="about" data-site-page aria-labelledby="about-title" hidden>
+    <h1 id="about-title" tabindex="-1">About us</h1>
+    <p>We’re a team from the Technical University of Munich (TUM). Our mission is to help every small business automate everyday processes with AI, even with limited computing power, no dedicated developers, and little data.</p>
+    <p>We build small language models for specific tasks, such as extracting information from emails or routing support requests.</p>
+    <h2 class="team-title">Our team</h2>
+    <img class="team-photo" src="/static/team-arctic-express.png" width="1380" height="1104" alt="The four members of the MomenTUM team at Arctic Express">
+  </section>
+
+  <section class="info-page" id="terms" data-site-page aria-labelledby="terms-title" hidden>
+    <h1 id="terms-title" tabindex="-1">Terms of service</h1>
+    <h2>Use of the service</h2>
+    <p>Use MomenTUM lawfully and upload only data you have the right to use for model training. The base model’s license applies to your use of the fine-tuned model.</p>
+    <h2>Training and hosting</h2>
+    <p>Review the training price and any hosting charges before checkout. Hosted access depends on service availability.</p>
+    <h2>Model outputs</h2>
+    <p>Model outputs can contain errors. Evaluate your model for its intended task before using it in production.</p>
+  </section>
+
+  <section class="info-page" id="contact" data-site-page aria-labelledby="contact-title" hidden>
+    <h1 id="contact-title" tabindex="-1">Contact us</h1>
+    <p><a href="mailto:tum.momentum.tum@gmail.com">tum.momentum.tum@gmail.com</a></p>
+  </section>
   </main>
+  <footer class="site-footer">
+    <span>MomenTUM</span>
+    <nav aria-label="Footer">
+      <a href="#terms">Terms of service</a>
+      <a href="#contact">Contact us</a>
+    </nav>
+  </footer>
   <div id="action-status" class="visually-hidden" role="status"></div>
 </body>
 </html>

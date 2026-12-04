@@ -225,7 +225,9 @@ async def test_web_extraction_checks_evidence_and_fetches_beyond_first_batch():
     web, hf, llm = AsyncMock(), AsyncMock(), Mock()
     web.search.return_value = hits
     web.fetch.side_effect = lambda subset, **kw: [
-        FetchedPage(url=url, title="Shipping", content=snippets[urls.index(url)]) for url in subset
+        FetchedPage(url=url, title="Shipping", content="", error_code="fetch_failed")
+        if url == urls[-1] else FetchedPage(url=url, title="Shipping", content=snippets[urls.index(url)])
+        for url in subset
     ]
     hf.search_datasets.return_value = []
     llm.resolve_provider.return_value = "verda"
@@ -240,6 +242,7 @@ async def test_web_extraction_checks_evidence_and_fetches_beyond_first_batch():
     rows, summary = await curator.curate_strict_real(task_spec=spec, confirmed_io=[], target_samples=4)
     assert web.search.await_count == 6 and web.fetch.await_count == 2
     assert llm.complete_json.await_count == 3
+    assert summary.source_failures == [urls[-1]]
     assert len(summary.keenable_sources) == 16
     assert [(row.source_url, row.source_excerpt) for row in rows] == [(urls[0], snippets[0])]
 
@@ -283,3 +286,28 @@ def test_confirmed_email_input_and_json_output_shape():
     for bad in [dict(expected, approved="true"), dict(expected, extra=1), {"intent": "refund"},
                 dict(expected, details=[{"reason": 4}])]:
         assert not accepts(sample.model_copy(update={"assistant": json.dumps(bad)}))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('additional_rows', [0, 10])
+async def test_shortfall_keeps_verified_rows_and_expands_search(additional_rows):
+    from unittest.mock import AsyncMock, Mock
+    from app.clients.keenable import SearchResult
+    from app.schemas import DatasetSample
+
+    spec = _fallback_task_spec('Answer shipping questions', UsageProfile())
+    spec.output_format = 'text'
+    spec.search_queries = ['shipping']
+    web, hf = AsyncMock(), AsyncMock()
+    hit = SearchResult('Shipping', 'https://shipping.example/cases', 'Detailed worked examples of returning a shipped parcel to a merchant.')
+    web.search.side_effect = lambda query, **kwargs: [hit] if 'case studies' in query else []
+    web.fetch.return_value = []
+    hf.search_datasets.return_value = []
+    curator = DataCurator(keenable=web, hf=hf, llm=Mock(), max_queries=1)
+    curator._extract_web_batch = AsyncMock(return_value=[DatasetSample(id=str(i), system='Shipping', user=f'Additional return situation {i}', assistant='Return accepted', source='keenable_real', source_url=hit.url, split='train') for i in range(additional_rows)])
+    seed = '\n'.join(json.dumps({'user':f'Existing shipping question {i}', 'assistant':'Return approved'}) for i in range(14))
+    rows, summary = await curator.curate_strict_real(task_spec=spec, confirmed_io=[], seed_data=seed)
+    assert len(rows) == 14 + additional_rows
+    assert summary.provenance.user_seed_count == 14
+    assert summary.train_count >= 4 and summary.val_count >= 4
+    assert ('smaller validation set' in summary.provenance.policy_note) == (additional_rows == 0)

@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"
     port: int = 8000
     public_base_url: str = "http://localhost:8000"
+    frontend_base_url: str = ""
     cors_origins: list[str] = Field(default_factory=lambda: ["*"])
     database_path: str = "data/verdaforge.db"
     runs_dir: str = "data/runs"
