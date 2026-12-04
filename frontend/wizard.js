@@ -477,15 +477,6 @@ document.addEventListener("click", async (event) => {
   }
 });
 
-$("fill-demo").addEventListener("click", () => {
-  $("task").value =
-    "Classify e-commerce customer support emails about returns, damaged items, late deliveries, and chargebacks into strict JSON with intent, priority (low|medium|high|urgent), and recommended_action.";
-  $("inference-budget").value = "35";
-  $("requests-per-day").value = "2500";
-  $("equipment").value = "I don't know";
-  updateNavigation();
-});
-
 // Step 1: Submit Brief
 $("brief-form").addEventListener("submit", (event) => {
   event.preventDefault();
