@@ -8,7 +8,6 @@ let brief;
 let session;
 let currentRun;
 let stream;
-let pollTimer;
 let pendingTimer;
 
 const STAGE_HINTS = {
@@ -61,8 +60,7 @@ function selectedOption() {
   if (!session?.options?.length) return null;
   return (
     session.options.find((o) => o.option_id === session.selected_option_id) ||
-    session.options.find((o) => o.recommended) ||
-    session.options[0]
+    session.options.find((o) => o.recommended)
   );
 }
 
@@ -294,11 +292,12 @@ function showTiers(options) {
       const details = document.createElement("ul");
       details.className = "tier-details";
       const monthlyPrice =
-        option.pricing.monthly_subscription_price_usd || option.pricing.estimated_monthly_inference_usd;
+        option.pricing.monthly_subscription_price_usd;
       const sp = option.pricing.upfront_split;
+      if (monthlyPrice == null || !sp) throw new Error("Missing quoted price or allocation.");
       const splitLine = sp
         ? `CREEM split → Verda ${money.format(sp.verda_amount_usd)} · Boat ${money.format(sp.boat_amount_usd)} · Us ${money.format(sp.us_amount_usd)}`
-        : `Verda GPU + Boat orchestration included`;
+        : "";
       for (const text of [
         `Train ${option.model_id} on Verda ${option.training_gpu}`,
         ...(option.recommended ? [option.tradeoffs] : []),
@@ -331,8 +330,8 @@ function renderMonthlyCard() {
   if (!option || !session) return;
   const monthlyUsd =
     session.subscription_monthly_usd ||
-    option.pricing.monthly_subscription_price_usd ||
-    option.pricing.estimated_monthly_inference_usd;
+    option.pricing.monthly_subscription_price_usd;
+  if (monthlyUsd == null) throw new Error("Missing hosting quote.");
   const estimated = session.request.usage.requests_per_day * 30;
   const limit = session.subscription_request_limit || estimated * 1.2;
   $("monthly-title").textContent = `Verda hosting · ${money.format(monthlyUsd)}/month`;
@@ -465,8 +464,6 @@ function applyRunState(run) {
 function stopWatchingRun() {
   stream?.close();
   stream = null;
-  clearInterval(pollTimer);
-  pollTimer = null;
 }
 
 function watchRun(runId) {
@@ -500,15 +497,9 @@ function watchRun(runId) {
     $("download-model").href = data.download_url || path + "/download";
   });
 
-  // Resilient HTTP poll fallback every 3s so proxy SSE buffering/reconnects NEVER freeze at 30%
-  pollTimer = setInterval(async () => {
-    try {
-      const latest = await request("runs/" + encodeURIComponent(runId));
-      applyRunState(latest);
-    } catch {
-      /* ignore transient poll blips */
-    }
-  }, 3000);
+  job.addEventListener("error", () => showError("train", "Training progress connection interrupted."));
+  job.addEventListener("open", () => showError("train"));
+
 }
 
 // Navigation & Copy Helpers

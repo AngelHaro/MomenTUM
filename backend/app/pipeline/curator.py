@@ -523,7 +523,7 @@ class DataCurator:
         all_samples = _split_train_val(real_combined)
         all_samples = [s for s in all_samples if _valid_sample(s, task_spec.output_format == "json")]
         if len(all_samples) < self._min_viable_count:
-            raise ValueError("Insufficient unique, format-valid examples for training.")
+            raise ValueError(f"Insufficient real source examples: {len(all_samples)} valid rows; {self._min_viable_count} required.")
         prov = _build_provenance(
             all_samples,
             skipped_keenable=False,

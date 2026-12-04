@@ -150,7 +150,7 @@ class VerdaForgeLiveCallback(TrainerCallback):
     def __init__(self, tokenizer, trainer):
         self.tokenizer = tokenizer
         self.trainer = trainer
-        self.last_train_loss = 2.0
+        self.last_train_loss = None
 
     def on_step_begin(self, args, state, control, **kwargs):
         if state.global_step == 0:
@@ -161,6 +161,8 @@ class VerdaForgeLiveCallback(TrainerCallback):
             return control
         if "loss" in logs:
             self.last_train_loss = float(logs["loss"])
+        if self.last_train_loss is None:
+            return control
         elapsed = time.monotonic() - START_TS
         step = max(1, int(state.global_step))
         total_steps = max(step, int(state.max_steps or 1))
@@ -192,7 +194,9 @@ class VerdaForgeLiveCallback(TrainerCallback):
                 "message": f"Step {{step}}/{{total_steps}} · train_loss={{self.last_train_loss:.3f}}",
             }}
         )
-        action = directive.get("action", "continue")
+        action = directive["action"]
+        if action not in {{"continue", "stop_early_success", "stop_early_retrain", "stop_budget_cap"}}:
+            raise ValueError("Invalid training directive")
         if action in {{"stop_early_success", "stop_early_retrain", "stop_budget_cap"}}:
             print(f"Kimi Early-Stop Directive: {{action}} — {{directive.get('reasoning')}}", flush=True)
             control.should_training_stop = True
@@ -212,7 +216,7 @@ def run_training() -> None:
             "total_steps": 1,
             "epoch": 0.0,
             "total_epochs": float({hyperparams.epochs}),
-            "train_loss": 0.0,
+            "train_loss": None,
             "elapsed_gpu_seconds": round(time.monotonic() - START_TS, 1),
             "accrued_verda_usd": 0.0,
             "eta_seconds": 300,
@@ -361,7 +365,7 @@ def run_training() -> None:
             "epoch": round(float(trainer.state.epoch or {hyperparams.epochs}), 2),
             "total_epochs": float({hyperparams.epochs}),
             "train_loss": round(float(train_result.training_loss), 4),
-            "eval_loss": round(float(eval_metrics.get("eval_loss", 0.0)), 4),
+            "eval_loss": round(float(eval_metrics["eval_loss"]), 4),
             "eval_accuracy": final_acc,
             "format_compliance": final_fmt,
             "elapsed_gpu_seconds": round(elapsed, 1),
@@ -396,7 +400,7 @@ def main() -> None:
                 "total_steps": 1,
                 "epoch": 0.0,
                 "total_epochs": 1.0,
-                "train_loss": 0.0,
+                "train_loss": None,
                 "elapsed_gpu_seconds": round(elapsed, 1),
                 "accrued_verda_usd": round((elapsed / 3600.0) * GPU_HOURLY_USD, 4),
                 "eta_seconds": 0,
@@ -551,7 +555,7 @@ def execute_job(job: dict) -> None:
                 "total_steps": 1,
                 "epoch": 0.0,
                 "total_epochs": 1.0,
-                "train_loss": 0.0,
+                "train_loss": None,
                 "elapsed_gpu_seconds": 0.5,
                 "accrued_verda_usd": 0.0,
                 "eta_seconds": 240,
@@ -573,8 +577,8 @@ def execute_job(job: dict) -> None:
             "VERDAFORGE_WORKER_TOKEN": w_tok,
             "VERDAFORGE_TRAIN_FILE": str(train_path),
             "VERDAFORGE_VAL_FILE": str(val_path),
-            "VERDAFORGE_OUTPUT_DIR": job.get("sfs_output_dir") or f"/tmp/verdaforge/out/{{run_id}}",
-            "VERDAFORGE_GPU_HOURLY_USD": str(job.get("gpu_hourly_usd", 0.2)),
+            "VERDAFORGE_OUTPUT_DIR": job["sfs_output_dir"],
+            "VERDAFORGE_GPU_HOURLY_USD": str(job["gpu_hourly_usd"]),
         }}
     )
     with log_path.open("w", encoding="utf-8") as lf:
@@ -605,7 +609,7 @@ def execute_job(job: dict) -> None:
                         "total_steps": 1,
                         "epoch": 0.0,
                         "total_epochs": 1.0,
-                        "train_loss": 0.0,
+                        "train_loss": None,
                         "elapsed_gpu_seconds": 1.0,
                         "accrued_verda_usd": 0.0,
                         "eta_seconds": 0,

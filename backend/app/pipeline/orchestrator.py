@@ -716,12 +716,11 @@ class VerdaForgeOrchestrator:
             return
         start_wall = time.monotonic()
         option = run.selected_option
-        gpu = VERDA_GPU_CATALOG[option.training_gpu]
         verda_budget_cap = option.pricing.verda_training_usd
         terminal_saved = False
 
         try:
-            # --- Stage 2: Strict Real-Data Curation (User Seed -> Keenable + HF -> Last-Resort Synthetic) ---
+            gpu = VERDA_GPU_CATALOG[option.training_gpu]
             async def _on_cur_progress(update: ProgressUpdate) -> None:
                 update.progress_pct = 5 + 0.20 * update.progress_pct
                 update.elapsed_seconds = int(time.monotonic() - start_wall)
@@ -1161,7 +1160,8 @@ class VerdaForgeOrchestrator:
                 attempt.peak_gpu_memory_pct = max(attempt.peak_gpu_memory_pct or 0, telemetry.peak_gpu_memory_pct)
             attempt.duration_sec = telemetry.elapsed_gpu_seconds
             attempt.accrued_verda_usd = max(attempt.accrued_verda_usd, telemetry.accrued_verda_usd)
-            attempt.final_train_loss = telemetry.train_loss
+            if telemetry.train_loss is not None:
+                attempt.final_train_loss = telemetry.train_loss
             if telemetry.status == "failed":
                 attempt.stop_reason = clean_message or "The Verda training worker failed."
                 run.error_message = attempt.stop_reason
@@ -1172,7 +1172,7 @@ class VerdaForgeOrchestrator:
             if telemetry.eval_accuracy is not None:
                 attempt.final_eval_accuracy = telemetry.eval_accuracy
                 run.final_accuracy = telemetry.eval_accuracy
-            if telemetry.step > 0 and telemetry.eval_loss is not None and telemetry.eval_accuracy is not None:
+            if telemetry.step > 0 and telemetry.train_loss is not None and telemetry.eval_loss is not None and telemetry.eval_accuracy is not None:
                 attempt.loss_curve.append(
                     LossPoint(
                         step=telemetry.step,
@@ -1192,7 +1192,7 @@ class VerdaForgeOrchestrator:
             pct = 45.0 + min(50.0, (telemetry.step / telemetry.total_steps) * 50.0)
         run.progress = ProgressUpdate(
             stage="packaging" if pct >= 95 else ("evaluating" if telemetry.status == "evaluating" else "training"),
-            status_text=clean_message or f"Step {telemetry.step}/{telemetry.total_steps} · loss {telemetry.train_loss:.3f}",
+            status_text=clean_message or f"Step {telemetry.step}/{telemetry.total_steps}",
             progress_pct=round(pct, 1),
             eta_seconds=telemetry.eta_seconds,
             elapsed_seconds=int(telemetry.elapsed_gpu_seconds),
@@ -1289,7 +1289,7 @@ class VerdaForgeOrchestrator:
                 new_hp = Hyperparams.model_validate(hp_dict)
             return EarlyStopDirective(
                 action=action,
-                reasoning=str(raw.get("reasoning") or "Kimi supervisor evaluated checkpoint."),
+                reasoning=raw["reasoning"],
                 new_hyperparams=new_hp,
             )
         raise LLMError("Invalid training directive from Kimi.")

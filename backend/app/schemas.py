@@ -333,7 +333,7 @@ class LiveTelemetryPayload(BaseModel):
     total_steps: int = Field(ge=1)
     epoch: float = Field(ge=0.0)
     total_epochs: float = Field(ge=0.1)
-    train_loss: float
+    train_loss: float | None = None
     eval_loss: float | None = None
     eval_accuracy: float | None = None
     format_compliance: float | None = None
