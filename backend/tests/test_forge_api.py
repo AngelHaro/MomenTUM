@@ -63,7 +63,7 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path, scenario: s
             json={
                 "name": "vf-saas-triage",
                 "endpoint_base_url": "https://containers.verda.com/vf-saas-triage",
-                "status": "running",
+                "status": "deploying",
             },
         )
     )
@@ -335,6 +335,8 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path, scenario: s
             assert dep_resp.status_code == 200
             dep = dep_resp.json()
             assert dep["api_key"].startswith("vrd_vf_")
+            assert dep["status"] == "deploying"
+            assert dep["verda_console_url"] == "https://console.verda.com/containers"
             dep_id = dep["deployment_id"]
             repeat = await client.post(f"/api/v1/runs/{run_id}/deploy", json={})
             assert repeat.json()["deployment_id"] == dep_id

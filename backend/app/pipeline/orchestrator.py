@@ -1360,7 +1360,7 @@ class VerdaForgeOrchestrator:
         try:
             created = await self._verda.deploy_serverless_container(payload)
             deployment.verda_container_url = str(created.get("endpoint_base_url") or created.get("endpoint_url") or f"https://containers.verda.com/{dep_name}").rstrip("/")
-            deployment.verda_console_url = created.get("console_url") or None
+            deployment.verda_console_url = created.get("console_url") or "https://console.verda.com/containers"
             if str(created.get("status")).lower() in {"running", "healthy"}:
                 deployment.status = "healthy"
         except Exception as exc:
@@ -1380,7 +1380,8 @@ class VerdaForgeOrchestrator:
         req: ChatCompletionRequest,
     ) -> dict[str, Any]:
         """Forward authenticated customer OpenAI chat completions to the live Verda Serverless Container."""
-        if deployment.status != "healthy" or not deployment.verda_container_url:
+        cold_start = deployment.status == "deploying" and deployment.min_replicas == 0
+        if (deployment.status != "healthy" and not cold_start) or not deployment.verda_container_url:
             raise VerdaCloudError(deployment.error or "Deployment is not ready.", status_code=503)
         payload = {
             "model": deployment.model_name,
