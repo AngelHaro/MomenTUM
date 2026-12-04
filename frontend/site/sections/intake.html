@@ -16,11 +16,22 @@
       <div class="intake__grid">
         <div class="intake__q" id="q-budget">
           <div class="intake__row">
-            <label for="budget" class="intake__lbl">Budget <span class="sr-only">in US dollars</span></label>
+            <label for="budget" class="intake__lbl">Monthly budget <span class="sr-only">in US dollars</span></label>
             <output id="budget-out" for="budget" class="intake__value tnum">$100</output>
           </div>
-          <input id="budget" class="intake__range" name="budget_usd" type="range" min="0" max="1000" step="1" value="604" aria-describedby="budget-hint" aria-valuetext="$100">
-          <p id="budget-hint" class="intake__hint">Plans: Starter $50 · Pro $100 · Business $200.</p>
+          <input id="budget" class="intake__range" name="inference_budget_usd_per_month" type="range" min="0" max="1000" step="1" value="604" aria-describedby="budget-hint" aria-valuetext="$100">
+          <p id="budget-hint" class="intake__hint">What you can spend per month to run the model.</p>
+          <div class="field intake__compute">
+            <label for="compute" class="intake__lbl">How much compute can you allocate?</label>
+            <select id="compute" class="input intake__select" name="own_compute_notes" aria-describedby="compute-hint">
+              <option value="" selected disabled>Choose your available GPU memory</option>
+              <option>Small · 10 GB GPU memory (1.5B model)</option>
+              <option>Medium · 14 GB GPU memory (3B model)</option>
+              <option>Big · 22 GB GPU memory (7B model)</option>
+              <option>I don't know</option>
+            </select>
+            <p id="compute-hint" class="intake__hint">Memory for running the downloaded model. Training runs on our GPUs.</p>
+          </div>
         </div>
         <div class="field intake__file">
           <label for="training-data">Your data <span>Optional</span></label>
@@ -40,7 +51,6 @@
         <div class="intake__more-in">
           <div class="intake__opts">
             <div class="field"><label for="requests-per-day">Requests per day</label><input id="requests-per-day" class="input" type="number" min="10" max="50000000" step="1" placeholder="1000" inputmode="numeric"></div>
-            <div class="field"><label for="inference-budget">Monthly inference budget ($)</label><input id="inference-budget" class="input" type="number" min="0" step="0.01" placeholder="50" inputmode="decimal"></div>
           </div>
           <p class="intake__hint">50 or more clean examples and we skip external data entirely.</p>
         </div>

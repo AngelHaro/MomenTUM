@@ -61,3 +61,11 @@
   .sec-intake .intake__grid, .sec-intake .intake__opts { grid-template-columns: minmax(0, 1fr); }
   .sec-intake #task-echo { min-height: 88px; }
 }
+
+/* compute: native select under the budget slider */
+.sec-intake .intake__compute { display: grid; gap: 8px; margin-top: 8px; }
+.sec-intake .intake__select { appearance: none; -webkit-appearance: none; padding-right: 40px; cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23a7aebb' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 16px center; background-size: 12px 8px; }
+.sec-intake .intake__select:invalid, .sec-intake .intake__select option[value=""] { color: var(--muted-2); }
+.sec-intake .intake__select option { color: #0b0d16; }

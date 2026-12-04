@@ -1,14 +1,9 @@
 export function init(root, core) {
-  const host = root.querySelector("#price-host");
-  const toggle = root.querySelector("#price-hosting");
   const card = root.querySelector(".price");
-  const sync = () => host.classList.toggle("is-on", toggle.checked);
-  toggle.addEventListener("change", sync);
-  sync();
 
   root.querySelectorAll("[data-choose]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      core.emit("pricing:choose", { tier: btn.dataset.choose, hosting: toggle.checked });
+      core.emit("pricing:choose", { tier: btn.dataset.choose, hosting: false }); // Verda hosting is coming soon
     });
   });
 

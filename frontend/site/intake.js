@@ -1,11 +1,10 @@
 // intake: step 0 of the flow (#step-brief), a real form (#brief-form). Emits intake:submit; listens to the bus.
 // It only manages the form; app.js owns the sliding between steps.
 const DEMO = "Classify e-commerce customer support emails about returns, damaged items, late deliveries, and chargebacks into strict JSON with intent, priority (low|medium|high|urgent), and recommended_action.";
-const TIERS = { starter: { usd: 50, name: "Starter", size: "Small" }, pro: { usd: 100, name: "Pro", size: "Medium" }, business: { usd: 200, name: "Business", size: "Large" } };
+const TIERS = { starter: { name: "Starter", size: "Small" }, pro: { name: "Pro", size: "Medium" }, business: { name: "Business", size: "Large" } };
 const MSG = {
   prompt: "Describe the task in at least 10 characters.",
   req: "Requests per day must be between 10 and 50,000,000.",
-  inf: "The monthly budget can't be negative.",
 };
 
 // log-scale slider mapping: p 0..1000 -> $3..$1000
@@ -23,7 +22,7 @@ export function init(root, core) {
   const $ = (id) => root.querySelector("#" + id);
   const echo = $("task-echo"), form = $("brief-form"), range = $("budget"), out = $("budget-out");
   const pick = $("training-data-pick"), fname = $("training-data-name"), fclear = $("training-data-clear");
-  const more = $("intake-more"), req = $("requests-per-day"), inf = $("inference-budget"), file = $("training-data");
+  const more = $("intake-more"), req = $("requests-per-day"), compute = $("compute"), file = $("training-data");
   const errEl = $("brief-error"), nudge = $("intake-nudge"), btn = $("continue-brief"), plan = $("intake-plan");
   const idleLabel = btn.textContent;
 
@@ -90,10 +89,17 @@ export function init(root, core) {
   });
   paintBudget();
 
+  /* ---------- compute (sent as usage.own_compute_notes) ---------- */
+  const setCompute = (value) => {
+    const v = typeof value === "string" && !/host on verda/i.test(value) ? value : "";
+    if (v && ![...compute.options].some((o) => o.value === v)) compute.add(new Option(v, v)); // a value saved by an older form
+    compute.value = v;
+  };
+
   let chipHosting = null; // true/false while a tier chip from the pricing section is showing, else null
   const paintPlan = () => {
     const h = plan.querySelector("[data-plan-host]");
-    h.textContent = chipHosting === null ? "" : chipHosting ? " · with hosting" : " · no hosting";
+    h.textContent = ""; // Verda hosting is coming soon: the chip only names the plan
   };
 
   /* ---------- training data: English file control ---------- */
@@ -118,7 +124,7 @@ export function init(root, core) {
   const clearError = () => {
     errEl.hidden = true;
     errEl.textContent = "";
-    for (const el of [req, inf]) el.removeAttribute("aria-invalid");
+    req.removeAttribute("aria-invalid");
   };
   const showError = (message, field) => {
     errEl.textContent = message;
@@ -129,7 +135,7 @@ export function init(root, core) {
       field.focus({ preventScroll: true });
     }
   };
-  for (const el of [req, inf, file, range]) {
+  for (const el of [req, compute, file, range]) {
     el.addEventListener("input", clearError);
     el.addEventListener("change", clearError);
   }
@@ -163,13 +169,12 @@ export function init(root, core) {
   // test mode: app.js reads the brief fields without validation to fast-forward the flow
   core.on("intake:collect", (box) => {
     const r = Number(req.value);
-    const m = Number(inf.value);
     box.detail = {
       prompt: echo.value.trim(),
-      budgetUsd: usd,
+      monthlyBudget: usd,
+      compute: compute.value || null,
       hosting: !plan.hidden ? chipHosting : null,
       requestsPerDay: req.value.trim() !== "" && Number.isInteger(r) && r >= 10 && r <= 50000000 ? r : null,
-      inferenceBudget: inf.value.trim() !== "" && Number.isFinite(m) && m >= 0 ? m : null,
       file: file.files && file.files[0] ? file.files[0] : null,
     };
   });
@@ -193,7 +198,6 @@ export function init(root, core) {
   core.on("pricing:choose", ({ tier, hosting } = {}) => {
     const t = TIERS[tier];
     if (!t) return;
-    setBudget(t.usd);
     chipHosting = typeof hosting === "boolean" ? hosting : null;
     showPlan(t);
     core.emit("intake:focus", {});
@@ -203,12 +207,12 @@ export function init(root, core) {
       setPrompt(d.prompt);
       core.emit("task:change", { value: d.prompt, source: "intake" });
     }
-    if (Number.isFinite(Number(d.budgetUsd)) && d.budgetUsd !== null) setBudget(Number(d.budgetUsd));
+    if (d.monthlyBudget != null && Number.isFinite(Number(d.monthlyBudget))) setBudget(Number(d.monthlyBudget));
+    setCompute(d.compute);
     chipHosting = null;
     paintPlan();
     req.value = d.requestsPerDay != null ? String(d.requestsPerDay) : "";
-    inf.value = d.inferenceBudget != null ? String(d.inferenceBudget) : "";
-    if (req.value || inf.value) more.open = true;
+    if (req.value) more.open = true;
     clearError();
   });
 
@@ -220,7 +224,7 @@ export function init(root, core) {
     chipHosting = null;
     paintPlan();
     req.value = "2500";
-    inf.value = "35";
+    compute.value = "I don't know";
     more.open = true;
     clearError();
   });
@@ -247,19 +251,13 @@ export function init(root, core) {
       if (req.validity.badInput || !Number.isInteger(n) || n < 10 || n > 50000000) return showError(MSG.req, req);
       requestsPerDay = n;
     }
-    let inferenceBudget = null;
-    if (inf.value.trim() !== "" || inf.validity.badInput) {
-      const n = Number(inf.value);
-      if (inf.validity.badInput || !Number.isFinite(n) || n < 0) return showError(MSG.inf, inf);
-      inferenceBudget = n;
-    }
     hideNudge();
     core.emit("intake:submit", {
       prompt,
-      budgetUsd: usd,
+      monthlyBudget: usd,
+      compute: compute.value || null,
       hosting: !plan.hidden ? chipHosting : null,
       requestsPerDay,
-      inferenceBudget,
       file: file.files && file.files[0] ? file.files[0] : null,
     });
   });

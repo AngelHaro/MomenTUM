@@ -100,7 +100,6 @@
 #flow .app__host h4 { grid-column: 1; font: 700 16px/1.3 var(--font-head); color: var(--snow); }
 #flow .app__hpr { grid-column: 1; font: 700 20px/1.3 var(--font-head); letter-spacing: -.02em; color: var(--accent-2); }
 #flow .app__hd { grid-column: 1; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
-#flow .app__htoggle { grid-column: 2; grid-row: 1 / span 3; justify-self: end; }
 #flow .app__host.is-on { box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), .55); border-color: rgba(var(--accent-rgb), .3); background: rgba(var(--accent-solid-rgb), .12); }
 
 /* step 3: payment */
@@ -118,7 +117,7 @@
 #flow .pay__cta .btn-text { justify-self: center; }
 #flow .pay__cta .app__err { justify-content: center; text-align: center; }
 #flow .pay__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding-top: 8px; border-top: 1px solid var(--line); }
-#flow .pay__test { font-size: 13px; color: var(--muted); }
+#flow .pay__foot:has(> #sandbox-pay[hidden]) { display: none; }
 #flow .pay__foot .btn-text { padding: 0; }
 #flow .pay__creem-wrap { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; }
 #flow .pay__by { font-size: 12px; line-height: 1; color: var(--muted-2); }
@@ -232,7 +231,6 @@
   #flow .app__pper { grid-column: 1 / -1; margin-top: 8px; }
   #flow .app__pul { grid-column: 1 / -1; margin-top: 12px; padding-top: 12px; }
   #flow .app__host { grid-template-columns: minmax(0, 1fr); padding: 16px; }
-  #flow .app__htoggle { grid-column: 1; grid-row: auto; justify-self: start; margin-top: 4px; }
   #flow .pay { padding: 16px; gap: 16px; }
   #flow .pay__amt { justify-items: start; text-align: left; }
   #flow .pay__sum { flex-direction: column; }

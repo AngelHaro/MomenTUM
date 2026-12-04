@@ -50,14 +50,10 @@ export function init(root, core) {
   let lastSig = null; // signature of the last submitted brief
   let lastBrief = null; // {requestsPerDay, fileName} of the last submitted brief
   let preferred = null; // option_id preselected from pricing
-  let hostingPref = null; // true/false after pricing Choose, null = never used
-  let hostingDefault = false; // hosting toggle default: the hosting choice made in the pricing section, else off
   let pendingFocus = false;
   let checkoutOpen = false;
   let lastPct = 0;
   let lastRevision = -1; // highest progress revision applied for the current run
-  let deployPoll = null; // deployment id being polled
-  let pendingDeploy = null; // a restored deployment to resume polling once the current action ends
 
   const el = (tag, cls, text) => {
     const n = document.createElement(tag);
@@ -105,7 +101,6 @@ export function init(root, core) {
     verify: [[0, "Checking payment status with CREEM…"]],
     restore: [[0, "Restoring your session…"]],
     train: [[0, "Starting strict real-data curation & acquiring Verda GPU…"]],
-    deploy: [[0, "Provisioning Verda Serverless vLLM container & API key…"]],
     demo: [[0, "Preparing sample data…"]],
   };
 
@@ -472,11 +467,6 @@ export function init(root, core) {
         $("action-status").textContent = "";
       }
       busy = false;
-      if (pendingDeploy) {
-        const dep = pendingDeploy;
-        pendingDeploy = null;
-        setTimeout(() => resumeDeployment(dep));
-      }
       viewport.inert = false;
       root.removeAttribute("aria-busy");
       root.classList.remove("is-busy");
@@ -508,20 +498,16 @@ export function init(root, core) {
     if (currentStep === 2 || currentStep === 3) slideTo(open ? 3 : 2);
   }
 
-  // Names are the site's; prices come from the backend (backend/app/clients/hosting_catalog.py: $50 / $100 / $200).
+  // Names are the site's; prices come from the backend (backend/app/clients/hosting_catalog.py: $5 / $20 / $50).
   const TIERS = [
-    { id: "lean", name: "Starter", size: "Small model", list: 50 },
-    { id: "balanced", name: "Pro", size: "Medium model", list: 100 },
-    { id: "max_accuracy", name: "Business", size: "Large model", list: 200 },
+    { id: "lean", name: "Starter", size: "Small model", list: 5 },
+    { id: "balanced", name: "Pro", size: "Medium model", list: 20 },
+    { id: "max_accuracy", name: "Business", size: "Large model", list: 50 },
   ];
   const tierOf = (optionId) => TIERS.find((t) => t.id === optionId) || null;
   const listMoney = (n) => (Number.isInteger(n) ? `$${n}` : money.format(n));
   const sizeOf = (option, tier) => (option?.model_params_b ? `${option.model_params_b}B model` : tier?.size || "");
   const priceOf = (option, tier) => option?.pricing?.fixed_customer_price_usd ?? tier?.list;
-  const rateText = (rate) => `$${Number(rate).toFixed(3)} per request`;
-  const hostingChosen = () => $("include-monthly").checked;
-  const dailyRequests = () => Number(session?.request?.usage?.requests_per_day || lastBrief?.requestsPerDay || 1000);
-  const hostedEstimate = (option) => Math.max(1, (option?.request_price_usd || 0) * dailyRequests() * 30);
 
   function showTiers(options) {
     const shown = TIERS.filter((t) => options.some((o) => o.option_id === t.id));
@@ -551,82 +537,24 @@ export function init(root, core) {
         price.append(el("sup", "", "$"), document.createTextNode(Number.isInteger(amount) ? String(amount) : amount.toFixed(2)));
         const list = el("ul", "app__pul");
         list.append(el("li", "", `${option.model_id} on Verda ${option.training_gpu}`), el("li", "", "Weights to download"));
-        if (option.request_price_usd) list.append(el("li", "app__prate", `Hosted API: ${rateText(option.request_price_usd)}`));
         const body = el("div", "app__pbody");
         body.append(name, el("p", "app__psz", sizeOf(option, tier)), price, el("p", "app__pper", "per model, fixed upfront"), list);
         label.append(radio, body);
         radio.addEventListener("change", () => {
           for (const l of $("tiers").querySelectorAll(".app__plan")) l.classList.toggle("is-on", l.querySelector("input").checked);
-          syncHost();
         });
         return label;
       }),
     );
-    // hosting toggle: the choice made in pricing, else off; once a checkout exists it shows the checkout's delivery mode
-    if (session.checkout_id && session.delivery_mode) $("include-monthly").checked = session.delivery_mode === "hosted";
-    else if (!session.checkout_id) $("include-monthly").checked = hostingPref ?? hostingDefault;
-    syncHost();
   }
 
-  const pickedOption = () => {
-    const id = $("tiers").querySelector("input:checked")?.value;
-    return session?.options?.find((o) => o.option_id === id) || selectedOption();
-  };
-
-  // Hosting is billed per successful request (backend TIERS), with a $1 monthly minimum and a 30-day trial.
-  function syncHost() {
-    const on = hostingChosen();
-    $("plan-host").classList.toggle("is-on", on);
-    const option = pickedOption();
-    const rate = option?.request_price_usd;
-    $("plan-host-price").textContent = rate ? `${rateText(rate)} · $1 monthly minimum` : "Billed by usage";
-    $("plan-host-note").textContent = on && rate
-      ? `$0 today. Your first invoice comes after 30 days and includes ${listMoney(priceOf(option, tierOf(option.option_id)))} for training plus hosting. About ${money.format(hostedEstimate(option))}/month at ${dailyRequests().toLocaleString("en-US")} requests a day.`
-      : "Serverless endpoint with your API key; scales to zero when idle. Billed through CREEM.";
-  }
-
-  // Pay summary: plan, hosting line and the amount the checkout charges (the plan price; a differing
-  // backend amount is shown as charged, with the plan price struck through).
+  // Pay summary: plan and the one-time price. Hosting on Verda is coming soon, so every checkout is a download.
   function renderPay(option) {
     const tier = tierOf(option?.option_id);
-    const hosted = (session?.delivery_mode || (hostingChosen() ? "hosted" : "download")) === "hosted";
     $("pay-plan").textContent = tier ? `${tier.name} · ${sizeOf(option, tier)}` : option?.label || "";
-    $("pay-hosting").hidden = !hosted;
-    if (hosted && option?.request_price_usd) {
-      $("pay-hosting").textContent = `Hosting on Verda: ${rateText(option.request_price_usd)}, $1 monthly minimum`;
-    }
     const due = priceOf(option, tier);
     $("price-was").hidden = true;
-    if (hosted) {
-      $("price").textContent = "$0 today";
-      $("pay-for").textContent = due == null ? "" : `First invoice after 30 days: ${listMoney(due)} for training, plus hosting`;
-    } else {
-      $("price").textContent = due == null ? "" : listMoney(due);
-      $("pay-for").textContent = "one-time payment";
-    }
-  }
-
-  function renderDeployment(dep) {
-    if (!dep) {
-      $("deployment-card").hidden = true;
-      return;
-    }
-    $("deployment-card").hidden = false;
-    const live = dep.status === "healthy";
-    $("deploy-status-pill").textContent = live ? "Live" : dep.status === "error" ? "Failed" : dep.status === "stopped" ? "Stopped" : "Deploying…";
-    $("deploy-status-pill").classList.toggle("tag-teal", live);
-    $("deploy-api-url").textContent = dep.chat_completions_url;
-    $("deploy-api-key").textContent = dep.api_key;
-    $("deploy-console-row").hidden = !dep.verda_console_url;
-    if (dep.verda_console_url) setLink($("deploy-console-link"), dep.verda_console_url);
-    // one deployment per run: the action goes away once it exists, and comes back only after a failure
-    $("deploy-verda").hidden = dep.status !== "error" && dep.status !== "stopped";
-    if (dep.error) showError("train", dep.error);
-    $("deploy-curl").textContent =
-      `curl -X POST "${dep.chat_completions_url}" \\\n` +
-      `  -H "Authorization: Bearer ${dep.api_key}" \\\n` +
-      `  -H "Content-Type: application/json" \\\n` +
-      `  -d '{"model":"${dep.model_name}","messages":[{"role":"user","content":"Test sample request"}]}'`;
+    $("price").textContent = due == null ? "" : listMoney(due);
   }
 
   function renderSession() {
@@ -646,13 +574,12 @@ export function init(root, core) {
       renderPay(selectedOption());
       setLink($("creem-link"), session.checkout_url);
       $("creem-link").hidden = session.checkout_status !== "pending" || !session.checkout_url;
-      $("sandbox-pay").hidden = session.checkout_status !== "pending" || session.creem_mode !== "test_sandbox";
+      // test mode only: the fake backend's payment shortcut (the live backend has no simulated checkout)
+      $("sandbox-pay").hidden = !TEST || session.checkout_status !== "pending";
       const paid = session.checkout_status === "completed";
       $("pay-done").hidden = !paid;
       $("pay").hidden = paid;
-      if (!TEST) $("sandbox").checked = session.creem_mode === "test_sandbox";
     }
-    renderHosting();
     updateNavigation();
     emitState();
   }
@@ -905,6 +832,14 @@ export function init(root, core) {
     }
   }
 
+  // Curation stops before any GPU work when too few real rows match the confirmed examples (backend/app/pipeline/curator.py).
+  function explainFailure(reason) {
+    const few = /Insufficient real source examples[^(]*\((\d+) usable\)/i.exec(reason);
+    if (!few) return reason;
+    return `We found only ${few[1]} real examples that match your confirmed format, and training needs at least 8. ` +
+      "Try again to search once more, or start a new brief and upload your own examples (JSONL, JSON or CSV) in the same format as the confirmed examples.";
+  }
+
   function applyRunState(run) {
     if (!run) return;
     currentRun = run;
@@ -921,7 +856,7 @@ export function init(root, core) {
       stopWatchingRun();
       const reason =
         run.error_message || run.attempts?.[run.attempts.length - 1]?.stop_reason || run.progress?.status_text || "Training failed.";
-      showError("train", reason);
+      showError("train", explainFailure(reason));
       // The backend retries a failed run only before GPU work started (or after a storage preflight failure).
       const retryable = !(run.attempts?.length || run.total_accrued_verda_usd) || /Shared storage (is unavailable|preflight failed)/.test(run.error_message || "");
       $("train").hidden = !retryable;
@@ -933,16 +868,11 @@ export function init(root, core) {
       showProgress(100, run.progress?.status_text || "Training complete", 0);
       $("train").hidden = true;
       $("delivery-panel").hidden = false;
-      renderHosting();
       if (run.artifact_ready) {
         $("download-model").hidden = false;
         if (!TEST) $("download-model").href = apiUrl(`/api/v1/runs/${encodeURIComponent(run.run_id)}/download`);
       } else {
         $("download-model").hidden = true;
-      }
-      if (run.deployment) {
-        renderDeployment(run.deployment);
-        if (run.deployment.status === "deploying") resumeDeployment(run.deployment);
       }
       updateNavigation();
       if (!autoDelivered) {
@@ -1040,13 +970,11 @@ export function init(root, core) {
     currentRun = null;
     lastRevision = -1;
     lastPct = 0;
-    deployPoll = null;
     autoDelivered = false;
     provKey = "";
     loggedAttempts.clear();
     lastTelemetryAt = 0;
     $("delivery-panel").hidden = true;
-    $("deployment-card").hidden = true;
     $("app-live").hidden = true;
     $("provenance").hidden = true;
     $("telemetry-tiles").hidden = true;
@@ -1092,7 +1020,7 @@ export function init(root, core) {
 
   // ---------------------------------------------------------------- step 0: brief (from intake:submit)
   const sigOf = (d) =>
-    JSON.stringify([d.prompt, d.budgetUsd, d.requestsPerDay ?? null, d.inferenceBudget ?? null, d.file?.name || null, d.file?.size ?? null]);
+    JSON.stringify([d.prompt, d.monthlyBudget ?? null, d.compute ?? null, d.requestsPerDay ?? null, d.file?.name || null, d.file?.size ?? null]);
 
   function resetUrl(keepSession) {
     if (TEST) return; // keep ?demo=1 / #demo, never put the test session in the URL
@@ -1113,10 +1041,11 @@ export function init(root, core) {
     const seed = seedText ?? (session && lastBrief && !lastBrief.fileName ? (saved?.seed_data ?? null) : null);
     const payload = {
       prompt: d.prompt,
-      budget_usd: Math.min(1000, Math.max(3, Number(d.budgetUsd) || 3)),
+      // budget_usd (the training cap) keeps the backend default; the slider is the monthly budget
       usage: {
         ...(d.requestsPerDay != null && { requests_per_day: d.requestsPerDay }),
-        ...(d.inferenceBudget != null && { inference_budget_usd_per_month: d.inferenceBudget }),
+        ...(d.monthlyBudget != null && { inference_budget_usd_per_month: d.monthlyBudget }),
+        own_compute_notes: d.compute || "I don't know",
       },
       seed_data: seed,
       seed_data_format: "auto",
@@ -1137,7 +1066,6 @@ export function init(root, core) {
 
   async function startBrief(d) {
     if (inflightBrief || busy) return;
-    hostingDefault = d.hosting ?? false;
     const sig = sigOf(d);
     if (session && sig === lastSig) {
       // unchanged brief: no new POST, go to the saved step
@@ -1198,40 +1126,17 @@ export function init(root, core) {
       "approve",
     ),
   );
-  // ---------------------------------------------------------------- step 2: plan, checkout, sandbox
-  // delivery_mode "hosted": CREEM opens a metered subscription ($0 today, training on the first invoice);
-  // "download": a one-time payment for the training only.
-  const chosenDelivery = () => (hostingChosen() ? "hosted" : "download");
-  async function createCheckout(optionId, sandbox, delivery = chosenDelivery()) {
-    const next = await request(sessionPath() + "/checkout", { option_id: optionId, delivery_mode: delivery, use_test_sandbox: sandbox });
-    if (next.delivery_mode !== delivery || next.selected_option_id !== optionId) {
-      throw new Error("Checkout could not confirm your plan and hosting choice. Please try again.");
+  // ---------------------------------------------------------------- step 2: plan, checkout
+  // Live CREEM checkout for downloadable weights (Verda hosting is coming soon; the backend refuses "hosted").
+  async function createCheckout(optionId) {
+    const next = await request(sessionPath() + "/checkout", { option_id: optionId, delivery_mode: "download" });
+    if (next.delivery_mode !== "download" || next.selected_option_id !== optionId) {
+      throw new Error("Checkout could not confirm your plan. Please try again.");
     }
     if (!next.checkout_url && !TEST) throw new Error("CREEM did not return a checkout link. Please try again.");
     return next;
   }
 
-  $("include-monthly").addEventListener("change", () => syncHost());
-
-  // the test-checkout switch re-creates the checkout in the other mode
-  $("sandbox").addEventListener("change", () => {
-    if (!session?.checkout_id) return;
-    const wanted = $("sandbox").checked;
-    action(
-      "payment",
-      async () => {
-        try {
-          session = await createCheckout(session.selected_option_id, wanted, session.delivery_mode || chosenDelivery());
-        } catch (error) {
-          $("sandbox").checked = !wanted;
-          throw error;
-        }
-        renderSession();
-      },
-      null,
-      "checkout",
-    );
-  });
   $("open-checkout").addEventListener("click", () =>
     action(
       "payment",
@@ -1239,14 +1144,13 @@ export function init(root, core) {
         if (session.checkout_status === "completed") return slideTo(4);
         const picked = $("tiers").querySelector("input:checked")?.value;
         if (!picked) throw new Error("Choose a plan to continue.");
-        const sandbox = $("sandbox").checked;
         if (
           session.checkout_status !== "pending" ||
           picked !== session.selected_option_id ||
-          chosenDelivery() !== session.delivery_mode ||
-          sandbox !== (session.creem_mode === "test_sandbox")
+          session.delivery_mode !== "download" ||
+          (!TEST && session.creem_mode !== "live_production")
         ) {
-          session = await createCheckout(picked, sandbox);
+          session = await createCheckout(picked);
         }
         renderSession();
         if (session.checkout_id && session.checkout_status !== "expired") showCheckout(true);
@@ -1294,7 +1198,7 @@ export function init(root, core) {
     ),
   );
 
-  // ---------------------------------------------------------------- step 3: train, deploy
+  // ---------------------------------------------------------------- step 3: train
   async function startRun(retryRunId = null) {
     const query = retryRunId ? "?retry_failed_run=" + encodeURIComponent(retryRunId) : "";
     const run = await request(sessionPath() + "/start" + query, {});
@@ -1336,81 +1240,6 @@ export function init(root, core) {
     action("train", () => startRun(currentRun?.status === "failed" ? currentRun.run_id : null), $("train"), "train"),
   );
 
-  // Polls one deployment until it is live or failed (5 s, up to 7.5 min). Never creates a second one.
-  async function pollDeployment(dep) {
-    deployPoll = dep.deployment_id;
-    renderDeployment(dep);
-    for (let poll = 0; dep.status === "deploying" && poll < 90 && deployPoll === dep.deployment_id; poll++) {
-      await new Promise((resolve) => setTimeout(resolve, TEST ? 400 : 5000));
-      dep = await request("deployments/" + encodeURIComponent(dep.deployment_id), undefined, { cache: "no-store" });
-      if (currentRun) currentRun.deployment = dep;
-      renderDeployment(dep);
-    }
-    if (dep.error) throw new Error(dep.error);
-    if (dep.status === "deploying") throw new Error("The hosted model is still starting. Refresh this page to check again.");
-  }
-
-  // Restores a deployment that was still starting (after a refresh), without creating another one.
-  function resumeDeployment(dep) {
-    if (deployPoll === dep.deployment_id) return;
-    if (busy) {
-      pendingDeploy = dep;
-      return;
-    }
-    action("train", () => pollDeployment(dep), $("deploy-verda"), "deploy");
-  }
-
-  async function deployPaidModel(runId) {
-    const existing = currentRun?.deployment;
-    if (existing && existing.status !== "error" && existing.status !== "stopped") return pollDeployment(existing);
-    $("deploy-verda").textContent = "Starting…";
-    const dep = await request(`runs/${encodeURIComponent(runId)}/deploy`, { min_replicas: 0, max_replicas: 2, is_spot: true });
-    if (currentRun) currentRun.deployment = dep;
-    await pollDeployment(dep);
-  }
-
-  $("deploy-verda").addEventListener("click", () =>
-    action(
-      "train",
-      async () => {
-        const runId = currentRun?.run_id || session?.run_id;
-        if (!runId) throw new Error("Train a model before deploying to Verda.");
-        // Sessions from before delivery modes host through a monthly subscription
-        if (!session.delivery_mode && session.subscription_status !== "active") {
-          session = await request(sessionPath() + "/subscribe", { option_id: session.selected_option_id });
-          renderHosting();
-          if (session.subscription_status !== "active") {
-            if (session.subscription_checkout_url && !TEST) location.assign(session.subscription_checkout_url);
-            return;
-          }
-        }
-        await deployPaidModel(runId);
-      },
-      $("deploy-verda"),
-      "deploy",
-    ),
-  );
-
-  // Deliver step: download-only plans have no hosting; hosted plans deploy their paid endpoint.
-  function renderHosting() {
-    const mode = session?.delivery_mode;
-    const option = selectedOption();
-    const hosted = mode === "hosted";
-    $("host-card").hidden = mode === "download";
-    $("deliver-sub").textContent = mode === "download" ? "Download the weights and run them anywhere." : "Download the weights, or start your hosted endpoint.";
-    for (const [id, primary] of [["deploy-verda", hosted], ["download-model", !hosted]]) {
-      $(id).classList.toggle("btn-primary", primary);
-      $(id).classList.toggle("btn-glass", !primary);
-    }
-    if (hosted && option?.request_price_usd) {
-      $("host-note").textContent = `${rateText(option.request_price_usd)} with a $1 monthly minimum, billed through CREEM. Deploying starts hosting.`;
-    } else if (!mode) {
-      const monthly = session?.subscription_monthly_usd || option?.pricing?.monthly_subscription_price_usd;
-      $("host-note").textContent = monthly ? `${money.format(monthly)}/month through CREEM.` : "A live endpoint on Verda that speaks the OpenAI API.";
-    }
-    if (!currentRun?.deployment) $("deploy-verda").hidden = false;
-  }
-
   // ---------------------------------------------------------------- test mode: free navigation
   // Jumping to a step whose state does not exist yet fast-forwards the fake backend to that point.
   async function jumpTest(step) {
@@ -1419,12 +1248,11 @@ export function init(root, core) {
     await demoReady;
     const box = {};
     core.emit("intake:collect", box);
-    const d = { prompt: "", budgetUsd: 100, ...(box.detail || {}) };
+    const d = { prompt: "", monthlyBudget: 100, ...(box.detail || {}) };
     if (d.prompt.trim().length < 10) {
       d.prompt = demoModule.SAMPLE_PROMPT;
       core.emit("task:change", { value: d.prompt, source: "app" });
     }
-    hostingDefault = d.hosting ?? false;
     await action(
       "consult",
       () =>
@@ -1433,7 +1261,7 @@ export function init(root, core) {
           if (step >= 2 && !session.options?.length) session = await request(sessionPath() + "/confirm-io", {});
           if (step >= 3 && !session.checkout_id) {
             renderSession();
-            session = await createCheckout($("tiers").querySelector("input:checked")?.value || selectedOption().option_id, true);
+            session = await createCheckout($("tiers").querySelector("input:checked")?.value || selectedOption().option_id);
           }
           if (step >= 4 && session.checkout_status !== "completed") session = await request(sessionPath() + "/sandbox-confirm?kind=training", {});
           renderSession();
@@ -1454,9 +1282,9 @@ export function init(root, core) {
     const u = r.usage || {};
     return {
       prompt: r.prompt || "",
-      budgetUsd: r.budget_usd,
+      monthlyBudget: u.inference_budget_usd_per_month ?? null,
+      compute: u.own_compute_notes ?? null,
       requestsPerDay: u.requests_per_day ?? null,
-      inferenceBudget: u.inference_budget_usd_per_month ?? null,
     };
   }
 
@@ -1469,7 +1297,7 @@ export function init(root, core) {
       async () => {
         const path = "sessions/" + encodeURIComponent(id);
         const fresh = { cache: "no-store" };
-        const returningFromCheckout = Boolean(params?.has("paid")) && !params?.has("sub_paid");
+        const returningFromCheckout = Boolean(params?.has("paid"));
         try {
           try {
             // returning from CREEM: ask the backend to verify the payment first
@@ -1485,7 +1313,6 @@ export function init(root, core) {
         const detail = restoreDetail(session);
         lastSig = sigOf(detail);
         lastBrief = { requestsPerDay: detail.requestsPerDay, fileName: null };
-        hostingDefault = false;
         storeId(session.session_id);
         core.emit("task:change", { value: detail.prompt, source: "app" });
         core.emit("intake:restore", detail);
@@ -1518,15 +1345,6 @@ export function init(root, core) {
             showError("payment", error.message);
           }
         }
-        if (session.run_id && params?.has("sub_paid")) {
-          try {
-            session = await request(sessionPath() + "/subscribe/status", undefined, fresh);
-            renderHosting();
-            if (session.subscription_status === "active") await deployPaidModel(session.run_id);
-          } catch (error) {
-            showError("train", error.message);
-          }
-        }
         if (open) core.emit("app:open", { restore: true });
       },
       null,
@@ -1550,9 +1368,8 @@ export function init(root, core) {
 
   function stripPayParams() {
     const url = new URL(location.href);
-    if (url.searchParams.has("paid") || url.searchParams.has("sub_paid")) {
+    if (url.searchParams.has("paid")) {
       url.searchParams.delete("paid");
-      url.searchParams.delete("sub_paid");
       history.replaceState(null, "", url);
     }
   }
@@ -1566,7 +1383,6 @@ export function init(root, core) {
   core.on("pricing:choose", (d) => {
     if (!d) return;
     preferred = TIER_TO_OPTION[d.tier] || null;
-    hostingPref = Boolean(d.hosting);
     if (session?.options?.length && !session.checkout_id && !session.selected_option_id) showTiers(session.options);
   });
 

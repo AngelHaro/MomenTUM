@@ -4,7 +4,7 @@ const STEPS = [
   ['Pay', 'One fixed price in a CREEM checkout'],
   ['Curate', 'Your data + Keenable = your new knowledge base'],
   ['Train', 'The agent plans and supervises fine-tuning'],
-  ['Deliver', 'Download the weights, or host it on Verda'],
+  ['Deliver', 'Download the weights. Verda hosting is coming soon'],
 ];
 const HOLD = 1700; // 5 steps ~ 8.5 s
 

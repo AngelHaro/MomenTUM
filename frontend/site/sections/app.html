@@ -34,9 +34,8 @@
       <div id="tiers" class="app__tiers" role="radiogroup" aria-label="Plans"></div>
       <div class="app__host" id="plan-host">
         <h4>+ Hosting on Verda</h4>
-        <p class="app__hpr" id="plan-host-price">Billed by usage</p>
-        <p class="app__hd" id="plan-host-note">Serverless endpoint with your API key; scales to zero when idle. Billed through CREEM.</p>
-        <label class="switch app__htoggle"><input id="include-monthly" type="checkbox"><i></i><span>Add hosting</span></label>
+        <p class="app__hpr">Coming soon</p>
+        <p class="app__hd">A serverless endpoint with your own API key. Until then, every plan includes the trained weights to download.</p>
       </div>
       <p id="plan-error" class="error app__err" role="alert" hidden></p>
     </div>
@@ -59,7 +58,7 @@
           <div class="pay__what">
             <p class="pay__plan" id="pay-plan"></p>
             <p class="pay__per">per model, fixed upfront</p>
-            <p class="pay__hosting" id="pay-hosting" hidden>Hosting on Verda: added, billed by usage</p>
+            <p class="pay__hosting" id="pay-hosting">Hosting on Verda: coming soon</p>
           </div>
           <div class="pay__amt">
             <p class="pay__was" id="price-was" hidden></p>
@@ -74,7 +73,6 @@
           <p id="payment-error" class="error app__err" role="alert" hidden></p>
         </div>
         <div class="pay__foot">
-          <label class="switch pay__test"><input id="sandbox" type="checkbox" checked><i></i><span>Test checkout (no real charge)</span></label>
           <button type="button" id="sandbox-pay" class="btn btn-text" data-loading="Confirming…" hidden>Complete test payment</button>
         </div>
       </form>
@@ -132,7 +130,7 @@
     <div class="flow__body">
       <header class="flow__head">
         <h2 id="deliver-title" class="flow-title" tabindex="-1">Your model is ready.</h2>
-        <p class="flow-sub" id="deliver-sub">Download the weights, or let us host it for you.</p>
+        <p class="flow-sub">Download the weights and run them anywhere.</p>
       </header>
       <div id="delivery-panel" class="app__delivery" hidden>
         <div class="app__options">
@@ -141,32 +139,11 @@
             <p>The model weights as a .zip. Run it anywhere.</p>
             <a class="btn btn-primary" id="download-model" download>Download model (.zip)</a>
           </div>
-          <div class="card app__opt" id="host-card">
+          <div class="card app__opt">
             <h3>Host it</h3>
-            <p>A live endpoint on Verda that speaks the OpenAI API.</p>
-            <p class="note" id="host-note"></p>
-            <button type="button" id="deploy-verda" class="btn btn-glass" data-loading="Deploying…">Host it on Verda</button>
+            <p>A live endpoint on Verda that speaks the OpenAI API. Coming soon.</p>
+            <button type="button" id="deploy-verda" class="btn btn-glass" disabled>Verda hosting (coming soon)</button>
           </div>
-        </div>
-
-        <div id="deployment-card" class="card app__dep" hidden>
-          <div class="card-title"><span>Live Verda API endpoint</span><span id="deploy-status-pill" class="tag tag-teal">deploying</span></div>
-          <div class="app__kv">
-            <span>API URL</span>
-            <code id="deploy-api-url" class="mono"></code>
-            <button type="button" class="btn btn-glass btn-sm" data-copy="deploy-api-url">Copy</button>
-          </div>
-          <div class="app__kv">
-            <span>API key</span>
-            <code id="deploy-api-key" class="mono"></code>
-            <button type="button" class="btn btn-glass btn-sm" data-copy="deploy-api-key">Copy</button>
-          </div>
-          <div class="app__kv" id="deploy-console-row">
-            <span>Verda console</span>
-            <span></span>
-            <a id="deploy-console-link" class="btn btn-glass btn-sm" target="_blank" rel="noopener noreferrer">Console ↗</a>
-          </div>
-          <div class="code"><div class="code-bar"><span>cURL</span><span>chat completions</span></div><pre><code id="deploy-curl"></code></pre></div>
         </div>
       </div>
       <p id="deliver-error" class="error app__err" role="alert" hidden></p>

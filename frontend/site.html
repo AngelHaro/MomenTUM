@@ -43,10 +43,6 @@
       <button class="hdr__cta btn btn-primary btn-sm" id="hdr-cta" type="button">Train a model</button>
       <button class="hdr__burger" id="hdr-burger" type="button" aria-expanded="false" aria-controls="hdr-menu" aria-label="Menu"><i></i><i></i><i></i></button>
     </div>
-    <div class="hdr__live glass" id="hdr-live" role="group" aria-label="Verda catalog" hidden>
-      <span class="hdr__live-label">Verda · <b data-live-loc>FIN-01</b></span>
-      <div class="hdr__live-track" data-live-track></div>
-    </div>
     <div class="hdr__scrim" data-menu-scrim></div>
     <div class="hdr__menu" id="hdr-menu" role="menu" aria-label="Site menu" hidden>
       <div class="hdr__grp" role="none">
@@ -114,11 +110,22 @@
           <div class="intake__grid">
             <div class="intake__q" id="q-budget">
               <div class="intake__row">
-                <label for="budget" class="intake__lbl">Budget <span class="sr-only">in US dollars</span></label>
+                <label for="budget" class="intake__lbl">Monthly budget <span class="sr-only">in US dollars</span></label>
                 <output id="budget-out" for="budget" class="intake__value tnum">$100</output>
               </div>
-              <input id="budget" class="intake__range" name="budget_usd" type="range" min="0" max="1000" step="1" value="604" aria-describedby="budget-hint" aria-valuetext="$100">
-              <p id="budget-hint" class="intake__hint">Plans: Starter $50 · Pro $100 · Business $200.</p>
+              <input id="budget" class="intake__range" name="inference_budget_usd_per_month" type="range" min="0" max="1000" step="1" value="604" aria-describedby="budget-hint" aria-valuetext="$100">
+              <p id="budget-hint" class="intake__hint">What you can spend per month to run the model.</p>
+              <div class="field intake__compute">
+                <label for="compute" class="intake__lbl">How much compute can you allocate?</label>
+                <select id="compute" class="input intake__select" name="own_compute_notes" aria-describedby="compute-hint">
+                  <option value="" selected disabled>Choose your available GPU memory</option>
+                  <option>Small · 10 GB GPU memory (1.5B model)</option>
+                  <option>Medium · 14 GB GPU memory (3B model)</option>
+                  <option>Big · 22 GB GPU memory (7B model)</option>
+                  <option>I don't know</option>
+                </select>
+                <p id="compute-hint" class="intake__hint">Memory for running the downloaded model. Training runs on our GPUs.</p>
+              </div>
             </div>
             <div class="field intake__file">
               <label for="training-data">Your data <span>Optional</span></label>
@@ -138,7 +145,6 @@
             <div class="intake__more-in">
               <div class="intake__opts">
                 <div class="field"><label for="requests-per-day">Requests per day</label><input id="requests-per-day" class="input" type="number" min="10" max="50000000" step="1" placeholder="1000" inputmode="numeric"></div>
-                <div class="field"><label for="inference-budget">Monthly inference budget ($)</label><input id="inference-budget" class="input" type="number" min="0" step="0.01" placeholder="50" inputmode="decimal"></div>
               </div>
               <p class="intake__hint">50 or more clean examples and we skip external data entirely.</p>
             </div>
@@ -188,9 +194,8 @@
           <div id="tiers" class="app__tiers" role="radiogroup" aria-label="Plans"></div>
           <div class="app__host" id="plan-host">
             <h4>+ Hosting on Verda</h4>
-            <p class="app__hpr" id="plan-host-price">Billed by usage</p>
-            <p class="app__hd" id="plan-host-note">Serverless endpoint with your API key; scales to zero when idle. Billed through CREEM.</p>
-            <label class="switch app__htoggle"><input id="include-monthly" type="checkbox"><i></i><span>Add hosting</span></label>
+            <p class="app__hpr">Coming soon</p>
+            <p class="app__hd">A serverless endpoint with your own API key. Until then, every plan includes the trained weights to download.</p>
           </div>
           <p id="plan-error" class="error app__err" role="alert" hidden></p>
         </div>
@@ -213,7 +218,7 @@
               <div class="pay__what">
                 <p class="pay__plan" id="pay-plan"></p>
                 <p class="pay__per">per model, fixed upfront</p>
-                <p class="pay__hosting" id="pay-hosting" hidden>Hosting on Verda: added, billed by usage</p>
+                <p class="pay__hosting" id="pay-hosting">Hosting on Verda: coming soon</p>
               </div>
               <div class="pay__amt">
                 <p class="pay__was" id="price-was" hidden></p>
@@ -228,7 +233,6 @@
               <p id="payment-error" class="error app__err" role="alert" hidden></p>
             </div>
             <div class="pay__foot">
-              <label class="switch pay__test"><input id="sandbox" type="checkbox" checked><i></i><span>Test checkout (no real charge)</span></label>
               <button type="button" id="sandbox-pay" class="btn btn-text" data-loading="Confirming…" hidden>Complete test payment</button>
             </div>
           </form>
@@ -286,7 +290,7 @@
         <div class="flow__body">
           <header class="flow__head">
             <h2 id="deliver-title" class="flow-title" tabindex="-1">Your model is ready.</h2>
-            <p class="flow-sub" id="deliver-sub">Download the weights, or let us host it for you.</p>
+            <p class="flow-sub">Download the weights and run them anywhere.</p>
           </header>
           <div id="delivery-panel" class="app__delivery" hidden>
             <div class="app__options">
@@ -295,32 +299,11 @@
                 <p>The model weights as a .zip. Run it anywhere.</p>
                 <a class="btn btn-primary" id="download-model" download>Download model (.zip)</a>
               </div>
-              <div class="card app__opt" id="host-card">
+              <div class="card app__opt">
                 <h3>Host it</h3>
-                <p>A live endpoint on Verda that speaks the OpenAI API.</p>
-                <p class="note" id="host-note"></p>
-                <button type="button" id="deploy-verda" class="btn btn-glass" data-loading="Deploying…">Host it on Verda</button>
+                <p>A live endpoint on Verda that speaks the OpenAI API. Coming soon.</p>
+                <button type="button" id="deploy-verda" class="btn btn-glass" disabled>Verda hosting (coming soon)</button>
               </div>
-            </div>
-
-            <div id="deployment-card" class="card app__dep" hidden>
-              <div class="card-title"><span>Live Verda API endpoint</span><span id="deploy-status-pill" class="tag tag-teal">deploying</span></div>
-              <div class="app__kv">
-                <span>API URL</span>
-                <code id="deploy-api-url" class="mono"></code>
-                <button type="button" class="btn btn-glass btn-sm" data-copy="deploy-api-url">Copy</button>
-              </div>
-              <div class="app__kv">
-                <span>API key</span>
-                <code id="deploy-api-key" class="mono"></code>
-                <button type="button" class="btn btn-glass btn-sm" data-copy="deploy-api-key">Copy</button>
-              </div>
-              <div class="app__kv" id="deploy-console-row">
-                <span>Verda console</span>
-                <span></span>
-                <a id="deploy-console-link" class="btn btn-glass btn-sm" target="_blank" rel="noopener noreferrer">Console ↗</a>
-              </div>
-              <div class="code"><div class="code-bar"><span>cURL</span><span>chat completions</span></div><pre><code id="deploy-curl"></code></pre></div>
             </div>
           </div>
           <p id="deliver-error" class="error app__err" role="alert" hidden></p>
@@ -364,7 +347,7 @@
                 <path d="M50 52 C58 48 62 56 56 62 M40 84 C52 80 60 92 50 100" fill="none" stroke="#d3d8e2" stroke-width="4" stroke-linecap="round"/>
                 <g class="nn"><line x1="80" y1="40" x2="112" y2="60"/><line x1="80" y1="40" x2="112" y2="96"/><line x1="80" y1="75" x2="112" y2="60"/><line x1="80" y1="75" x2="112" y2="96"/><line x1="80" y1="110" x2="112" y2="60"/><line x1="80" y1="110" x2="112" y2="96"/><line x1="112" y1="60" x2="136" y2="78"/><line x1="112" y1="96" x2="136" y2="78"/>
                   <circle cx="80" cy="40" r="7"/><circle cx="80" cy="75" r="7"/><circle cx="80" cy="110" r="7"/><circle cx="112" cy="60" r="7"/><circle cx="112" cy="96" r="7"/><circle cx="136" cy="78" r="8"/></g></svg>
-                <div class="chips"><span>↓ weights</span><span>Verda endpoint</span></div></div></div>
+                <div class="chips"><span>↓ weights</span><span>Verda hosting soon</span></div></div></div>
               <span class="sr-only" data-live></span>
             </div>
             <p class="pipe__desc" data-desc></p>
@@ -381,35 +364,34 @@
             <section class="tile price__tier" data-tier="starter">
               <h4 class="price__name">Starter</h4>
               <p class="price__sz">Small model</p>
-              <p class="price__pr tnum"><sup>$</sup><span data-to="50">50</span></p>
+              <p class="price__pr tnum"><sup>$</sup><span data-to="5">5</span></p>
               <p class="price__per">per model, fixed upfront</p>
-              <ul class="price__ul"><li>Fine-tuned on your task</li><li>Weights to download</li><li>Hosted API $0.001 per request</li></ul>
+              <ul class="price__ul"><li>Fine-tuned on your task</li><li>Weights to download</li></ul>
               <button type="button" class="btn btn-glass btn-block price__btn" data-choose="starter" aria-describedby="price-fine">Choose Starter</button>
             </section>
             <section class="tile price__tier is-featured" data-tier="pro">
               <h4 class="price__name">Pro</h4>
               <p class="price__sz">Medium model</p>
-              <p class="price__pr tnum"><sup>$</sup><span data-to="100">100</span></p>
+              <p class="price__pr tnum"><sup>$</sup><span data-to="20">20</span></p>
               <p class="price__per">per model, fixed upfront</p>
-              <ul class="price__ul"><li>Fine-tuned on your task</li><li>Weights to download</li><li>Hosted API $0.002 per request</li></ul>
+              <ul class="price__ul"><li>Fine-tuned on your task</li><li>Weights to download</li></ul>
               <button type="button" class="btn btn-primary btn-block price__btn" data-choose="pro" aria-describedby="price-fine">Choose Pro</button>
             </section>
             <section class="tile price__tier" data-tier="business">
               <h4 class="price__name">Business</h4>
               <p class="price__sz">Large model</p>
-              <p class="price__pr tnum"><sup>$</sup><span data-to="200">200</span></p>
+              <p class="price__pr tnum"><sup>$</sup><span data-to="50">50</span></p>
               <p class="price__per">per model, fixed upfront</p>
-              <ul class="price__ul"><li>Fine-tuned on your task</li><li>Weights to download</li><li>Hosted API $0.004 per request</li></ul>
+              <ul class="price__ul"><li>Fine-tuned on your task</li><li>Weights to download</li></ul>
               <button type="button" class="btn btn-glass btn-block price__btn" data-choose="business" aria-describedby="price-fine">Choose Business</button>
             </section>
             </div>
             <section class="price__host" id="price-host">
               <h4>+ Hosting on Verda</h4>
-              <p class="price__hpr">Per request, $1 monthly minimum</p>
-              <p class="price__hd">Serverless endpoint with your API key; scales to zero when idle. $0 today: the first invoice comes after 30 days. Billed through CREEM.</p>
-              <label class="switch price__toggle"><input type="checkbox" id="price-hosting"><i></i><span>Add hosting</span></label>
+              <p class="price__hpr">Coming soon</p>
+              <p class="price__hd">A serverless endpoint with your own API key. Until then, every plan includes the trained weights to download.</p>
             </section>
-            <p class="price__fine" id="price-fine">One fixed price per model. Without hosting you pay once through CREEM, before any GPU starts. With hosting the training price is on your first invoice.</p>
+            <p class="price__fine" id="price-fine">One fixed price per model. You pay once through CREEM, before any GPU starts.</p>
           </div>
       </div>
     </section>
@@ -495,11 +477,11 @@
       <div class="faq__head"><h2>Questions</h2></div>
       <div class="faq__list" id="faq-list">
         <details class="faq__item" name="faq"><summary><span>What do I need to start?</span><i class="faq__plus" aria-hidden="true"></i></summary>
-          <div class="faq__card"><p><b>Three answers.</b> Your use case in plain words, your maximum budget, and whether the model runs locally or in the cloud. Optional: requests per day, a monthly inference budget, your own hardware, and training data as JSONL, JSON or CSV.</p></div></details>
+          <div class="faq__card"><p><b>Three answers.</b> Your use case in plain words, your monthly budget, and how much GPU memory you can give the model. Optional: requests per day and training data as JSONL, JSON or CSV.</p></div></details>
         <details class="faq__item" name="faq"><summary><span>Can I change things before I pay?</span><i class="faq__plus" aria-hidden="true"></i></summary>
           <div class="faq__card"><p><b>Yes.</b> The agent first shows sample inputs and outputs for your task. Write what should change and it regenerates them. You pay only after you pick one of three plans.</p></div></details>
         <details class="faq__item" name="faq"><summary><span>How is the price fixed?</span><i class="faq__plus" aria-hidden="true"></i></summary>
-          <div class="faq__card"><p><b>It is the price of your plan.</b> Starter $50, Pro $100 or Business $200 per model. Without hosting you pay that price once through CREEM, before any GPU starts. With hosting you pay $0 today and the price is on your first invoice. If training stops early, the price does not change.</p></div></details>
+          <div class="faq__card"><p><b>It is the price of your plan.</b> Starter $5, Pro $20 or Business $50 per model. You pay that price once through CREEM, before any GPU starts. If training stops early, the price does not change.</p></div></details>
         <details class="faq__item" name="faq"><summary><span>Where does the training data come from?</span><i class="faq__plus" aria-hidden="true"></i></summary>
           <div class="faq__card"><p><b>Your data first.</b> With 50 or more clean examples, we use only yours. Otherwise the agent adds real examples found with Keenable and from public Hugging Face datasets. Synthetic data is the last resort. A provenance bar shows the split.</p></div></details>
         <details class="faq__item" name="faq"><summary><span>Which models can it train?</span><i class="faq__plus" aria-hidden="true"></i></summary>
@@ -507,9 +489,9 @@
         <details class="faq__item" name="faq"><summary><span>What does the supervisor do?</span><i class="faq__plus" aria-hidden="true"></i></summary>
           <div class="faq__card"><p><b>It watches training.</b> Kimi K3.1 Pro on Verda reads the loss and accuracy as training runs. It stops early when the target is reached, retrains with adjusted settings when training goes wrong, and stops near the budget cap, keeping the best checkpoint.</p></div></details>
         <details class="faq__item" name="faq"><summary><span>What do I get at the end?</span><i class="faq__plus" aria-hidden="true"></i></summary>
-          <div class="faq__card"><p><b>Your model, two ways.</b> Download the weights bundle: LoRA adapter, configs, training script, model card and dataset. Or deploy it to Verda and get an OpenAI-compatible endpoint with an API key.</p></div></details>
+          <div class="faq__card"><p><b>Your model, two ways.</b> Download the weights bundle: LoRA adapter, configs, training script, model card and dataset. Hosting it on Verda as an OpenAI-compatible endpoint is coming soon.</p></div></details>
         <details class="faq__item" name="faq"><summary><span>How does hosting work?</span><i class="faq__plus" aria-hidden="true"></i></summary>
-          <div class="faq__card"><p><b>Serverless, billed by request.</b> Hosting runs on Verda and scales to zero when idle. You pay per successful request ($0.001, $0.002 or $0.004 by plan) with a $1 monthly minimum, billed monthly through CREEM after a 30-day start. It is optional: with the weights you can run the model yourself.</p></div></details>
+          <div class="faq__card"><p><b>Coming soon.</b> Hosting will run on Verda as a serverless endpoint with your own API key. Until then, every plan includes the trained weights, so you can run the model on your own hardware.</p></div></details>
       </div>
       <div class="faq__arrows"><button type="button" id="faq-prev" aria-label="Previous question"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" id="faq-next" aria-label="Next question"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 3v10M3.5 8.5L8 13l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
       </div>
