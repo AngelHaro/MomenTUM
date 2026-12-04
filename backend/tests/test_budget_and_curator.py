@@ -22,7 +22,7 @@ from app.pipeline.pricing import compute_fixed_pricing
 from app.schemas import SeedAudit, UsageProfile
 
 
-@pytest.mark.parametrize(("tier", "price"), [("lean", 50), ("balanced", 100), ("max_accuracy", 200)])
+@pytest.mark.parametrize(("tier", "price"), [("lean", 5), ("balanced", 20), ("max_accuracy", 50)])
 def test_training_price_and_projected_margin(tier: str, price: int) -> None:
     cfg = Settings(platform_margin_pct=0.35, creem_fee_pct=0.039, creem_fee_fixed_usd=0.40)
     usage = UsageProfile(requests_per_day=10000, avg_output_tokens=150)
