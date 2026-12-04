@@ -111,6 +111,8 @@ async def creem_webhook(
             # Checkout verification binds the customer and subscription before we accept renewals.
             await orchestrator.verify_checkout_and_mark_paid(session.session_id)
             session = await store.get_session(session.session_id)
+            if session is None or session.subscription_id != obj.get("id"):
+                raise HTTPException(status_code=409, detail="Awaiting hosted checkout confirmation.")
         if session and event_type == "subscription.paid" and await orchestrator.apply_paid_hosting_period(session, obj):
             return {"received": True, "session_id": session.session_id, "status": "subscription_active"}
     if session is None and checkout_id:

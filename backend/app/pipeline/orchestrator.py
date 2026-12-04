@@ -349,6 +349,8 @@ class VerdaForgeOrchestrator:
         if option is None:
             raise ValueError("Selected option not found. Confirm sample I/O first to generate the 3 options.")
 
+        if session.checkout_status == "completed":
+            raise ValueError("This training session has already been purchased.")
         if include_monthly_subscription:
             raise ValueError("Choose hosting separately after training.")
         split_cfg = option.pricing.upfront_split
@@ -357,8 +359,6 @@ class VerdaForgeOrchestrator:
 
         success_url = f"{public_origin.rstrip('/')}/?session_id={session.session_id}&paid=1"
         if delivery_mode is not None:
-            if session.checkout_status == "completed":
-                raise ValueError("This training session has already been purchased.")
             key, mode = await self._creem.ensure_live_api_key(force_test_sandbox=use_test_sandbox)
             sandbox = mode == "test_sandbox"
             definition = hosted_product(option_id) if delivery_mode == "hosted" else training_product(option_id)
