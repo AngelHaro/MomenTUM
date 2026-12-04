@@ -92,33 +92,25 @@ async def creem_webhook(
     event_type = str(event.get("eventType") or event.get("type") or "").lower()
     obj = event.get("object") or event.get("data") or {}
     checkout_id = str(obj.get("id") or obj.get("checkout_id") or "")
-    sub_id = str(obj.get("subscription_id") or (obj.get("subscription", {}) if isinstance(obj.get("subscription"), dict) else {}).get("id") or "")
     metadata = obj.get("metadata") or {}
     session_id = str(metadata.get("session_id") or "")
-    billing_kind = str(metadata.get("billing_kind") or "")
-
-    session = None
-    if session_id:
-        session = await store.get_session(session_id)
+    session = await store.get_session(session_id) if session_id else None
+    if event_type in {"subscription.paid", "subscription.canceled", "subscription.expired"}:
+        product = obj.get("product")
+        product_id = product.get("id") if isinstance(product, dict) else product
+        if session is None and product_id:
+            session = await store.get_session_by_hosting_product(product_id)
+        if (session and product_id == session.subscription_product_id
+                and obj.get("id") == session.subscription_id and event_type != "subscription.paid"):
+            session.subscription_status = "canceled" if event_type == "subscription.canceled" else "expired"
+            await store.save_session(session)
+            return {"received": True, "status": session.subscription_status}
+        if session and event_type == "subscription.paid" and await orchestrator.apply_paid_hosting_period(session, obj):
+            return {"received": True, "session_id": session.session_id, "status": "subscription_active"}
     if session is None and checkout_id:
         session = await store.get_session_by_checkout(checkout_id)
 
     if session is not None:
-        is_sub_event = (
-            event_type in {"subscription.active", "subscription.paid", "subscription.trialing"}
-            or billing_kind == "monthly_hosting"
-            or (checkout_id and checkout_id == session.subscription_checkout_id)
-        )
-        if is_sub_event and event_type in {
-            "checkout.completed",
-            "payment.succeeded",
-            "order.paid",
-            "subscription.active",
-            "subscription.paid",
-            "subscription.trialing",
-        }:
-            await orchestrator.mark_subscription_active(session, subscription_id=sub_id or checkout_id or None)
-            return {"received": True, "session_id": session.session_id, "status": "subscription_active"}
         if event_type in {"checkout.completed", "payment.succeeded", "order.paid"} and session.checkout_id and checkout_id == session.checkout_id:
             await orchestrator.mark_session_paid(session)
             return {"received": True, "session_id": session.session_id, "status": "paid"}

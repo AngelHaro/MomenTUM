@@ -594,6 +594,10 @@
 
   async function deployToVerda() {
     if (!state.run) return;
+    if (state.session?.subscription_status !== "active") {
+      location.assign("/?session_id=" + encodeURIComponent(state.run.session_id));
+      return;
+    }
     const btn = $("btn-deploy-verda");
     btn.disabled = true;
     btn.textContent = "Deploying Live on Verda...";

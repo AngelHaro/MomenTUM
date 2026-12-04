@@ -237,6 +237,8 @@ class PlanningSession(BaseModel):
     subscription_product_id: str | None = None
     subscription_id: str | None = None
     subscription_status: Literal["none", "pending", "active", "canceled", "expired"] = "none"
+    subscription_creem_mode: str | None = None
+    subscription_request_limit: int | None = None
     subscription_monthly_usd: float = 0.0
     subscription_split_id: str | None = None
     run_id: str | None = None

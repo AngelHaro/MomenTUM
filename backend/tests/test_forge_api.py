@@ -6,6 +6,7 @@ import asyncio
 import hmac
 import io
 import json
+import time
 import zipfile
 from pathlib import Path
 
@@ -320,6 +321,9 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path, scenario: s
                 assert any(n.endswith("adapter_model.safetensors") for n in zf.namelist())
 
             # 9. Managed One-Click Deploy to Verda + Bearer-authenticated Live Container Forwarding
+            assert (await client.post(f"/api/v1/runs/{run_id}/deploy", json={})).status_code == 428
+            now = int(time.time())
+            await app.state.store.save_hosting_period(sid, now - 60, now + 3600, 1)
             if scenario == "provider_failure":
                 create = respx.post("https://api.verda.com/v1/container-deployments").respond(503)
                 failed = await client.post(f"/api/v1/runs/{run_id}/deploy", json={})
@@ -357,10 +361,19 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path, scenario: s
             )
             assert unauth.status_code == 401
 
-            live_inf = await client.post(
-                f"/api/v1/deployments/{dep_id}/v1/chat/completions",
-                headers={"Authorization": f"Bearer {dep['api_key']}"},
-                json={"messages": [{"role": "user", "content": "Unauthorized token alert"}]},
-            )
-            assert live_inf.status_code == 200
-            assert live_inf.json()["id"] == "chatcmpl-verda-live"
+            path = f"/api/v1/deployments/{dep_id}/v1/chat/completions"
+            kwargs = {"headers": {"Authorization": f"Bearer {dep['api_key']}"},
+                      "json": {"messages": [{"role": "user", "content": "Classify ticket"}]}}
+            route = respx.post("https://containers.verda.com/vf-saas-triage/v1/chat/completions")
+            route.respond(503)
+            assert (await client.post(path, **kwargs)).status_code == 503
+            route.respond(200, json={"id": "chatcmpl-verda-live"})
+            responses = await asyncio.gather(client.post(path, **kwargs), client.post(path, **kwargs))
+            assert sorted(r.status_code for r in responses) == [200, 429]
+            assert route.call_count == 2  # Failed inference and one successful request.
+            await app.state.store.save_hosting_period(sid, now - 60, now + 3600, 1)
+            assert (await client.post(path, **kwargs)).status_code == 429
+            # A new paid period starts with a fresh allowance.
+            await app.state.store.save_hosting_period(sid, now, now + 30 * 86400, 1)
+            assert (await client.post(path, **kwargs)).status_code == 200
+            assert (await client.post(path, **kwargs)).status_code == 429

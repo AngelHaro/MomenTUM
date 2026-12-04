@@ -128,6 +128,7 @@ class VerdaForgeOrchestrator:
         # Persistent Warm Verda GPU Worker state (reused across retrains & runs without reinstalling CUDA/PyTorch)
         self._warm_worker: WarmWorkerState | None = None
         self._worker_lock = asyncio.Lock()
+        self._hosting_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
         self._start_lock = asyncio.Lock()
         self._callback_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
         self._reaper_task: asyncio.Task[None] | None = None
@@ -348,7 +349,7 @@ class VerdaForgeOrchestrator:
             raise ValueError("Selected option not found. Confirm sample I/O first to generate the 3 options.")
 
         if include_monthly_subscription:
-            raise ValueError("Monthly hosting checkout retired. Select training only and activate hosting after training.")
+            raise ValueError("Choose hosting separately after training.")
         split_cfg = option.pricing.upfront_split
         verda_pct = split_cfg.verda_pct if split_cfg else 50
         boat_pct = split_cfg.boat_pct if split_cfg else 8
@@ -384,6 +385,87 @@ class VerdaForgeOrchestrator:
 
         return session
 
+    async def create_session_subscription_checkout(self, *, session_id: str, public_origin: str,
+                                                   option_id: str | None = None,
+                                                   customer_email: str | None = None) -> PlanningSession:
+        async with self._hosting_locks.setdefault(session_id, asyncio.Lock()):
+            return await self._create_hosting_checkout(session_id=session_id, public_origin=public_origin,
+                                                       option_id=option_id, customer_email=customer_email)
+
+    async def _create_hosting_checkout(
+        self,
+        *,
+        session_id: str,
+        public_origin: str,
+        option_id: str | None = None,
+        customer_email: str | None = None,
+    ) -> PlanningSession:
+        """Create a recurring monthly CREEM subscription checkout (Boat + Verda + Us split) for managed hosting."""
+        session = await self._store.get_session(session_id)
+        if session is None:
+            raise ValueError(f"Session {session_id} not found.")
+        if session.checkout_status != "completed":
+            raise ValueError("Complete the training checkout before subscribing to hosting.")
+        if option_id and option_id != session.selected_option_id:
+            raise ValueError("Hosting must use the purchased training plan.")
+        run = await self._store.get_run(session.run_id) if session.run_id else None
+        if not (run and run.status == "completed" and run.artifact_ready and run.sfs_synced
+                and self._settings.verda_sfs_volume_id and self._verda.configured
+                and self._settings.verda_inference_api_key):
+            raise ValueError("Hosting checkout requires a deployable trained model and configured Verda hosting.")
+        if await self._store.has_hosting_period(session_id):
+            session.subscription_status = "active"
+            return session
+        if session.subscription_status == "active":
+            session = await self.verify_subscription_and_mark_active(session_id)
+        if session.subscription_status in {"pending", "active"}:
+            return session
+        option = next(o for o in session.options if o.option_id == session.selected_option_id)
+        if not self._settings.creem_test_mode and not self._settings.creem_api_key:
+            raise ValueError("Configure live Creem billing before enabling hosted models.")
+        use_test_sandbox = self._settings.creem_test_mode and not self._settings.creem_api_key
+
+        monthly_usd = option.pricing.monthly_subscription_price_usd or max(
+            5.0, round(option.pricing.estimated_monthly_inference_usd * 1.45, 2)
+        )
+        msplit = option.pricing.monthly_split
+        verda_pct = msplit.verda_pct if msplit else 55
+        boat_pct = msplit.boat_pct if msplit else 12
+
+        success_url = f"{public_origin.rstrip('/')}/?session_id={session.session_id}&sub_paid=1"
+        sub_chk = await self._creem.create_monthly_subscription_checkout(
+            title=f"VerdaForge Hosting: {session.task_spec.title} ({option.label})",
+            description=(
+                f"Monthly managed vLLM Serverless Container on Verda ({option.serving_gpu}) + Boat API gateway. "
+                f"Auto-split to Verda, Boat, and VerdaForge."
+            ),
+            monthly_amount_usd=monthly_usd,
+            success_url=success_url,
+            customer_email=customer_email,
+            metadata={
+                "session_id": session.session_id,
+                "option_id": option.option_id,
+                "billing_kind": "monthly_hosting",
+            },
+            use_test_sandbox=use_test_sandbox,
+            verda_split_pct=verda_pct,
+            boat_split_pct=boat_pct,
+        )
+
+        session.subscription_request_limit = session.request.usage.requests_per_day * 30 * 120 // 100
+        session.subscription_checkout_id = sub_chk["checkout_id"]
+        session.subscription_checkout_url = sub_chk["checkout_url"]
+        session.subscription_product_id = sub_chk["product_id"]
+        session.subscription_status = "pending"
+        session.subscription_monthly_usd = sub_chk["monthly_amount_usd"]
+        session.subscription_split_id = sub_chk.get("split_id")
+        session.subscription_creem_mode = sub_chk["creem_mode"]
+        if msplit and sub_chk.get("split_id"):
+            msplit.creem_split_id = sub_chk["split_id"]
+        session.updated_at = utc_now_iso()
+        await self._store.save_session(session)
+        return session
+
     async def verify_checkout_and_mark_paid(self, session_id: str) -> PlanningSession:
         """Query live CREEM Checkout API to verify payment completion."""
         session = await self._store.get_session(session_id)
@@ -413,21 +495,29 @@ class VerdaForgeOrchestrator:
         session = await self._store.get_session(session_id)
         if session is None:
             raise ValueError(f"Session {session_id} not found.")
-        if session.subscription_status == "active":
+        if await self._store.has_hosting_period(session_id):
+            session.subscription_status = "active"
             return session
         if not session.subscription_checkout_id:
             raise ValueError("No monthly subscription checkout has been created for this session.")
 
-        use_sandbox = session.creem_mode == "test_sandbox"
+        use_sandbox = (session.subscription_creem_mode or session.creem_mode) == "test_sandbox"
         api_key, _ = await self._creem.ensure_live_api_key(force_test_sandbox=use_sandbox)
         data = await self._creem.get_checkout(
             session.subscription_checkout_id, api_key=api_key, use_test_sandbox=use_sandbox
         )
         remote_status = str(data.get("status") or "").lower()
         sub_obj = data.get("subscription")
-        sub_id = str(sub_obj.get("id") if isinstance(sub_obj, dict) else (sub_obj or "")) or None
-        if remote_status in {"completed", "paid", "succeeded", "active", "trialing"}:
-            await self.mark_subscription_active(session, subscription_id=sub_id)
+        sub_id = sub_obj.get("id") if isinstance(sub_obj, dict) else sub_obj
+        if remote_status in {"completed", "paid", "succeeded"} and sub_id:
+            subscription = await self._creem.get_subscription(
+                str(sub_id), api_key=api_key, use_test_sandbox=use_sandbox
+            )
+            if subscription.get("status") in {"active", "scheduled_cancel"}:
+                await self.apply_paid_hosting_period(session, subscription)
+            elif subscription.get("status") in {"canceled", "expired"}:
+                session.subscription_status = "canceled"
+                await self._store.save_session(session)
         elif remote_status in {"expired", "canceled", "cancelled"}:
             session.subscription_status = "expired"
             session.updated_at = utc_now_iso()
@@ -467,6 +557,21 @@ class VerdaForgeOrchestrator:
             )
             await self._store.save_ledger_entry(ledger)
         return session
+
+    async def apply_paid_hosting_period(self, session: PlanningSession, subscription: dict) -> bool:
+        product = subscription.get("product")
+        product_id = product.get("id") if isinstance(product, dict) else product
+        if not product_id or product_id != session.subscription_product_id:
+            return False
+        start = datetime.fromisoformat(subscription["current_period_start_date"])
+        end = datetime.fromisoformat(subscription["current_period_end_date"])
+        if not start.tzinfo or not end.tzinfo or end <= start:
+            raise ValueError("Invalid Creem billing period.")
+        limit = session.subscription_request_limit or session.request.usage.requests_per_day * 30 * 120 // 100
+        await self._store.save_hosting_period(session.session_id, int(start.timestamp()), int(end.timestamp()), limit)
+        if start <= datetime.now(UTC) < end:
+            await self.mark_subscription_active(session, subscription_id=subscription["id"])
+        return True
 
     async def mark_subscription_active(
         self, session: PlanningSession, *, subscription_id: str | None = None
@@ -1294,6 +1399,12 @@ class VerdaForgeOrchestrator:
         if not self._verda.configured:
             raise RuntimeError("VERDA_CLIENT_ID and VERDA_CLIENT_SECRET are required for live Verda deployment.")
 
+        if not await self._store.has_hosting_period(run.session_id):
+            session = await self._store.get_session(run.session_id)
+            if session and session.subscription_status == "active" and session.subscription_checkout_id:
+                await self.verify_subscription_and_mark_active(run.session_id)
+        if not await self._store.has_hosting_period(run.session_id):
+            raise RuntimeError("An active, paid monthly hosting subscription is required.")
         if run.deployment:
             return run.deployment
         if not (run.status == "completed" and run.artifact_ready and run.sfs_synced and self._settings.verda_sfs_volume_id):
@@ -1390,7 +1501,12 @@ class VerdaForgeOrchestrator:
             "max_tokens": req.max_tokens,
             "stream": False,
         }
-        return await self._verda.forward_inference(
-            container_chat_url=f"{deployment.verda_container_url.rstrip('/')}/v1/chat/completions",
-            payload=payload,
-        )
+        session_id, period_start = await self._store.reserve_hosting_request(deployment.run_id)
+        try:
+            return await self._verda.forward_inference(
+                container_chat_url=f"{deployment.verda_container_url.rstrip('/')}/v1/chat/completions",
+                payload=payload,
+            )
+        except (Exception, asyncio.CancelledError):
+            await self._store.refund_hosting_request(session_id, period_start)
+            raise

@@ -76,6 +76,20 @@ async def _watch_run_to_completion(
         sse_task.cancel()
 
 
+async def wait_for_sandbox_payment(client, base, session, *, hosting=False):
+    key = "subscription_checkout_url" if hosting else "checkout_url"
+    print(f"   Complete the test checkout in your browser: {session[key]}", flush=True)
+    endpoint = "subscribe/status" if hosting else "checkout/status"
+    field, expected = ("subscription_status", "active") if hosting else ("checkout_status", "completed")
+    for _ in range(120):
+        response = await client.get(f"{base}/api/v1/sessions/{session['session_id']}/{endpoint}")
+        response.raise_for_status()
+        if response.json()[field] == expected:
+            return response.json()
+        await asyncio.sleep(5)
+    raise TimeoutError("Timed out waiting for verified Creem test payment.")
+
+
 async def run_suite(base_url: str, *, release_gpu_at_end: bool = False) -> None:
     base = base_url.rstrip("/")
     results: dict[str, object] = {}
@@ -90,6 +104,7 @@ async def run_suite(base_url: str, *, release_gpu_at_end: bool = False) -> None:
         assert ".pending-bar" in css
 
         st = (await client.get(f"{base}/api/v1/status")).json()
+        assert st["creem_mode"] == "test", "Run this suite on a Creem test-mode deployment."
         assert st["branch"] in {"main", "Neon-v2"}
         assert st["verda_cuda_image"].startswith("24.04")
         print(f"   PASS: UI assets & status verified (image={st['verda_cuda_image']}, balance=${st['verda_balance_usd']})", flush=True)
@@ -142,35 +157,18 @@ async def run_suite(base_url: str, *, release_gpu_at_end: bool = False) -> None:
             json={
                 "option_id": "lean",
                 "use_test_sandbox": True,
-                "include_monthly_subscription": True,
             },
         )
         chk_resp.raise_for_status()
         sess = chk_resp.json()
         assert sess["checkout_id"] and sess["checkout_url"]
-        assert sess["subscription_checkout_id"] and sess["subscription_checkout_url"]
-        assert sess["creem_split_id"], f"Expected live CREEM split_id, got {sess.get('creem_split_id')}"
-        assert sess["subscription_split_id"], "Expected live CREEM monthly subscription split_id"
-
-        # Confirm both training payment & monthly subscription in test sandbox
-        paid_sess = (await client.post(f"{base}/api/v1/sessions/{sid}/sandbox-confirm?kind=training", json={})).json()
-        assert paid_sess["checkout_status"] == "completed"
-        sub_sess = (
-            await client.post(f"{base}/api/v1/sessions/{sid}/sandbox-confirm?kind=subscription", json={})
-        ).json()
-        assert sub_sess["subscription_status"] == "active"
-
+        assert sess["creem_split_id"]
+        await wait_for_sandbox_payment(client, base, sess)
         ledger = (await client.get(f"{base}/api/v1/billing/ledger")).json()["summary"]
         assert ledger["payout_verda_account_usd"] > 0
         assert ledger["payout_boat_account_usd"] > 0
         assert ledger["payout_us_account_usd"] > 0
-        assert ledger["monthly_mrr_usd"] > 0
-        print(
-            f"   PASS: CREEM splits ({sess['creem_split_id']}, {sess['subscription_split_id']}) & MRR=${ledger['monthly_mrr_usd']}/mo "
-            f"(Verda=${ledger['payout_verda_account_usd']}, Boat=${ledger['payout_boat_account_usd']}, Us=${ledger['payout_us_account_usd']})",
-            flush=True,
-        )
-        results["creem_splits_and_monthly"] = "pass"
+        results["training_checkout_and_split"] = "pass"
 
         print("=== [4/6] Live Verda GPU QLoRA Training Run #1 + SSE Progress + Download ZIP ===", flush=True)
         r1_start = await client.post(f"{base}/api/v1/sessions/{sid}/start", json={})
@@ -191,6 +189,14 @@ async def run_suite(base_url: str, *, release_gpu_at_end: bool = False) -> None:
         results["training_and_download"] = "pass"
 
         print("=== [5/6] Push Model to Live Verda Serverless Containers & Return API/Link ===", flush=True)
+        monthly = await client.post(f"{base}/api/v1/sessions/{sid}/subscribe", json={})
+        monthly.raise_for_status()
+        hosting = monthly.json()
+        assert hosting["subscription_split_id"] and hosting["subscription_request_limit"] == 3000 * 36
+        await wait_for_sandbox_payment(client, base, hosting, hosting=True)
+        ledger = (await client.get(f"{base}/api/v1/billing/ledger")).json()["summary"]
+        assert ledger["monthly_mrr_usd"] > 0
+        results["monthly_hosting"] = "pass"
         dep_resp = await client.post(
             f"{base}/api/v1/runs/{run1_id}/deploy",
             json={"min_replicas": 0, "max_replicas": 1, "is_spot": True},
@@ -222,8 +228,9 @@ async def run_suite(base_url: str, *, release_gpu_at_end: bool = False) -> None:
         ).json()
         sid2 = s2["session_id"]
         await client.post(f"{base}/api/v1/sessions/{sid2}/confirm-io", json={})
-        await client.post(f"{base}/api/v1/sessions/{sid2}/checkout", json={"option_id": "lean", "use_test_sandbox": True})
-        await client.post(f"{base}/api/v1/sessions/{sid2}/sandbox-confirm?kind=training", json={})
+        checkout2 = await client.post(f"{base}/api/v1/sessions/{sid2}/checkout", json={"option_id": "lean", "use_test_sandbox": True})
+        checkout2.raise_for_status()
+        await wait_for_sandbox_payment(client, base, checkout2.json())
         r2_start = (await client.post(f"{base}/api/v1/sessions/{sid2}/start", json={})).json()
         run2, _ = await _watch_run_to_completion(client, base, r2_start["run_id"])
         reuse_elapsed = round(time.monotonic() - t_reuse, 1)

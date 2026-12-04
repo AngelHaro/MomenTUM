@@ -88,7 +88,6 @@
           <h1 id="payment-title" tabindex="-1">Choose a plan.</h1>
           <div class="checkout-toggles">
             <label class="checkbox-row"><input id="sandbox" type="checkbox" checked> Use Creem test checkout</label>
-            <label class="checkbox-row"><input id="include-monthly" type="checkbox"> Include monthly managed hosting subscription</label>
           </div>
           <div class="tiers" id="tiers" role="group" aria-label="Payment tiers"></div>
           <footer class="actions">
@@ -143,7 +142,7 @@
         <div id="delivery-panel" class="delivery-panel" hidden>
           <div class="delivery-actions">
             <a class="secondary" id="download-model" download>Download model (.zip)</a>
-            <button type="button" class="primary" id="deploy-verda" data-loading="Pushing to Verda…">Push to Verda &amp; get API <span aria-hidden="true">→</span></button>
+            <button type="button" class="primary" id="deploy-verda" data-loading="Opening hosting…">Host on Verda <span aria-hidden="true">→</span></button>
           </div>
 
           <div id="deployment-card" class="deployment-card" hidden>
@@ -163,7 +162,6 @@
             </div>
             <div class="kv-row">
               <span>Verda Container</span>
-              <a id="deploy-verda-link" target="_blank" rel="noopener noreferrer"></a>
               <a id="deploy-console-link" class="small-link" target="_blank" rel="noopener noreferrer">Console ↗</a>
             </div>
             <pre class="curl-box"><code id="deploy-curl"></code></pre>
@@ -176,7 +174,6 @@
             </div>
             <p id="monthly-split-note" class="subtle-line"></p>
             <div class="checkout-links">
-              <button type="button" class="secondary" id="start-monthly-btn" data-loading="Creating monthly plan…">Subscribe monthly</button>
               <a class="secondary" id="step4-sub-link" target="_blank" rel="noopener noreferrer" hidden>Open monthly checkout ↗</a>
               <button type="button" class="text-button" id="step4-sub-verify" data-loading="Verifying…" hidden>Verify subscription</button>
               <button type="button" class="text-button" id="step4-sub-sandbox" data-loading="Activating…" hidden>Activate test subscription</button>

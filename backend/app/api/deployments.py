@@ -7,10 +7,11 @@ from typing import Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 
 from app.api.deps import get_orchestrator, get_store, get_verda_cloud
+from app.clients.creem import CreemError
 from app.clients.verda_cloud import VerdaCloudClient, VerdaCloudError
 from app.pipeline.orchestrator import VerdaForgeOrchestrator
 from app.schemas import ChatCompletionRequest, DeployRequest, VerdaDeployment
-from app.storage import RunStore
+from app.storage import HostingAccessError, RunStore
 
 router = APIRouter(tags=["deployments"])
 
@@ -37,7 +38,7 @@ async def deploy_run_on_verda(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=428, detail=str(exc)) from exc
-    except VerdaCloudError as exc:
+    except (CreemError, VerdaCloudError) as exc:
         raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
 
 
@@ -129,5 +130,7 @@ async def deployed_chat_completions(
 
     try:
         return await orchestrator.infer_deployed_model(deployment=dep, req=payload)
+    except HostingAccessError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     except VerdaCloudError as exc:
         raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc

@@ -49,6 +49,9 @@ async def get_session(
     sess = await store.get_session(session_id)
     if sess is None:
         raise HTTPException(status_code=404, detail=f"Session {session_id!r} not found.")
+    if sess.subscription_status in {"canceled", "expired"} and await store.has_hosting_period(session_id):
+        # A cancellation leaves the already paid billing period usable.
+        sess.subscription_status = "active"
     return sess
 
 
@@ -129,7 +132,18 @@ async def create_monthly_subscription_checkout(
     request: Request,
     orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
 ) -> PlanningSession:
-    raise HTTPException(status_code=410, detail="Monthly hosting checkout retired. Activate hosting on the completed run.")
+    """Create a recurring monthly CREEM subscription checkout (auto-split across Verda, Boat, and VerdaForge)."""
+    try:
+        return await orchestrator.create_session_subscription_checkout(
+            session_id=session_id,
+            public_origin=_public_origin(request),
+            option_id=payload.option_id,
+            customer_email=payload.customer_email,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except CreemError as exc:
+        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
 
 
 @router.get("/{session_id}/subscribe/status", response_model=PlanningSession)
@@ -157,7 +171,8 @@ async def confirm_test_sandbox_payment(
     session = await store.get_session(session_id)
     if session is None:
         raise HTTPException(status_code=404, detail=f"Session {session_id!r} not found.")
-    if session.creem_mode != "test_sandbox":
+    mode = session.subscription_creem_mode if kind == "subscription" else session.creem_mode
+    if mode != "test_sandbox":
         raise HTTPException(
             status_code=403,
             detail="Sandbox confirmation is only permitted when creem_mode is 'test_sandbox'.",

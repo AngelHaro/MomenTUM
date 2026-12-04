@@ -16,6 +16,12 @@ from app.schemas import (
 )
 
 
+class HostingAccessError(Exception):
+    def __init__(self, message: str, status_code: int):
+        super().__init__(message)
+        self.status_code = status_code
+
+
 class RunStore:
     """Stores sessions, fine-tuning runs, Verda deployments, and internal P&L billing entries."""
 
@@ -92,6 +98,10 @@ class RunStore:
             await db.execute("""CREATE TABLE IF NOT EXISTS hosting_usage (
                 provider_line_id TEXT PRIMARY KEY, deployment_id TEXT NOT NULL, replica_minutes INTEGER NOT NULL,
                 invoice_cents INTEGER NOT NULL, payload_json TEXT NOT NULL)""")
+            await db.execute("""CREATE TABLE IF NOT EXISTS hosting_periods (
+                session_id TEXT NOT NULL, starts INTEGER NOT NULL, ends INTEGER NOT NULL,
+                request_limit INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (session_id, starts))""")
             await db.commit()
 
     # ------------------------------------------------------------------
@@ -312,6 +322,52 @@ class RunStore:
         ):
             row = await cur.fetchone()
             return VerdaDeployment.model_validate_json(row[0]) if row else None
+
+    async def get_session_by_hosting_product(self, product_id: str) -> PlanningSession | None:
+        async with aiosqlite.connect(self._db_path) as db:
+            async with db.execute(
+                "SELECT payload_json FROM sessions WHERE json_extract(payload_json, '$.subscription_product_id')=?",
+                (product_id,),
+            ) as cur:
+                row = await cur.fetchone()
+        return PlanningSession.model_validate_json(row[0]) if row else None
+
+    async def save_hosting_period(self, sid: str, starts: int, ends: int, limit: int) -> None:
+        async with aiosqlite.connect(self._db_path) as db:
+            await db.execute("INSERT INTO hosting_periods(session_id, starts, ends, request_limit) "
+                             "VALUES (?, ?, ?, ?) ON CONFLICT(session_id, starts) DO NOTHING",
+                             (sid, starts, ends, limit))
+            await db.commit()
+
+    async def has_hosting_period(self, sid: str) -> bool:
+        async with aiosqlite.connect(self._db_path) as db:
+            async with db.execute("SELECT 1 FROM hosting_periods WHERE session_id=? "
+                                  "AND starts <= unixepoch() AND ends > unixepoch()", (sid,)) as cur:
+                return bool(await cur.fetchone())
+
+    async def reserve_hosting_request(self, run_id: str) -> tuple[str, int]:
+        async with aiosqlite.connect(self._db_path) as db:
+            await db.execute("BEGIN IMMEDIATE")
+            async with db.execute(
+                "SELECT p.session_id, starts, used, request_limit FROM hosting_periods p "
+                "JOIN runs r ON r.session_id=p.session_id WHERE r.run_id=? AND starts<=unixepoch() "
+                "AND ends>unixepoch() ORDER BY starts DESC LIMIT 1", (run_id,)
+            ) as cur:
+                period = await cur.fetchone()
+            if period is None:
+                raise HostingAccessError("Monthly hosting payment required.", 402)
+            sid, starts, used, limit = period
+            if used >= limit:
+                raise HostingAccessError("Request limit reached for this billing period.", 429)
+            await db.execute("UPDATE hosting_periods SET used=used+1 WHERE session_id=? AND starts=?", (sid, starts))
+            await db.commit()
+            return sid, starts
+
+    async def refund_hosting_request(self, sid: str, starts: int) -> None:
+        async with aiosqlite.connect(self._db_path) as db:
+            await db.execute("UPDATE hosting_periods SET used=used-1 WHERE session_id=? AND starts=? AND used>0",
+                             (sid, starts))
+            await db.commit()
 
     async def hosting_usage(self, dep_id: str) -> dict:
         async with aiosqlite.connect(self._db_path) as db:

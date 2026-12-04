@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import asyncio
 import io
+import hmac
+import json
+from datetime import UTC, datetime, timedelta
 import zipfile
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -20,6 +23,7 @@ import respx
 from app.clients.verda_cloud import VERDA_GPU_CATALOG, VerdaCloudClient
 from app.config import Settings
 from app.main import create_app
+from app.schemas import FineTuneRun, ProgressUpdate
 
 
 @pytest.mark.parametrize("allow_gpu_fallback", [True, False])
@@ -387,6 +391,8 @@ async def test_creem_three_account_splits_and_monthly_recurring_subscription(tmp
     )
 
     cfg = Settings(
+        verda_sfs_volume_id="volume", verda_client_id="client", verda_client_secret="fixture",
+        verda_inference_api_key="fixture", creem_test_mode=True, creem_api_key="", creem_webhook_secret="fixture-secret",
         database_path=str(tmp_path / "splits.db"),
         runs_dir=str(tmp_path / "runs"),
         llm_provider="heuristic",
@@ -426,8 +432,38 @@ async def test_creem_three_account_splits_and_monthly_recurring_subscription(tmp
             assert bundled.status_code == 400
             assert not prod_route.called and not split_route.called
             monthly = await client.post(f"/api/v1/sessions/{sid}/subscribe", json={})
-            assert monthly.status_code == 410
+            assert monthly.status_code == 400
             checkout = await client.post(f"/api/v1/sessions/{sid}/checkout", json={"option_id":opt["option_id"], "use_test_sandbox":True})
             assert checkout.json()["creem_split_id"] == "split_onetime_vbu"
             assert checkout.json()["subscription_checkout_id"] is None
             assert prod_route.call_count == split_route.call_count == 1
+            session = await app.state.store.get_session(sid)
+            await app.state.orchestrator.mark_session_paid(session)
+            path = f"/api/v1/sessions/{sid}/subscribe"
+            assert (await client.post(path, json={})).status_code == 400
+            session.run_id = "run_hosting"
+            run = FineTuneRun(run_id=session.run_id, session_id=sid, worker_token="fixture",
+                              task_spec=session.task_spec, selected_option=session.options[0],
+                              sfs_output_dir="/mnt/one/test", status="completed", artifact_ready=True,
+                              sfs_synced=True, progress=ProgressUpdate(stage="completed", status_text="Done",
+                                                                      progress_pct=100, eta_seconds=0))
+            await app.state.store.save_run(run)
+            await app.state.store.save_session(session)
+            first, retry = await asyncio.gather(client.post(path, json={}), client.post(path, json={}))
+            assert first.json()["subscription_checkout_id"] == retry.json()["subscription_checkout_id"] == "chk_sub_1"
+            assert first.json()["subscription_request_limit"] == sess["request"]["usage"]["requests_per_day"] * 36
+            product = json.loads(prod_route.calls.last.request.content)
+            assert product["billing_period"] == "every-month"
+            assert product["price"] == round(opt["pricing"]["monthly_subscription_price_usd"] * 100)
+            assert prod_route.call_count == 2
+
+            now = datetime.now(UTC)
+            event = {"eventType": "subscription.paid", "object": {"id": "sub_1", "product": "prod_monthly_1",
+                     "current_period_start_date": (now - timedelta(days=1)).isoformat(),
+                     "current_period_end_date": (now + timedelta(days=29)).isoformat()}}
+            body = json.dumps(event).encode()
+            headers = {"creem-signature": hmac.digest(b"fixture-secret", body, "sha256").hex()}
+            for _ in range(2):
+                response = await client.post("/api/v1/billing/webhook", content=body, headers=headers)
+                assert response.json()["status"] == "subscription_active"
+            assert await app.state.store.has_hosting_period(sid)
