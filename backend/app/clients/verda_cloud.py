@@ -229,6 +229,7 @@ def build_vllm_deployment_payload(
     sfs_volume_id: str | None = None,
     sfs_mount_path: str = "/mnt/one",
     lora_module_spec: str | None = None,
+    lora_rank: int = 16,
     hf_token_secret: str | None = None,
     base_revision: str | None = None,
 ) -> dict[str, Any]:
@@ -248,7 +249,7 @@ def build_vllm_deployment_payload(
     if base_revision:
         cmd.extend(["--revision", base_revision])
     if lora_module_spec:
-        cmd.extend(["--enable-lora", "--lora-modules", lora_module_spec])
+        cmd.extend(["--enable-lora", "--max-lora-rank", str(lora_rank), "--lora-modules", lora_module_spec])
 
     env_vars: list[dict[str, str]] = [
         {
@@ -719,6 +720,28 @@ class VerdaCloudClient:
     async def delete_container_deployment(self, deployment_name: str) -> dict[str, Any]:
         """DELETE /v1/container-deployments/{deployment_name}."""
         return await self._request("DELETE", f"/container-deployments/{deployment_name}")
+
+    async def verify_hosted_adapter(self, base_url: str, model_name: str) -> bool:
+        """Wake a replica and verify both adapter registration and an actual completion."""
+        headers = {"Authorization": f"Bearer {self._settings.verda_inference_api_key}"}
+        try:
+            response = await self._http.get(base_url.rstrip("/") + "/v1/models", headers=headers)
+            if response.status_code in {404, 408, 429, 502, 503, 504}:
+                return False
+            response.raise_for_status()
+            if not any(model.get("id") == model_name for model in response.json().get("data", [])):
+                raise VerdaCloudError(f"The container did not list the trained adapter {model_name}.")
+            chat = await self.forward_inference(container_chat_url=base_url.rstrip("/") + "/v1/chat/completions",
+                payload={"model": model_name, "messages": [{"role": "user", "content": "Hello"}],
+                         "max_tokens": 8, "temperature": 0})
+            choices = chat.get("choices") or []
+            if chat.get("model") != model_name or not choices or not choices[0].get("message", {}).get("content"):
+                raise VerdaCloudError("The hosted adapter did not return a chat completion.")
+            return True
+        except httpx.TimeoutException:
+            return False
+        except httpx.HTTPError as exc:
+            raise VerdaCloudError(f"Unable to verify hosted adapter: {exc}") from exc
 
     async def forward_inference(
         self,

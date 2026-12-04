@@ -234,6 +234,15 @@ class RunStore:
                                          "VALUES (?, ?, ?)", (event["event_id"], session.creem_mode, json.dumps(event)))
             await db.commit()
 
+    async def latest_curated_run(self, session_id: str) -> FineTuneRun | None:
+        async with aiosqlite.connect(self._db_path) as db:
+            async with db.execute(
+                "SELECT payload_json FROM runs WHERE session_id=? AND json_type(payload_json, '$.dataset')='object' "
+                "ORDER BY created_at DESC LIMIT 1", (session_id,)
+            ) as cursor:
+                row = await cursor.fetchone()
+        return FineTuneRun.model_validate_json(row[0]) if row else None
+
     async def get_run(self, run_id: str) -> FineTuneRun | None:
         async with (
             aiosqlite.connect(self._db_path) as db,

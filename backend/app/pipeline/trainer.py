@@ -778,6 +778,18 @@ class ArtifactPackager:
         val_path.write_text(_to_jsonl([s for s in samples if s.split == "val"]), encoding="utf-8")
         return train_path, val_path
 
+    def load_curated_samples(self, run: FineTuneRun) -> list[DatasetSample]:
+        samples = []
+        for split in ("train", "val"):
+            path = self.get_dataset_path(run.run_id, split)
+            if path is None:
+                return []
+            for line in path.read_text(encoding="utf-8").splitlines():
+                row = json.loads(line)
+                messages = {m["role"]: m["content"] for m in row["messages"]}
+                samples.append(DatasetSample(**messages, **row["metadata"], split=split))
+        return samples
+
     def get_dataset_path(self, run_id: str, split: str = "train") -> Path | None:
         name = "val.jsonl" if split == "val" else "train.jsonl"
         p = self._runs_dir / run_id / "dataset" / name

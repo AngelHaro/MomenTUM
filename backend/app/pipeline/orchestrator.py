@@ -28,7 +28,7 @@ from app.clients.verda_cloud import (
     build_vllm_deployment_payload,
 )
 from app.config import Settings
-from app.pipeline.curator import DataCurator
+from app.pipeline.curator import DataCurator, _confirmed_format
 from app.pipeline.planner_agent import KimiPlannerAgent
 from app.pipeline.prompts import KIMI_EARLY_STOP_SUPERVISOR_SYSTEM
 from app.pipeline.trainer import (
@@ -707,7 +707,8 @@ class VerdaForgeOrchestrator:
             if existing is not None and not (
                 existing.run_id == retry_failed_run and existing.status == "failed"
                 and ((existing.dataset is None and not existing.attempts and not existing.total_accrued_verda_usd)
-                     or "Shared storage is unavailable" in (existing.error_message or ""))
+                     or any(message in (existing.error_message or "") for message in
+                            ("Shared storage is unavailable", "Shared storage preflight failed")))
             ):
                 return existing
 
@@ -794,15 +795,23 @@ class VerdaForgeOrchestrator:
                 await self._store.save_run(run)
                 await self._broadcast(run_id, "progress", update.model_dump())
 
-            samples, ds_summary = await self.curator.curate_strict_real(
-                task_spec=run.task_spec,
-                confirmed_io=session.sample_io_pairs,
-                seed_data=session.request.seed_data,
-                seed_format=session.request.seed_data_format,
-                target_samples=option.target_dataset_examples,
-                session_id=session.session_id,
-                on_progress=_on_cur_progress,
-            )
+            prior = await self._store.latest_curated_run(session.session_id)
+            cached = []
+            if prior and prior.task_spec == run.task_spec and prior.selected_option == option:
+                cached = self.packager.load_curated_samples(prior)
+            accepts = _confirmed_format(run.task_spec, session.sample_io_pairs)
+            if prior and cached and len(cached) == prior.dataset.total_samples and all(map(accepts, cached)):
+                samples, ds_summary = cached, prior.dataset
+            else:
+                samples, ds_summary = await self.curator.curate_strict_real(
+                    task_spec=run.task_spec,
+                    confirmed_io=session.sample_io_pairs,
+                    seed_data=session.request.seed_data,
+                    seed_format=session.request.seed_data_format,
+                    target_samples=option.target_dataset_examples,
+                    session_id=session.session_id,
+                    on_progress=_on_cur_progress,
+                )
             self.packager.save_datasets(run_id, samples)
             run.dataset = ds_summary
             run.status = "provisioning"
@@ -1446,7 +1455,7 @@ class VerdaForgeOrchestrator:
         if not await self._store.has_hosting_period(run.session_id):
             raise RuntimeError("An active, paid monthly hosting subscription is required.")
         if run.deployment:
-            return run.deployment
+            return await self._store.get_deployment(run.deployment.deployment_id) or run.deployment
         if not (run.status == "completed" and run.artifact_ready and run.sfs_synced and self._settings.verda_sfs_volume_id):
             raise RuntimeError("Deployment requires a completed run with its validated adapter on shared storage.")
         if deploy_req.min_replicas > deploy_req.max_replicas:
@@ -1477,6 +1486,7 @@ class VerdaForgeOrchestrator:
             is_spot=deploy_req.is_spot,
             sfs_volume_id=self._settings.verda_sfs_volume_id or None,
             sfs_mount_path=self._settings.verda_sfs_mount_path.rstrip("/"),
+            lora_rank=run.attempts[-1].hyperparams.lora_r if run.attempts else run.selected_option.hyperparams.lora_r,
             lora_module_spec=f"{run.task_spec.slug}={adapter_sfs_path}" if use_lora_on_sfs else None,
         )
 
@@ -1510,10 +1520,11 @@ class VerdaForgeOrchestrator:
             return deployment
         try:
             created = await self._verda.deploy_serverless_container(payload)
-            deployment.verda_container_url = str(created.get("endpoint_base_url") or created.get("endpoint_url") or f"https://containers.verda.com/{dep_name}").rstrip("/")
-            deployment.verda_console_url = created.get("console_url") or "https://console.verda.com/containers"
-            if str(created.get("status")).lower() in {"running", "healthy"}:
-                deployment.status = "healthy"
+            details = created
+            if not isinstance(details, dict) or not (details.get("endpoint_base_url") or details.get("endpoint_url")):
+                details = await self._verda.get_container_deployment(dep_name)
+            deployment.verda_container_url = str(details.get("endpoint_base_url") or details.get("endpoint_url") or "").rstrip("/")
+            deployment.verda_console_url = details.get("console_url") or "https://console.verda.com/containers"
         except Exception as exc:
             deployment.status = "error"
             deployment.error = f"Check provider resource {dep_name} before retrying: {exc}"

@@ -754,10 +754,17 @@ $("train").addEventListener("click", () => startOrResumeTraining(
 ));
 
 async function deployPaidModel(runId) {
-  const dep = await request(`runs/${encodeURIComponent(runId)}/deploy`, {
+  let dep = await request(`runs/${encodeURIComponent(runId)}/deploy`, {
     min_replicas: 0, max_replicas: 2, is_spot: true,
   });
   renderDeployment(dep);
+  for (let poll = 0; dep.status === "deploying" && poll < 90; poll++) {
+    await new Promise(resolve => setTimeout(resolve, 5000));
+    dep = await request("deployments/" + encodeURIComponent(dep.deployment_id));
+    renderDeployment(dep);
+    if (dep.error) throw new Error(dep.error);
+  }
+  if (dep.status !== "healthy") throw new Error("The hosted model is still starting. Check deployment again.");
 }
 
 $("deploy-verda").addEventListener("click", () =>
