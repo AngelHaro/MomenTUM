@@ -668,8 +668,9 @@ $("open-checkout").addEventListener("click", () =>
       if (session.delivery_mode !== chosenDelivery() || session.selected_option_id !== picked) {
         throw new Error("Checkout could not confirm your delivery choice. Please try again.");
       }
-      renderSession();
-      if (session.checkout_url) location.assign(session.checkout_url);
+      if (!session.checkout_url) throw new Error("Creem did not return a checkout link. Please try again.");
+      rememberSession(session.session_id);
+      location.assign(session.checkout_url);
     },
     $("open-checkout"),
     "checkout",
@@ -682,7 +683,7 @@ async function verifyPayment() {
   renderSession();
   if (session.checkout_status === "completed") {
     goTo(3);
-    if (session.run_id) watchRun(session.run_id);
+    await startOrResumeTraining();
   } else {
     showError(
       "payment",
@@ -704,7 +705,10 @@ $("sandbox-pay").addEventListener("click", () =>
     async () => {
       session = await request(sessionPath() + "/sandbox-confirm?kind=training", {});
       renderSession();
-      if (session.checkout_status === "completed") goTo(3);
+      if (session.checkout_status === "completed") {
+        goTo(3);
+        await startOrResumeTraining();
+      }
     },
     $("sandbox-pay"),
     "verify",
@@ -724,20 +728,27 @@ $("sandbox-sub-pay").addEventListener("click", () =>
 );
 
 // Step 4: Train, Push to Verda, and Monthly Subscription
-$("train").addEventListener("click", () =>
-  action(
-    "train",
-    async () => {
+async function startOrResumeTraining() {
+  $("train").hidden = true;
+  showError("train");
+  try {
+    if (!session.run_id) {
+      showProgress(0, "Starting training…");
       const run = await request(sessionPath() + "/start", {});
       session.run_id = run.run_id;
-      $("logs").replaceChildren();
-      showProgress(5, "Starting strict real-data curation…");
-      watchRun(run.run_id);
-    },
-    $("train"),
-    "train",
-  ),
-);
+      applyRunState(run);
+    }
+    watchRun(session.run_id);
+  } catch (error) {
+    showProgress(0, "Could not start training");
+    showError("train", error.message);
+    $("train").textContent = "Retry start";
+    $("train").disabled = false;
+    $("train").hidden = false;
+  }
+}
+
+$("train").addEventListener("click", startOrResumeTraining);
 
 async function deployPaidModel(runId) {
   const dep = await request(`runs/${encodeURIComponent(runId)}/deploy`, {
@@ -837,6 +848,7 @@ $("step4-sub-sandbox").addEventListener("click", () =>
         }
         const resumeUrl = new URL(location.href);
         resumeUrl.search = new URLSearchParams({session_id: id});
+        if (returningFromTrainingCheckout && !session.run_id) resumeUrl.searchParams.set("paid", "1");
         if (params.has("sub_paid")) resumeUrl.searchParams.set("sub_paid", "1");
         history.replaceState(null, "", resumeUrl);
         $("task").value = session.request.prompt;
@@ -847,10 +859,15 @@ $("step4-sub-sandbox").addEventListener("click", () =>
         renderSession();
         goTo(session.checkout_status === "completed" ? 3 : session.options?.length ? 2 : 1);
         document.documentElement.classList.remove("restoring-session");
-        if (session.run_id) watchRun(session.run_id);
-        else if (session.checkout_status === "pending") {
+        if (session.run_id || (returningFromTrainingCheckout && session.checkout_status === "completed")) {
+          await startOrResumeTraining();
+        } else if (session.checkout_status === "pending") {
           try {
             await verifyPayment();
+            for (let attempt = 0; returningFromTrainingCheckout && session.checkout_status === "pending" && attempt < 8; attempt++) {
+              await new Promise(resolve => setTimeout(resolve, 2000));
+              await verifyPayment();
+            }
           } catch (error) {
             showError("payment", error.message);
           }
