@@ -706,7 +706,7 @@ class VerdaForgeOrchestrator:
             existing = await self._store.get_run(session.run_id)
             if existing is not None and not (
                 existing.run_id == retry_failed_run and existing.status == "failed"
-                and ((existing.dataset is None and not existing.attempts and not existing.total_accrued_verda_usd)
+                and ((not existing.attempts and not existing.total_accrued_verda_usd)
                      or any(message in (existing.error_message or "") for message in
                             ("Shared storage is unavailable", "Shared storage preflight failed")))
             ):
@@ -719,7 +719,8 @@ class VerdaForgeOrchestrator:
             raise ValueError("No selected option found on this session.")
 
         tier_limit = {"lean": 30, "balanced": 70, "max_accuracy": 150}[option.option_id]
-        if option.pricing.verda_training_usd > min(tier_limit, session.request.budget_usd):
+        remaining_budget = min(tier_limit, session.request.budget_usd) - await self._store.session_training_spend(session_id)
+        if option.pricing.verda_training_usd > remaining_budget:
             raise RuntimeError("Verda training estimate exceeds the approved plan or session budget.")
         if not self._verda.configured:
             raise RuntimeError(
@@ -735,7 +736,7 @@ class VerdaForgeOrchestrator:
             run_id=run_id,
             session_id=session.session_id,
             worker_token=worker_token,
-            verda_budget_limit_usd=min(tier_limit, session.request.budget_usd),
+            verda_budget_limit_usd=remaining_budget,
             status="curating",
             task_spec=session.task_spec,
             selected_option=option,
@@ -1017,7 +1018,7 @@ class VerdaForgeOrchestrator:
             # Finalize billing ledger with actual Verda compute spend & early-stop margin savings
             run.total_kimi_usd = round(self._llm.usage.estimated_cost_usd, 4)
             run.early_stop_savings_usd = round(
-                max(0.0, verda_budget_cap - run.total_accrued_verda_usd), 2
+                max(0.0, option.pricing.verda_training_usd - run.total_accrued_verda_usd), 2
             )
             last = run.attempts[-1]
             success = (

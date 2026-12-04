@@ -649,6 +649,8 @@ class VerdaCloudClient:
         delays = self.parse_retry_delays() if retry_delays is None else retry_delays
 
         candidates = [(preferred_gpu, preferred_spot)]
+        if preferred_spot:
+            candidates.append((preferred_gpu, False))
         capacity_label = preferred_gpu.instance_type
         last_exc: VerdaCloudError | None = None
         schedule: tuple[int | None, ...] = (*delays, None)

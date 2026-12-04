@@ -29,7 +29,7 @@ class UsageProfile(BaseModel):
 
 class CreateSessionRequest(BaseModel):
     prompt: str = Field(..., min_length=10, max_length=4000)
-    budget_usd: float = Field(default=25.0, ge=3.0, le=1000.0)
+    budget_usd: float = Field(default=150.0, ge=3.0, le=1000.0)
     usage: UsageProfile = Field(default_factory=UsageProfile)
     seed_data: str | None = Field(default=None, max_length=1_000_000)
     seed_data_format: Literal["auto", "jsonl", "json", "csv"] = "auto"

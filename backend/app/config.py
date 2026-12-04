@@ -104,7 +104,7 @@ class Settings(BaseSettings):
     max_keenable_pages: int = 16
 
     # Budget Limits
-    default_budget_usd: float = 25.0
+    default_budget_usd: float = 150.0
     max_budget_usd: float = 1000.0
     min_budget_usd: float = 3.0
 

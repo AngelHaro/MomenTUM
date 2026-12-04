@@ -87,6 +87,10 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path, scenario: s
         )
     )
 
+    respx.get("https://api.verda.com/v1/volumes").respond(200, json=[
+        {"id": "2dfd05ec-7976-4404-b579-12d96fcedd0c", "target": "nfs.fin-01.verda.com:/fixture"}
+    ])
+
     # Mock CREEM live product + checkout creation
     respx.post("https://test-api.creem.io/v1/sandboxes").mock(
         return_value=httpx.Response(200, json={"api_key": "creem_test_key_abc"})
