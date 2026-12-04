@@ -16,9 +16,9 @@ from app.schemas import (ChatCompletionRequest, CreateSessionRequest, FineTuneRu
 @pytest.mark.parametrize("delivery", ["download", "hosted"])
 async def test_delivery_checkout_and_usage(tmp_path, delivery):
     cfg = Settings(database_path=str(tmp_path / "store.db"), runs_dir=str(tmp_path / "runs"),
-                   creem_api_key="test-key", creem_test_mode=True, creem_enable_splits=False)
+                   creem_sandbox_api_key="test-key", creem_enable_splits=False)
     creem = AsyncMock()
-    creem.ensure_live_api_key.return_value = ("test-key", "test_keyed")
+    creem.ensure_live_api_key.return_value = ("test-key", "test_sandbox")
     creem.catalog_product.return_value = "prod_1"
     creem.catalog_split.return_value = None
     creem.create_checkout.return_value = {"id": "ch_1", "checkout_url": "https://checkout.example.test/"}
@@ -62,7 +62,7 @@ async def test_delivery_checkout_and_usage(tmp_path, delivery):
             session.checkout_status = "pending"
             session.checkout_id = session.subscription_checkout_id = "ch_1"
             session.checkout_product_id = session.subscription_product_id = "prod_1"
-            session.creem_mode = session.subscription_creem_mode = "test_keyed"
+            session.creem_mode = session.subscription_creem_mode = "test_sandbox"
             await store.save_session(session)
         else:
             assert response.status_code == 200 and response.json()["delivery_mode"] == delivery

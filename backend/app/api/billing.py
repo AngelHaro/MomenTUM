@@ -127,7 +127,7 @@ async def creem_webhook(
         session = await store.get_session_by_checkout(checkout_id)
 
     if session is not None:
-        if session.creem_mode != "live_production":
+        if session.creem_mode != "test_sandbox":
             return {"received": True, "status": "ignored"}
         if event_type in {"checkout.completed", "payment.succeeded", "order.paid"} and session.checkout_id and checkout_id == session.checkout_id:
             if session.delivery_mode == "hosted":

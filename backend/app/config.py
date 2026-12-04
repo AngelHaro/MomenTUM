@@ -81,11 +81,11 @@ class Settings(BaseSettings):
 
     # CREEM Merchant of Record (Live Checkout, Multi-Account Splits & Monthly Subscriptions)
     creem_enabled: bool = True
-    creem_api_key: str = ""
+    creem_sandbox_api_key: str = ""
     marketplace_product_id: str = ""
-    marketplace_listing_url: str = "https://www.creem.io/marketplace"
+    marketplace_listing_url: str = ""
     marketplace_key_secret: str = ""
-    creem_webhook_secret: str = ""
+    creem_sandbox_webhook_secret: str = ""
     creem_product_id: str = ""
     creem_credits_per_verify: int = 1
     creem_verda_recipient: str = "settlements@verda.com"
@@ -137,7 +137,7 @@ class Settings(BaseSettings):
 
     @property
     def creem_base_url(self) -> str:
-        return "https://api.creem.io"
+        return "https://test-api.creem.io"
 
 
 @lru_cache(maxsize=1)

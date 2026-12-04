@@ -16,6 +16,7 @@ meta tag, plus a copy of frontend/site/ under static/site/):
 from __future__ import annotations
 
 import argparse
+from html import escape
 import shutil
 from pathlib import Path
 
@@ -80,6 +81,11 @@ def build_pages(api_origin: str) -> None:
     pages = ROOT / "deploy" / "pages"
     out = pages / "index.html"
     out.write_text(build(api_origin), encoding="utf-8")
+    wizard = (ROOT / "frontend" / "wizard.html").read_text(encoding="utf-8")
+    (pages / "wizard.html").write_text(
+        wizard.replace("<head>", f'<head>\n  <meta name="api-origin" content="{escape(api_origin, quote=True)}">', 1),
+        encoding="utf-8",
+    )
     target = pages / "static" / "site"
     if target.exists():
         shutil.rmtree(target)

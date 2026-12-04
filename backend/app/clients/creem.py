@@ -38,21 +38,19 @@ class CreemClient:
 
     @property
     def active_api_key(self) -> str:
-        return self._settings.creem_api_key
+        return self._settings.creem_sandbox_api_key
 
     @property
     def enabled(self) -> bool:
         return self._settings.creem_enabled and bool(self.active_api_key)
 
     def _base_url(self, *, use_test_sandbox: bool = False) -> str:
-        if use_test_sandbox:
-            raise CreemError("Only production Creem payments are available.", status_code=400)
         return self._settings.creem_base_url
 
     def _headers(self, api_key: str | None = None) -> dict[str, str]:
         key = api_key or self.active_api_key
         if not key:
-            raise CreemError("CREEM_API_KEY is not configured.", status_code=401)
+            raise CreemError("CREEM_SANDBOX_API_KEY is not configured.", status_code=401)
         return {
             "x-api-key": key,
             "Content-Type": "application/json",
@@ -60,11 +58,9 @@ class CreemClient:
         }
 
     async def ensure_live_api_key(self, *, force_test_sandbox: bool = False) -> tuple[str, str]:
-        if force_test_sandbox:
-            raise CreemError("Only production Creem payments are available.", status_code=400)
-        if not self.active_api_key or self.active_api_key.startswith("creem_test_"):
-            raise CreemError("A production Creem API key is required.", status_code=503)
-        return self.active_api_key, "live_production"
+        if not self.active_api_key:
+            raise CreemError("A Creem sandbox API key is required.", status_code=503)
+        return self.active_api_key, "test_sandbox"
 
     async def create_product(
         self,
@@ -453,7 +449,7 @@ class CreemClient:
         }
 
     def verify_webhook_signature(self, raw_body: bytes, signature: str | None) -> bool:
-        secret = self._settings.creem_webhook_secret
+        secret = self._settings.creem_sandbox_webhook_secret
         if not secret:
             return False
         if not signature:

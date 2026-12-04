@@ -572,8 +572,9 @@ export function init(root, core) {
     if (session.options?.length) showTiers(session.options);
     if (session.checkout_id) {
       renderPay(selectedOption());
-      setLink($("creem-link"), session.checkout_url);
-      $("creem-link").hidden = session.checkout_status !== "pending" || !session.checkout_url;
+      const testCheckout = TEST || session.creem_mode === "test_sandbox";
+      setLink($("creem-link"), testCheckout ? session.checkout_url : "");
+      $("creem-link").hidden = !testCheckout || session.checkout_status !== "pending" || !session.checkout_url;
       // test mode only: the fake backend's payment shortcut (the live backend has no simulated checkout)
       $("sandbox-pay").hidden = !TEST || session.checkout_status !== "pending";
       const paid = session.checkout_status === "completed";
@@ -1127,10 +1128,10 @@ export function init(root, core) {
     ),
   );
   // ---------------------------------------------------------------- step 2: plan, checkout
-  // Live CREEM checkout for downloadable weights (Verda hosting is coming soon; the backend refuses "hosted").
+  // Creem test checkout for downloadable weights (Verda hosting is coming soon; the backend refuses "hosted").
   async function createCheckout(optionId) {
     const next = await request(sessionPath() + "/checkout", { option_id: optionId, delivery_mode: "download" });
-    if (next.delivery_mode !== "download" || next.selected_option_id !== optionId) {
+    if ((!TEST && next.creem_mode !== "test_sandbox") || next.delivery_mode !== "download" || next.selected_option_id !== optionId) {
       throw new Error("Checkout could not confirm your plan. Please try again.");
     }
     if (!next.checkout_url && !TEST) throw new Error("CREEM did not return a checkout link. Please try again.");
@@ -1148,7 +1149,7 @@ export function init(root, core) {
           session.checkout_status !== "pending" ||
           picked !== session.selected_option_id ||
           session.delivery_mode !== "download" ||
-          (!TEST && session.creem_mode !== "live_production")
+          (!TEST && session.creem_mode !== "test_sandbox")
         ) {
           session = await createCheckout(picked);
         }

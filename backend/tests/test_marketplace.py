@@ -20,7 +20,7 @@ async def api(tmp_path, monkeypatch):
         _env_file=None,
         database_path=str(tmp_path / "app.db"),
         runs_dir=str(tmp_path),
-        creem_webhook_secret="fixture",
+        creem_sandbox_webhook_secret="fixture",
         marketplace_product_id="small",
         marketplace_key_secret="issuing-secret",
         verda_client_id="fixture",

@@ -3,7 +3,7 @@
 For the running service, follow the [Boat deployment and rollback guide](docs/boat-deployment.md).
 
 
-Build a full-stack autonomous Small Language Model (SLM) fine-tuning and deployment platform using **LIVE Verda Cloud**, **LIVE Verda Inference (Kimi K3.1 Pro)**, **LIVE CREEM**, and **LIVE Keenable** (no simulated/fake training, payment, or data paths in production).
+Build a full-stack autonomous Small Language Model (SLM) fine-tuning and deployment platform using **LIVE Verda Cloud**, **LIVE Verda Inference (Kimi K3.1 Pro)**, **Creem test payments**, and **LIVE Keenable** (training and data providers still run live).
 
 ### 0. Core Agent Brain — Kimi K3.1 Pro via Verda Inference Subscription
 - Power **all** intelligent agent stages — the user-facing conversational planning & negotiation agent, data curation & quality auditing, and mid-training evaluation/early-stopping/retraining decisions — using **Kimi K3.1 Pro (`kimi-k3-1-pro`)** via the user's **Verda Serverless Inference subscription** (`https://inference.verda.com/v1`, OpenAI-compatible, authenticated with `VERDA_INFERENCE_API_KEY`).
@@ -33,7 +33,7 @@ Build a full-stack autonomous Small Language Model (SLM) fine-tuning and deploym
 
 ### 2. Flat Training Prices and CREEM Checkout
 
-Small costs $50, Middle costs $100 and Big costs $200 per training job. Kimi recommends one tier using the use case, model size, expected accuracy and training data. Internal cost estimates determine the projected margin. Hosting is priced separately.
+Small costs $5, Medium costs $20 and Big costs $50 per training job. Kimi recommends one tier using the use case, model size, expected accuracy and training data. Internal cost estimates determine the projected margin. Hosting is priced separately.
 
 - **No Unforeseen Price Changes**: All planning happens during the chat before checkout so the customer pays one fixed upfront price via **LIVE CREEM Checkout** (create fixed-price product + checkout session via CREEM API, verify payment via CREEM webhook / checkout status API before starting compute).
 - **Early-Stopping Margin Rule**: If mid-training early stopping finishes under the estimated GPU time, the customer still pays the fixed quoted price (zero surprise bills) and the saved Verda compute stays as additional platform margin.
@@ -68,13 +68,15 @@ Small costs $50, Middle costs $100 and Big costs $200 per training job. Kimi rec
      - A scoped **API Key** for the customer's application
      - A link to the **Verda Console** (`https://console.verda.com/containers`)
      - Ready-to-use `cURL` / Python / JS snippets and an interactive test box.
-### Creem Agentic Marketplace
+### Creem Agentic Marketplace (test store)
+
+Use an isolated database, a Creem test-store product and listing, and `CREEM_SANDBOX_API_KEY`. Website checkout uses the Creem sandbox. A fulfilled test-store purchase can launch real Verda compute. Marketplace review credentials can check the account but cannot start training.
 
 The Small training product buys one fine-tuning job with downloadable weights. Configure the
 one-time product for seller-issued access (no Creem license, file, or credit add-on). Set
 `MARKETPLACE_PRODUCT_ID` to its Creem product ID, `MARKETPLACE_LISTING_URL` to its purchase
 listing, `PUBLIC_BASE_URL` to the public backend origin used by GPU workers, and
-`CREEM_WEBHOOK_SECRET` to the endpoint signing secret. Set `MARKETPLACE_KEY_SECRET` to a
+`CREEM_SANDBOX_WEBHOOK_SECRET` to the endpoint signing secret. Set `MARKETPLACE_KEY_SECRET` to a
 separate random secret (for example, generate one with `openssl rand -hex 32`). Keep it
 stable and backed up so a retried provision returns the same buyer key.
 

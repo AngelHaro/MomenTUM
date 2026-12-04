@@ -1,4 +1,4 @@
-"""Unit tests for CREEM billing client (production checkout and Customer Credits)."""
+"""Unit tests for CREEM billing client (sandbox checkout and Customer Credits)."""
 
 from __future__ import annotations
 
@@ -13,22 +13,21 @@ from app.config import Settings
 
 
 @respx.mock
-async def test_production_credits_flow() -> None:
-    respx.post("https://api.creem.io/v1/customer-credits/accounts/cca_1/debit").mock(
+async def test_sandbox_credits_flow() -> None:
+    respx.post("https://test-api.creem.io/v1/customer-credits/accounts/cca_1/debit").mock(
         return_value=httpx.Response(201, json={"id": "cct_1", "amount": "1"})
     )
-    respx.get("https://api.creem.io/v1/customer-credits/accounts/cca_1/balance").mock(
+    respx.get("https://test-api.creem.io/v1/customer-credits/accounts/cca_1/balance").mock(
         return_value=httpx.Response(200, json={"balance": "9"})
     )
 
-    settings = Settings(creem_enabled=True, creem_api_key="production-fixture")
+    settings = Settings(creem_enabled=True, creem_sandbox_api_key="sandbox-fixture")
     async with httpx.AsyncClient() as http:
         creem = CreemClient(settings, http_client=http)
-        assert await creem.ensure_live_api_key() == ("production-fixture", "live_production")
-        with pytest.raises(CreemError):
-            await creem.ensure_live_api_key(force_test_sandbox=True)
+        assert await creem.ensure_live_api_key() == ("sandbox-fixture", "test_sandbox")
+        assert await creem.ensure_live_api_key(force_test_sandbox=True) == ("sandbox-fixture", "test_sandbox")
         with pytest.raises(ValidationError):
-            SessionCheckoutRequest(option_id="lean", use_test_sandbox=True)
+            SessionCheckoutRequest(option_id="lean", use_test_sandbox=False)
 
         debit = await creem.debit_account(
             account_id="cca_1",
@@ -42,9 +41,9 @@ async def test_production_credits_flow() -> None:
         assert bal["balance"] == "9"
 
 
-@pytest.mark.parametrize("key", ["", "creem_test_example"])
-async def test_checkout_requires_production_key(key):
+async def test_production_environment_key_cannot_enable_checkout(monkeypatch):
+    monkeypatch.setenv("CREEM_API_KEY", "production-fixture")
     async with httpx.AsyncClient() as http:
-        client = CreemClient(Settings(creem_api_key=key), http_client=http)
-        with pytest.raises(CreemError, match="production Creem API key"):
+        client = CreemClient(Settings(_env_file=None, creem_sandbox_api_key=""), http_client=http)
+        with pytest.raises(CreemError, match="sandbox API key"):
             await client.ensure_live_api_key()

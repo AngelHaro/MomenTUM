@@ -341,10 +341,10 @@ function renderSession() {
       renderSplitCard(option);
     }
     $("creem-link").href = session.checkout_url || "";
-    $("creem-link").hidden = session.creem_mode !== "live_production" || session.delivery_mode === "hosted" || session.checkout_status !== "pending" || !session.checkout_url;
+    $("creem-link").hidden = session.creem_mode !== "test_sandbox" || session.delivery_mode === "hosted" || session.checkout_status !== "pending" || !session.checkout_url;
 
 
-    showCheckout(session.creem_mode === "live_production" && session.checkout_status !== "expired");
+    showCheckout(session.creem_mode === "test_sandbox" && session.checkout_status !== "expired");
   }
   updateNavigation();
 }
@@ -585,7 +585,7 @@ $("open-checkout").addEventListener("click", () =>
         session.checkout_status !== "pending" ||
         picked !== session.selected_option_id ||
         chosenDelivery() !== session.delivery_mode ||
-        session.creem_mode !== "live_production"
+        session.creem_mode !== "test_sandbox"
       ) {
         session = await request(sessionPath() + "/checkout", {
           option_id: picked,
@@ -595,7 +595,7 @@ $("open-checkout").addEventListener("click", () =>
       if (session.delivery_mode !== chosenDelivery() || session.selected_option_id !== picked) {
         throw new Error("Checkout could not confirm your delivery choice. Please try again.");
       }
-      if (session.creem_mode !== "live_production" || !session.checkout_url) throw new Error("Creem did not return a checkout link. Please try again.");
+      if (session.creem_mode !== "test_sandbox" || !session.checkout_url) throw new Error("Creem did not return a checkout link. Please try again.");
       rememberSession(session.session_id);
       location.assign(session.checkout_url);
     },

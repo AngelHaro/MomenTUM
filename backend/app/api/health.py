@@ -55,8 +55,8 @@ async def system_status(
         "verda_sfs_mount_path": settings.verda_sfs_mount_path,
         "verda_console_url": settings.verda_console_url,
         "warm_gpu_worker": orchestrator.get_warm_worker_info(),
-        "creem_configured": bool(settings.creem_api_key),
-        "creem_mode": "live_production",
+        "creem_configured": bool(settings.creem_sandbox_api_key),
+        "creem_mode": "test_sandbox",
         "creem_split_accounts": {
             "verda": settings.creem_verda_recipient,
             "boat": settings.creem_boat_recipient,

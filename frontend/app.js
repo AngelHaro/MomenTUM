@@ -269,7 +269,7 @@
     // Checkout Status Strip
     if (sess.checkout_id) {
       $("checkout-box").classList.remove("hidden");
-      $("btn-open-creem").href = sess.creem_mode === "live_production" ? sess.checkout_url : null;
+      $("btn-open-creem").href = sess.creem_mode === "test_sandbox" ? sess.checkout_url : null;
       const isPaid = sess.checkout_status === "completed";
       $("checkout-title").textContent = isPaid
         ? "CREEM Payment Confirmed ✓"
@@ -376,7 +376,7 @@
         throw new Error("Checkout could not confirm your delivery choice. Please try again.");
       }
       renderSession(sess);
-      if (sess.creem_mode === "live_production" && sess.checkout_url) {
+      if (sess.creem_mode === "test_sandbox" && sess.checkout_url) {
         location.assign(sess.checkout_url);
       }
     } catch (err) {
