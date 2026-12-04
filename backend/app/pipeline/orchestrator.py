@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from typing import Any, BinaryIO
 from weakref import WeakValueDictionary
 
-from app.clients.hosting_catalog import hosted_product, training_product
+from app.clients.hosting_catalog import training_product
 from app.clients.creem import CreemClient, CreemError
 from app.clients.huggingface import HuggingFaceClient
 from app.clients.keenable import KeenableClient
@@ -351,8 +351,8 @@ class VerdaForgeOrchestrator:
 
         if session.checkout_status == "completed":
             raise ValueError("This training session has already been purchased.")
-        if include_monthly_subscription:
-            raise ValueError("Choose hosting separately after training.")
+        if include_monthly_subscription or delivery_mode == "hosted":
+            raise ValueError("Verda hosting is coming soon. Choose downloadable weights.")
         split_cfg = option.pricing.upfront_split
         verda_pct = split_cfg.verda_pct if split_cfg else 50
         boat_pct = split_cfg.boat_pct if split_cfg else 8
@@ -362,7 +362,7 @@ class VerdaForgeOrchestrator:
         if delivery_mode is not None:
             key, mode = await self._creem.ensure_live_api_key(force_test_sandbox=use_test_sandbox)
             sandbox = mode == "test_sandbox"
-            definition = hosted_product(option_id) if delivery_mode == "hosted" else training_product(option_id)
+            definition = training_product(option_id, option.pricing.fixed_customer_price_usd)
             pid = await self._creem.catalog_product(definition, api_key=key, sandbox=sandbox)
             if (session.checkout_status == "pending" and session.checkout_product_id == pid
                     and session.creem_mode == mode and session.delivery_mode == delivery_mode):
@@ -376,12 +376,11 @@ class VerdaForgeOrchestrator:
             checkout = {"product_id": pid, "creem_mode": mode, "checkout_id": result["id"],
                         "checkout_url": result["checkout_url"], "split_id": split_id}
             session.delivery_mode = delivery_mode
-            session.subscription_product_id = pid if delivery_mode == "hosted" else None
-            session.subscription_checkout_id = result["id"] if delivery_mode == "hosted" else None
-            session.subscription_checkout_url = result["checkout_url"] if delivery_mode == "hosted" else None
-            session.subscription_status = "pending" if delivery_mode == "hosted" else "none"
-            session.subscription_creem_mode = mode if delivery_mode == "hosted" else None
-            session.subscription_request_limit = session.request.usage.requests_per_day * 36
+            session.subscription_product_id = None
+            session.subscription_checkout_id = None
+            session.subscription_checkout_url = None
+            session.subscription_status = "none"
+            session.subscription_creem_mode = None
         else:
             checkout = await self._creem.create_option_checkout(
                 title=f"VerdaForge: {session.task_spec.title} ({option.label})",

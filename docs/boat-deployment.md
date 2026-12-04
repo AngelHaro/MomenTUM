@@ -150,7 +150,7 @@ The verified archive begins with `50 4b 03 04`. For checkout testing, select Cre
 `frontend/` is the wizard served directly by Boat. `deploy/pages/` contains the separate assets verified against the public Cloudflare deployment, including the API origin and the progress polling fallback. To publish those assets when intentionally updating the frontend, run the following from the repository root with the project's authenticated Wrangler CLI:
 
 ```sh
-npx wrangler pages deploy deploy/pages --project-name momentum-bp6 --branch "${PAGES_PRODUCTION_BRANCH:?Set the production branch from the Pages dashboard}"
+npx wrangler pages deploy deploy/pages --project-name momentum --branch main
 ```
 
-Set PAGES_PRODUCTION_BRANCH to the Pages project's configured production branch. For a different sandbox, update the API origin in the Pages HTML, set the backend's public and frontend origins, and check checkout return, webhook and GPU callback destinations before accepting traffic.
+The Cloudflare project is named `momentum` and uses `main` as its production deployment label. For a different sandbox, update the API origin in the Pages HTML, set the backend's public and frontend origins, and check checkout return, webhook and GPU callback destinations before accepting traffic.

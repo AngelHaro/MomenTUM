@@ -57,7 +57,7 @@ def test_one_recommendation_with_fixed_prices(picks):
         kimi_proposals=proposals,
     )
     assert [(o.label, o.pricing.fixed_customer_price_usd) for o in options] == [
-        ("Small", 50), ("Middle", 100), ("Big", 200)
+        ("Small", 5), ("Medium", 20), ("Big", 50)
     ]
     selected = [o.option_id for o in options if o.recommended]
     assert len(selected) == 1

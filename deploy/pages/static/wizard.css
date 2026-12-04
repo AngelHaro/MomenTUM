@@ -483,3 +483,6 @@ button[data-loading]:disabled::before {
 #delivery-choice legend { margin-bottom: .5rem; font-weight: 600; }
 #delivery-choice label { display: inline-flex; align-items: center; gap: .5rem; cursor: pointer; }
 #delivery-choice input { width: auto; margin: 0; }
+
+#equipment { width: 100%; padding: 11px 13px; font: inherit; color: inherit; background: #fafafa; border: 1px solid var(--line); border-radius: 12px; }
+#compute-unknown { margin-top: 6px; }
