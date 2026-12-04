@@ -58,22 +58,23 @@ async def get_deployment(
     dep = await store.get_deployment(deployment_id)
     if dep is None:
         raise HTTPException(status_code=404, detail=f"Deployment {deployment_id!r} not found.")
-    if verda_cloud.configured and dep.status in {"deploying", "error"}:
+    if verda_cloud.configured and dep.status == "deploying":
         try:
-            remote = await verda_cloud.get_container_deployment(dep.deployment_name)
-            st = str(remote.get("status") or "").lower()
-            if st in {"running", "healthy"}:
-                dep.verda_container_url = remote.get("endpoint_base_url") or remote.get("endpoint_url") or f"https://containers.verda.com/{dep.deployment_name}"
-                dep.verda_console_url = remote.get("console_url") or dep.verda_console_url
-                dep.error = None
+            if not dep.verda_container_url:
+                remote = await verda_cloud.get_container_deployment(dep.deployment_name)
+                dep.verda_container_url = (remote.get("endpoint_base_url") or remote.get("endpoint_url") or "").rstrip("/")
+            if dep.verda_container_url and await verda_cloud.verify_hosted_adapter(dep.verda_container_url, dep.model_name):
                 dep.status = "healthy"
+                dep.error = None
                 await store.save_deployment(dep)
-            elif st in {"error", "failed", "stopped"}:
-                dep.status = "error"
-                dep.error = str(remote.get("error") or st)
-                await store.save_deployment(dep)
+                run = await store.get_run(dep.run_id)
+                if run:
+                    run.deployment = dep
+                    await store.save_run(run)
         except VerdaCloudError as exc:
-            raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+            if exc.status_code not in {408, 429, 502, 503, 504}:
+                dep.error = str(exc)
+            await store.save_deployment(dep)
     rates = (await store.hosting_usage(deployment_id))["verified_rates_usd_per_minute"]
     dep.verified_rate_usd = rates[0] if len(rates) == 1 else None
     return dep
