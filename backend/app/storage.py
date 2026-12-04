@@ -234,6 +234,13 @@ class RunStore:
                                          "VALUES (?, ?, ?)", (event["event_id"], session.creem_mode, json.dumps(event)))
             await db.commit()
 
+    async def session_training_spend(self, session_id: str) -> float:
+        async with aiosqlite.connect(self._db_path) as db:
+            async with db.execute("SELECT COALESCE(SUM(accrued_verda_usd),0) FROM runs WHERE session_id=?",
+                                  (session_id,)) as cursor:
+                row = await cursor.fetchone()
+        return float(row[0])
+
     async def latest_curated_run(self, session_id: str) -> FineTuneRun | None:
         async with aiosqlite.connect(self._db_path) as db:
             async with db.execute(
