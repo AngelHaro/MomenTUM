@@ -163,9 +163,53 @@ def _valid_sample(sample: DatasetSample, expect_json: bool) -> bool:
     if not expect_json:
         return True
     try:
-        return isinstance(json.loads(sample.assistant), dict)
+        return isinstance(json.loads(sample.assistant), (dict, list))
     except ValueError:
         return False
+
+
+def _same_json_shape(value: Any, example: Any) -> bool:
+    if type(value) is not type(example):
+        return False
+    if isinstance(example, dict):
+        return value.keys() == example.keys() and all(
+            _same_json_shape(value[key], expected) for key, expected in example.items()
+        )
+    if isinstance(example, list) and example:
+        return all(any(_same_json_shape(item, expected) for expected in example) for item in value)
+    return True
+
+
+def _confirmed_format(task: TaskSpec, examples: list[SampleIOPair]) -> Callable[[DatasetSample], bool]:
+    def structured(text: str) -> Any:
+        try:
+            return json.loads(text)
+        except ValueError:
+            return None
+
+    inputs = [structured(pair.input_text) for pair in examples]
+    structured_inputs = bool(inputs) and all(isinstance(item, (dict, list)) for item in inputs)
+    email_pattern = re.compile(r"^Subject:[^\r\n]+\r?\n\s*\n\s*\S", re.IGNORECASE)
+    email_inputs = bool(examples) and all(email_pattern.match(pair.input_text.strip()) for pair in examples)
+    outputs = [structured(pair.output_text) for pair in examples] if task.output_format == "json" else []
+    if any(not isinstance(item, (dict, list)) for item in outputs):
+        raise ValueError("A confirmed JSON output example is invalid. Review the examples before training.")
+
+    def accepts(sample: DatasetSample) -> bool:
+        if len(sample.user.strip()) < 4 or not sample.assistant.strip():
+            return False
+        if email_inputs and not email_pattern.match(sample.user.strip()):
+            return False
+        if structured_inputs and not any(_same_json_shape(structured(sample.user), item) for item in inputs):
+            return False
+        if task.output_format == "json":
+            result = structured(sample.assistant)
+            return any(_same_json_shape(result, item) for item in outputs) if outputs else isinstance(result, dict)
+        if task.output_format == "label" and task.target_labels:
+            return sample.assistant.strip() in task.target_labels
+        return True
+
+    return accepts
 
 
 def audit_seed_data(
@@ -206,6 +250,8 @@ def audit_seed_data(
     for sample in clean:
         if expect_json:
             obj = json.loads(sample.assistant)
+            if not isinstance(obj, dict):
+                continue
             for key in ("category", "label", "intent"):
                 if isinstance(obj.get(key), str):
                     labels[obj[key]] += 1
@@ -377,6 +423,17 @@ class DataCurator:
         for s in seed_samples:
             s.system = task_spec.system_prompt
 
+        accepts = _confirmed_format(task_spec, confirmed_io)
+        rejected_format = 0
+
+        def verified(sample: DatasetSample) -> bool:
+            nonlocal rejected_format
+            if accepts(sample):
+                return True
+            rejected_format += 1
+            return False
+
+        seed_samples = [sample for sample in seed_samples if verified(sample)]
         audit = audit_seed_data(
             seed_samples,
             detected_format=detected_fmt,
@@ -385,7 +442,6 @@ class DataCurator:
         )
 
         # Tier 1: User seed data is already sufficient (>= 50 clean rows) -> skip Keenable!
-        seed_samples = [s for s in seed_samples if _valid_sample(s, task_spec.output_format == "json")]
         if audit.is_sufficient:
             combined = _split_train_val(seed_samples)
             prov = _build_provenance(
@@ -395,6 +451,7 @@ class DataCurator:
             )
             await _emit(100.0, 0, "User seed dataset is sufficient — skipping external curation.")
             return combined, DatasetSummary(
+                rejected_rows={"confirmed_format": rejected_format},
                 total_samples=len(combined),
                 train_count=sum(1 for s in combined if s.split == "train"),
                 val_count=sum(1 for s in combined if s.split == "val"),
@@ -500,7 +557,7 @@ class DataCurator:
         await _emit(72.0, 8, "Kimi K3.1 Pro extracting real domain training pairs from Keenable pages...")
         passages = _extract_web_passages(fetched_pages, all_search[:self._max_pages])
         real_combined = _split_train_val([s for s in [*seed_samples, *hf_samples]
-                                          if _valid_sample(s, task_spec.output_format == "json")])
+                                          if verified(s)])
         seen_inputs = {" ".join(s.user.casefold().split()) for s in real_combined}
         accepted_web = 0
         for start in range(0, len(passages), 6):
@@ -512,7 +569,7 @@ class DataCurator:
                 passages=passages[start:start + 6], limit=min(remaining, 6))
             for row in rows:
                 key = " ".join(row.user.casefold().split())
-                if key in seen_inputs or not _valid_sample(row, task_spec.output_format == "json"):
+                if key in seen_inputs or not verified(row):
                     continue
                 seen_inputs.add(key)
                 accepted_web += 1
@@ -537,7 +594,7 @@ class DataCurator:
             )
 
         all_samples = _split_train_val([*real_combined, *synthetic_samples])
-        all_samples = [s for s in all_samples if _valid_sample(s, task_spec.output_format == "json")]
+        all_samples = [s for s in all_samples if verified(s)]
         if len(all_samples) < self._min_viable_count:
             raise ValueError("Insufficient unique, format-valid examples for training.")
         prov = _build_provenance(
@@ -550,10 +607,10 @@ class DataCurator:
                 f"{sum(1 for s in all_samples if s.source == 'synthetic_fallback')} last-resort synthetic."
             ),
         )
-        await _emit(100.0, 0, f"Dataset ready: {len(all_samples)} examples ({prov.user_real_pct + prov.external_real_pct:.0f}% real data).")
+        await _emit(100.0, 0, f"Dataset ready: {len(all_samples)} format-verified examples ({rejected_format} rejected) ({prov.user_real_pct + prov.external_real_pct:.0f}% real data).")
 
         return all_samples, DatasetSummary(
-            rejected_rows={"duplicate_seed": audit.duplicate_rows, "invalid_seed": audit.total_rows - audit.clean_rows - audit.duplicate_rows},
+            rejected_rows={"confirmed_format": rejected_format, "duplicate_seed": audit.duplicate_rows, "invalid_seed": audit.total_rows - audit.clean_rows - audit.duplicate_rows},
             source_failures=[page.url for page in fetched_pages if not page.ok],
             total_samples=len(all_samples),
             train_count=sum(1 for s in all_samples if s.split == "train"),
@@ -623,7 +680,7 @@ class DataCurator:
         if self._llm.resolve_provider() != "heuristic":
             try:
                 io_ref = [
-                    {"input": p.input_text[:240], "output": p.output_text[:240]}
+                    {"input": p.input_text, "output": p.output_text}
                     for p in confirmed_io[:3]
                 ]
                 passage_block = "\n".join(
@@ -634,7 +691,7 @@ class DataCurator:
                     f"System Prompt: {task_spec.system_prompt}\n"
                     f"User-Confirmed Sample Input -> Output Format:\n{json.dumps(io_ref, ensure_ascii=False)}\n\n"
                     f"Fetched REAL Keenable Web Passages:\n{passage_block}\n\n"
-                    f"Extract up to {limit} real training pairs grounded directly in these passages."
+                    f"Extract up to {limit} real training pairs grounded directly in these passages. Match the confirmed input layout (including email subject and body when shown), output keys, and value types."
                 )
                 resp = await self._llm.complete_json(
                     system_prompt=KIMI_REAL_DATA_EXTRACT_SYSTEM,
@@ -646,7 +703,11 @@ class DataCurator:
                 for idx, item in enumerate(resp.get("pairs") or [], start=1):
                     if not isinstance(item, dict):
                         continue
-                    u = str(item.get("user") or "").strip()
+                    u = item.get("user")
+                    if isinstance(u, (dict, list)):
+                        u = json.dumps(u, ensure_ascii=False)
+                    if not isinstance(u, str):
+                        continue
                     a = item.get("assistant")
                     a_str = json.dumps(a, ensure_ascii=False) if isinstance(a, (dict, list)) else str(a or "").strip()
                     src = str(item.get("source_url") or "")
@@ -682,7 +743,7 @@ class DataCurator:
         if self._llm.resolve_provider() != "heuristic":
             try:
                 io_ref = [
-                    {"input": p.input_text[:240], "output": p.output_text[:240]}
+                    {"input": p.input_text, "output": p.output_text}
                     for p in confirmed_io[:3]
                 ]
                 prompt = (
@@ -699,7 +760,11 @@ class DataCurator:
                 for idx, item in enumerate(resp.get("pairs") or [], start=1):
                     if not isinstance(item, dict):
                         continue
-                    u = str(item.get("user") or "").strip()
+                    u = item.get("user")
+                    if isinstance(u, (dict, list)):
+                        u = json.dumps(u, ensure_ascii=False)
+                    if not isinstance(u, str):
+                        continue
                     a = item.get("assistant")
                     a_str = json.dumps(a, ensure_ascii=False) if isinstance(a, (dict, list)) else str(a or "").strip()
                     if u and a_str:

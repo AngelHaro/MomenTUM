@@ -71,7 +71,7 @@ async def test_sufficient_user_seed_data_skips_keenable_completely() -> None:
         json.dumps(
             {
                 "user": f"Customer ticket #{i}: billing inquiry regarding workspace invoice {1000 + i}",
-                "assistant": json.dumps({"category": ["billing","security"][i % 2], "priority": "normal"}),
+                "assistant": json.dumps({"category": ["billing","security"][i % 2], "priority": "normal", "action": "Route ticket", "confidence": 0.94}),
             }
         )
         for i in range(55)
@@ -155,8 +155,8 @@ async def test_small_seed_enriches_with_real_keenable_and_hf_rows() -> None:
             200,
             json={
                 "rows": [
-                    {"row": {"text": f"Real customer support question number {i} about account access", "label": "security"}}
-                    for i in range(12)
+                    {"row": {"text": f"Real customer support question number {i} about account access", "label": json.dumps({"category":"security", "priority":"normal","action":"Route ticket","confidence":0.94})}}
+                    for i in range(15)
                 ]
             },
         )
@@ -169,7 +169,7 @@ async def test_small_seed_enriches_with_real_keenable_and_hf_rows() -> None:
     try:
         curator = DataCurator(keenable=keenable, hf=hf, llm=llm, sufficient_threshold=50, min_viable_count=16)
         task_spec = _fallback_task_spec("Classify SaaS support tickets into JSON", UsageProfile())
-        seed = json.dumps({"user": "Duplicate charge on Pro invoice", "assistant": '{"category":"billing"}'})
+        seed = json.dumps({"user": "Duplicate charge on Pro invoice", "assistant": '{"category":"billing","priority":"normal","action":"Route ticket","confidence":0.94}'})
         _, summary = await curator.curate_strict_real(
             task_spec=task_spec,
             confirmed_io=_fallback_sample_io(task_spec),
@@ -266,3 +266,20 @@ async def test_truncated_extraction_splits_and_recovers_grounded_pairs():
     rows = await curator._extract_web_batch(task_spec=spec, confirmed_io=[], passages=passages, limit=4)
     assert sizes == [4, 2, 2]
     assert [(row.source_excerpt, row.source_url) for row in rows] == passages
+
+def test_confirmed_email_input_and_json_output_shape():
+    from app.pipeline.curator import _confirmed_format
+    from app.schemas import DatasetSample, SampleIOPair
+
+    task = _fallback_task_spec("Triage refund emails into JSON", UsageProfile())
+    task.output_format = "json"
+    expected = {"intent": "refund", "approved": True, "details": [{"reason": "damaged"}]}
+    email = "Subject: Refund request\n\nMy order arrived damaged."
+    accepts = _confirmed_format(task, [SampleIOPair(id="1", input_text=email, output_text=json.dumps(expected))])
+    sample = DatasetSample(id="1", system="Triage", user=email, assistant=json.dumps(expected), source="user_seed", split="train")
+    assert accepts(sample)
+    assert not accepts(sample.model_copy(update={"user": "Just a question"}))
+    assert not accepts(sample.model_copy(update={"user": "Subject: No body"}))
+    for bad in [dict(expected, approved="true"), dict(expected, extra=1), {"intent": "refund"},
+                dict(expected, details=[{"reason": 4}])]:
+        assert not accepts(sample.model_copy(update={"assistant": json.dumps(bad)}))

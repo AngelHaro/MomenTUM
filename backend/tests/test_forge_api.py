@@ -132,7 +132,7 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path, scenario: s
                 json.dumps(
                     {
                         "user": f"Support ticket #{i}: billing invoice issue #{100 + i}",
-                        "assistant": json.dumps({"category": ["billing","security"][i % 2], "priority": "normal"}),
+                        "assistant": json.dumps({"category": ["billing","security"][i % 2], "priority": "normal", "action":"Route ticket", "confidence":0.94}),
                     }
                 )
                 for i in range(55)

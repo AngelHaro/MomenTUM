@@ -144,7 +144,7 @@ async def test_same_gpu_warm_worker_reused_across_retrain_and_consecutive_runs(t
     app = create_app(settings=cfg)
 
     import json
-    seed = "\n".join(json.dumps({"user":f"Ticket {i}: refund request","assistant":json.dumps({"intent":["refund","exchange"][i%2]})}) for i in range(55))
+    seed = "\n".join(json.dumps({"user":f"Ticket {i}: refund request","assistant":json.dumps({"category":["refund","exchange"][i%2],"priority":"normal","action":"Route ticket","confidence":0.94})}) for i in range(55))
 
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
