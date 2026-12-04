@@ -998,6 +998,12 @@ class VerdaForgeOrchestrator:
                         run = refreshed
 
                     next_hp = self._attempt_retrain_hps.get(run_id)
+                    last = run.attempts[-1]
+                    if (next_hp is None and last.status == "completed" and run.artifact_ready
+                            and last.final_eval_accuracy is not None
+                            and last.final_eval_accuracy < run.task_spec.target_accuracy
+                            and last.stop_reason != "stop_budget_cap"):
+                        next_hp = current_hp
                     if (
                         next_hp is not None
                         and attempt_num < max_attempts
@@ -1023,25 +1029,19 @@ class VerdaForgeOrchestrator:
                 max(0.0, option.pricing.verda_training_usd - run.total_accrued_verda_usd), 2
             )
             last = run.attempts[-1]
-            success = (
-                last.status == "completed" and run.artifact_ready and self.packager.get_zip_path(run)
-                and run.final_accuracy is not None and run.final_accuracy >= run.task_spec.target_accuracy
-            )
-            run.status = "completed" if success else "failed"
-            if run.status == "failed":
-                if last.status == "failed":
-                    run.error_message = last.stop_reason or "Worker failed."
-                elif not run.artifact_ready or not self.packager.get_zip_path(run):
-                    run.error_message = "Final adapter upload is missing or unreadable."
-                else:
-                    run.error_message = f"Final evaluation {run.final_accuracy} missed target {run.task_spec.target_accuracy}."
+            if last.status != "completed":
+                run.error_message = last.stop_reason or "Training did not finish."
+            elif not run.artifact_ready or not self.packager.get_zip_path(run):
+                run.error_message = "Final adapter upload is missing or unreadable."
             else:
                 run.error_message = None
+            run.status = "failed" if run.error_message else "completed"
+            run.final_accuracy = last.final_eval_accuracy
             run.completed_at = utc_now_iso()
             run.progress = ProgressUpdate(
                 stage="completed" if run.status == "completed" else "failed",
                 status_text=(
-                    f"Fine-tuning complete on Verda {gpu.code}! Weights ready to download or deploy."
+                    "Your model is ready to download."
                     if run.status == "completed"
                     else f"Training stopped with error: {run.error_message}"
                 ),
@@ -1230,6 +1230,11 @@ class VerdaForgeOrchestrator:
         if "[sfs_synced]" in clean_message:
             run.sfs_synced = True
             clean_message = clean_message.replace("[sfs_synced]", "").strip()
+
+        if telemetry.status == "completed":
+            clean_message = "Training complete. Preparing your model."
+        elif telemetry.status in {"training", "evaluating"}:
+            clean_message = f"Training step {telemetry.step} of {telemetry.total_steps}."
 
         attempt = run.attempts[-1] if run.attempts else None
         if attempt is not None:

@@ -291,6 +291,22 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path, scenario: s
             )
             assert done.status_code == 200
 
+            if scenario == "failed_evaluation":
+                for _ in range(40):
+                    pending = (await client.get(f"/api/v1/runs/{run_id}")).json()
+                    if len(pending["attempts"]) == 2:
+                        break
+                    await asyncio.sleep(0.05)
+                assert len(pending["attempts"]) == 2
+                completion["phase"] = "retrain"
+                retried = await client.post(
+                    f"/api/v1/runs/{run_id}/worker/artifacts",
+                    headers={"Authorization": f"Bearer {w_tok}"},
+                    files={"file": ("weights.zip", buf.getvalue(), "application/zip")},
+                    data={"completion": json.dumps(completion)},
+                )
+                assert retried.status_code == 200
+
             # Wait for background run teardown & completion
             for _ in range(40):
                 final_run = (await client.get(f"/api/v1/runs/{run_id}")).json()
@@ -299,10 +315,12 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path, scenario: s
                 await asyncio.sleep(0.05)
 
             if scenario == "failed_evaluation":
-                assert final_run["status"] == "failed"
-                assert final_run["progress"]["progress_pct"] < 100
-                assert "evaluation" in final_run["error_message"]
-                assert "event: run_failed" in (await client.get(f"/api/v1/runs/{run_id}/stream")).text
+                assert final_run["status"] == "completed"
+                assert final_run["progress"]["progress_pct"] == 100
+                assert len(final_run["attempts"]) == 2
+                assert final_run["final_accuracy"] == 0.1
+                assert final_run["progress"]["status_text"] == "Your model is ready to download."
+                assert (await client.get(f"/api/v1/runs/{run_id}/download")).status_code == 200
                 return
             assert final_run["status"] == "completed"
             snapshot = final_run["progress"]
