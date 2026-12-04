@@ -81,8 +81,6 @@ class Settings(BaseSettings):
 
     # CREEM Merchant of Record (Live Checkout, Multi-Account Splits & Monthly Subscriptions)
     creem_enabled: bool = True
-    creem_test_mode: bool = False
-    creem_sandbox_api_key: str = ""
     creem_api_key: str = ""
     creem_webhook_secret: str = ""
     creem_product_id: str = ""
@@ -136,7 +134,7 @@ class Settings(BaseSettings):
 
     @property
     def creem_base_url(self) -> str:
-        return "https://test-api.creem.io" if self.creem_test_mode else "https://api.creem.io"
+        return "https://api.creem.io"
 
 
 @lru_cache(maxsize=1)

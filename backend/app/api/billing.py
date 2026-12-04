@@ -119,6 +119,8 @@ async def creem_webhook(
         session = await store.get_session_by_checkout(checkout_id)
 
     if session is not None:
+        if session.creem_mode != "live_production":
+            return {"received": True, "status": "ignored"}
         if event_type in {"checkout.completed", "payment.succeeded", "order.paid"} and session.checkout_id and checkout_id == session.checkout_id:
             if session.delivery_mode == "hosted":
                 await orchestrator.verify_checkout_and_mark_paid(session.session_id)
@@ -133,14 +135,6 @@ async def creem_webhook(
 async def list_products(creem: CreemClient = Depends(get_creem)) -> dict[str, Any]:
     try:
         return await creem.list_products()
-    except CreemError as exc:
-        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
-
-
-@router.post("/sandbox")
-async def create_sandbox(creem: CreemClient = Depends(get_creem)) -> dict[str, Any]:
-    try:
-        return await creem.create_keyless_sandbox()
     except CreemError as exc:
         raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
 

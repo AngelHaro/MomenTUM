@@ -450,9 +450,9 @@ class VerdaForgeOrchestrator:
         if session.subscription_status in {"pending", "active"}:
             return session
         option = next(o for o in session.options if o.option_id == session.selected_option_id)
-        if not self._settings.creem_test_mode and not self._settings.creem_api_key:
+        if not self._settings.creem_api_key:
             raise ValueError("Configure live Creem billing before enabling hosted models.")
-        use_test_sandbox = self._settings.creem_test_mode and not self._settings.creem_api_key
+        use_test_sandbox = False
 
         monthly_usd = option.pricing.monthly_subscription_price_usd
         msplit = option.pricing.monthly_split
@@ -712,6 +712,9 @@ class VerdaForgeOrchestrator:
                             ("Shared storage is unavailable", "Shared storage preflight failed")))
             ):
                 return existing
+
+        if session.creem_mode != "live_production":
+            raise PermissionError("Start a new session and complete a live checkout to train a model.")
 
         if session.delivery_mode == "hosted" and (session.subscription_status != "active" or not await self._store.has_hosting_period(session_id)):
             raise PermissionError("An active hosting subscription is required before training.")

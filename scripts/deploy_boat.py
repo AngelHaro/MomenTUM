@@ -78,9 +78,7 @@ async def deploy(repo_url: str, branch: str, name: str, port: int, ttl_seconds: 
             "KEENABLE_API_KEY": settings.keenable_api_key,
             "HF_TOKEN": settings.hf_token,
             "CREEM_ENABLED": str(settings.creem_enabled).lower(),
-            "CREEM_TEST_MODE": str(settings.creem_test_mode).lower(),
             "CREEM_API_KEY": settings.creem_api_key,
-            "CREEM_SANDBOX_API_KEY": settings.creem_sandbox_api_key,
             "CREEM_WEBHOOK_SECRET": settings.creem_webhook_secret,
             "CREEM_ENABLE_SPLITS": str(settings.creem_enable_splits).lower(),
             "CREEM_VERDA_RECIPIENT": settings.creem_verda_recipient,
@@ -124,7 +122,7 @@ async def deploy(repo_url: str, branch: str, name: str, port: int, ttl_seconds: 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Deploy VerdaForge to a Boat sandbox.")
     parser.add_argument("--repo", default="https://github.com/JuliGH6/MomenTUM.git")
-    parser.add_argument("--branch", default="main")
+    parser.add_argument("--branch", default="realpayments")
     parser.add_argument("--name", default="verdaforge")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--ttl", type=int, default=7200)

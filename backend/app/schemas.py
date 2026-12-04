@@ -52,7 +52,7 @@ class SessionChatRequest(BaseModel):
 class SessionCheckoutRequest(BaseModel):
     option_id: Literal["lean", "balanced", "max_accuracy"]
     customer_email: str | None = Field(default=None, max_length=180)
-    use_test_sandbox: bool = False
+    use_test_sandbox: Literal[False] = False
     delivery_mode: Literal["download", "hosted"] | None = None
     include_monthly_subscription: bool = False
 
@@ -60,7 +60,7 @@ class SessionCheckoutRequest(BaseModel):
 class CreateSubscriptionRequest(BaseModel):
     option_id: Literal["lean", "balanced", "max_accuracy"] | None = None
     customer_email: str | None = Field(default=None, max_length=180)
-    use_test_sandbox: bool = False
+    use_test_sandbox: Literal[False] = False
 
 
 class DeployRequest(BaseModel):

@@ -13,7 +13,7 @@
     } catch { /* Storage is optional. */ }
   </script>
   <link rel="stylesheet" href="/static/wizard.css?v=65a9c3fe8162">
-  <script type="module" src="/static/wizard.js?v=8d43d76e5427"></script>
+  <script type="module" src="/static/wizard.js?v=dcfd25924fc7"></script>
 </head>
 <body>
   <main class="wizard" aria-label="Train a model">
@@ -108,9 +108,6 @@
             <label><input type="radio" name="delivery" value="download" checked> Download weights</label>
             <label><input type="radio" name="delivery" value="hosted" disabled> Host on Verda (coming soon)</label>
           </fieldset>
-          <div class="checkout-toggles">
-            <label class="checkbox-row"><input id="sandbox" type="checkbox" checked> Use Creem test checkout</label>
-          </div>
           <div class="tiers" id="tiers" role="group" aria-label="Payment tiers"></div>
           <footer class="actions">
             <button type="button" class="text-button back" data-back="1"><span aria-hidden="true">←</span> Back</button>
@@ -127,7 +124,6 @@
           <form id="payment-form" autocomplete="off">
             <div class="checkout-links">
               <a class="secondary" id="creem-link" target="_blank" rel="noopener noreferrer">Open Creem training checkout ↗</a>
-              <button type="button" class="secondary" id="sandbox-pay" data-loading="Confirming sandbox…" hidden>Complete test payment</button>
             </div>
             <footer class="actions">
               <button type="button" class="text-button back" id="back-to-tiers"><span aria-hidden="true">←</span> Plans</button>

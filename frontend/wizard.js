@@ -341,12 +341,10 @@ function renderSession() {
       renderSplitCard(option);
     }
     $("creem-link").href = session.checkout_url || "";
-    $("creem-link").hidden = session.delivery_mode === "hosted" || session.checkout_status !== "pending" || !session.checkout_url;
-    $("sandbox-pay").hidden =
-      session.delivery_mode === "hosted" || session.checkout_status !== "pending" || session.creem_mode !== "test_sandbox";
-    $("sandbox").checked = session.creem_mode === "test_sandbox";
+    $("creem-link").hidden = session.creem_mode !== "live_production" || session.delivery_mode === "hosted" || session.checkout_status !== "pending" || !session.checkout_url;
 
-    showCheckout(session.checkout_status !== "expired");
+
+    showCheckout(session.creem_mode === "live_production" && session.checkout_status !== "expired");
   }
   updateNavigation();
 }
@@ -575,7 +573,7 @@ $("delivery-choice").addEventListener("change", () => {
   showTiers(session.options, picked);
 });
 
-// Step 3: Checkout, Sandbox Confirm & Payment Verification
+// Step 3: Checkout and payment verification
 $("open-checkout").addEventListener("click", () =>
   action(
     "payment",
@@ -583,23 +581,21 @@ $("open-checkout").addEventListener("click", () =>
       if (session.checkout_status === "completed") return goTo(3);
       const picked = $("tiers").querySelector("input:checked")?.value;
       if (!picked) throw new Error("Choose a plan to continue.");
-      const sandbox = $("sandbox").checked;
       if (
         session.checkout_status !== "pending" ||
         picked !== session.selected_option_id ||
         chosenDelivery() !== session.delivery_mode ||
-        sandbox !== (session.creem_mode === "test_sandbox")
+        session.creem_mode !== "live_production"
       ) {
         session = await request(sessionPath() + "/checkout", {
           option_id: picked,
           delivery_mode: chosenDelivery(),
-          use_test_sandbox: sandbox,
         });
       }
       if (session.delivery_mode !== chosenDelivery() || session.selected_option_id !== picked) {
         throw new Error("Checkout could not confirm your delivery choice. Please try again.");
       }
-      if (!session.checkout_url) throw new Error("Creem did not return a checkout link. Please try again.");
+      if (session.creem_mode !== "live_production" || !session.checkout_url) throw new Error("Creem did not return a checkout link. Please try again.");
       rememberSession(session.session_id);
       location.assign(session.checkout_url);
     },
@@ -629,22 +625,6 @@ $("payment-form").addEventListener("submit", (event) => {
   event.preventDefault();
   action("payment", verifyPayment, $("pay"), "verify");
 });
-
-$("sandbox-pay").addEventListener("click", () =>
-  action(
-    "payment",
-    async () => {
-      session = await request(sessionPath() + "/sandbox-confirm?kind=training", {});
-      renderSession();
-      if (session.checkout_status === "completed") {
-        goTo(3);
-        await startOrResumeTraining();
-      }
-    },
-    $("sandbox-pay"),
-    "verify",
-  ),
-);
 
 async function startOrResumeTraining(retryRunId = null) {
   $("train").hidden = true;

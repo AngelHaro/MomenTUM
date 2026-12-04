@@ -159,30 +159,3 @@ async def check_monthly_subscription_status(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except CreemError as exc:
         raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
-
-
-@router.post("/{session_id}/sandbox-confirm", response_model=PlanningSession)
-async def confirm_test_sandbox_payment(
-    session_id: str,
-    kind: str = "training",
-    store: RunStore = Depends(get_store),
-    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
-) -> PlanningSession:
-    """Simulate checkout.completed strictly for test_sandbox checkouts during interactive UI testing."""
-    session = await store.get_session(session_id)
-    if session is None:
-        raise HTTPException(status_code=404, detail=f"Session {session_id!r} not found.")
-    mode = session.subscription_creem_mode if kind == "subscription" else session.creem_mode
-    if mode != "test_sandbox":
-        raise HTTPException(
-            status_code=403,
-            detail="Sandbox confirmation is only permitted when creem_mode is 'test_sandbox'.",
-        )
-    try:
-        if kind == "subscription":
-            return await orchestrator.verify_subscription_and_mark_active(session_id)
-        return await orchestrator.verify_checkout_and_mark_paid(session_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except CreemError as exc:
-        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc

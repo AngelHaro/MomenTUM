@@ -107,7 +107,7 @@
         : "Verda: not configured";
 
       $("dot-creem").className = `dot ${data.creem_configured ? "ok" : "warn"}`;
-      $("lbl-creem").textContent = data.creem_configured ? `CREEM (${data.creem_mode})` : "CREEM (sandbox)";
+      $("lbl-creem").textContent = data.creem_configured ? `CREEM (${data.creem_mode})` : "CREEM unavailable";
 
       $("dot-keenable").className = "dot ok";
       $("lbl-keenable").textContent = `Keenable (${data.keenable_mode})`;
@@ -269,7 +269,7 @@
     // Checkout Status Strip
     if (sess.checkout_id) {
       $("checkout-box").classList.remove("hidden");
-      $("btn-open-creem").href = sess.checkout_url || "#";
+      $("btn-open-creem").href = sess.creem_mode === "live_production" ? sess.checkout_url : null;
       const isPaid = sess.checkout_status === "completed";
       $("checkout-title").textContent = isPaid
         ? "CREEM Payment Confirmed ✓"
@@ -368,7 +368,6 @@
         body: JSON.stringify({
           option_id: optionId,
           delivery_mode: $("studio-delivery").value,
-          use_test_sandbox: $("chk-creem-sandbox").checked,
         }),
       });
       if (!res.ok) throw new Error(await res.text());
@@ -377,7 +376,7 @@
         throw new Error("Checkout could not confirm your delivery choice. Please try again.");
       }
       renderSession(sess);
-      if (sess.checkout_url) {
+      if (sess.creem_mode === "live_production" && sess.checkout_url) {
         location.assign(sess.checkout_url);
       }
     } catch (err) {
