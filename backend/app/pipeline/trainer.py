@@ -26,6 +26,7 @@ def generate_live_training_script(
     phase: str = "final",
     output_format: str = "text",
     max_device_batch_size: int = 8,
+    require_sfs: bool = True,
 ) -> str:
     """Generate a complete live PyTorch/PEFT/TRL QLoRA script that streams telemetry & obeys Kimi early-stopping."""
     target_modules = list(
@@ -41,6 +42,7 @@ saves LoRA weights to Verda SFS ({sfs_output_dir}), and uploads adapter ZIP to b
 
 from __future__ import annotations
 
+import filecmp
 import inspect
 import json
 import os
@@ -334,19 +336,20 @@ def run_training() -> None:
     (adapter_dir / "base_revision.json").write_text(json.dumps({{"model_id": MODEL_ID, "revision": snapshot.name}}))
 
     # Sync LoRA adapter to Verda Shared File System (SFS) if available for Serverless vLLM deployment
-    if os.environ.get("VERDAFORGE_SFS_MOUNTED") != "1":
-        raise RuntimeError("Shared storage is unavailable")
     sfs_synced = False
-    try:
-        sfs_out = Path(SFS_OUTPUT_DIR)
-        sfs_adapter = sfs_out / "lora_adapter"
+    if {require_sfs!r}:
+        mount = os.environ.get("VERDAFORGE_SFS_MOUNT", "")
+        if not mount or not os.path.ismount(mount):
+            raise RuntimeError("Shared filesystem disappeared before saving the adapter")
+        sfs_adapter = Path(SFS_OUTPUT_DIR) / "lora_adapter"
         sfs_adapter.mkdir(parents=True, exist_ok=True)
         for item in adapter_dir.iterdir():
             if item.is_file():
-                shutil.copy2(item, sfs_adapter / item.name)
-        sfs_synced = os.environ.get("VERDAFORGE_SFS_MOUNTED") == "1"
-    except Exception as exc:
-        raise RuntimeError("Shared-storage artifact copy failed") from exc
+                dest = sfs_adapter / item.name
+                shutil.copy2(item, dest)
+                if not filecmp.cmp(item, dest, shallow=False):
+                    raise RuntimeError(f"Shared-storage readback failed for {{item.name}}")
+        sfs_synced = True
 
     # Package clean LoRA adapter ZIP and upload back to backend for user download
     zip_path = local_work / "weights.zip"
@@ -426,6 +429,7 @@ def generate_persistent_worker_bootstrap_script(
     sfs_nfs_target: str | None = None,
     hf_token: str = "",
     max_idle_seconds: int = 1920,
+    require_sfs: bool = False,
 ) -> str:
     """Create a persistent Verda GPU worker startup script that installs CUDA/PyTorch ONCE and reuses the GPU across runs & retrains."""
     base = callback_base_url.rstrip("/")
@@ -434,9 +438,23 @@ def generate_persistent_worker_bootstrap_script(
     if sfs_nfs_target:
         nfs_mount_block = f"""
 mkdir -p "{sfs_mount_path}"
-if mount -t nfs -o nconnect=16,soft,timeo=50 "{sfs_nfs_target}" "{sfs_mount_path}" 2>/dev/null || mountpoint -q "{sfs_mount_path}"; then
-  export VERDAFORGE_SFS_MOUNTED="1"
-fi
+for version in auto 4.2 4.1; do
+  options=nconnect=16,retry=0
+  if [ "$version" != auto ]; then options="$options,vers=$version"; fi
+  if ! mountpoint -q "{sfs_mount_path}"; then
+    timeout 25 mount -v -t nfs -o "$options" "{sfs_nfs_target}" "{sfs_mount_path}" || true
+  fi
+  source=$(findmnt -rn -o SOURCE --mountpoint "{sfs_mount_path}" || true)
+  if [ "$source" = "{sfs_nfs_target}" ] && mkdir -p "{sfs_mount_path}/verdaforge"; then
+    if probe=$(mktemp "{sfs_mount_path}/verdaforge/.probe.XXXXXXXX") && printf '%s' "{worker_id}" > "$probe" && [ "$(cat "$probe")" = "{worker_id}" ]; then
+      rm -f "$probe"
+      export VERDAFORGE_SFS_MOUNTED=1
+      poll_status installing false "Verified shared storage: wrote and read back a file on {sfs_mount_path}"
+      break
+    fi
+  fi
+  sleep 4
+done
 """
     return f"""#!/usr/bin/env bash
 set -euo pipefail
@@ -473,6 +491,11 @@ poll_status "installing" "false" "Verda GPU VM online — mounting storage & che
 apt-get -o DPkg::Lock::Timeout=120 update -qq
 apt-get -o DPkg::Lock::Timeout=120 install -y -qq python3-venv nfs-common curl >/dev/null
 {nfs_mount_block}
+if [ "{int(require_sfs)}" = 1 ] && [ "$VERDAFORGE_SFS_MOUNTED" != 1 ]; then
+  reason=$(tail -n 8 /opt/verdaforge/bootstrap.log | tr -cd '[:alnum:] .:/_=-' | tail -c 380)
+  poll_status dead false "Shared storage preflight failed before training: $reason"
+  exit 1
+fi
 
 if [ "$VERDAFORGE_SFS_MOUNTED" = "1" ] && mkdir -p "{sfs_mount_path}/.verdaforge_cache/pip" "{sfs_mount_path}/.verdaforge_cache/hf" 2>/dev/null; then
   export PIP_CACHE_DIR="{sfs_mount_path}/.verdaforge_cache/pip"

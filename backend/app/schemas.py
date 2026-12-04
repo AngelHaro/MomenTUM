@@ -468,6 +468,7 @@ class MacExport(BaseModel):
 
 
 class FineTuneRun(BaseModel):
+    verda_budget_limit_usd: float | None = None
     base_revision: str | None = None
     mac_export: MacExport = Field(default_factory=MacExport)
     run_id: str
