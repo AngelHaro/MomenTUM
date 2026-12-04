@@ -685,11 +685,11 @@ class VerdaForgeOrchestrator:
     # Step 2 & 3: Start Paid Run -> Real Data Curation -> Live Verda GPU Training
     # ------------------------------------------------------------------
 
-    async def start_paid_run(self, *, session_id: str, public_origin: str) -> FineTuneRun:
+    async def start_paid_run(self, *, session_id: str, public_origin: str, retry_failed_run: str | None = None) -> FineTuneRun:
         async with self._start_lock:
-            return await self._start_paid_run(session_id=session_id, public_origin=public_origin)
+            return await self._start_paid_run(session_id=session_id, public_origin=public_origin, retry_failed_run=retry_failed_run)
 
-    async def _start_paid_run(self, *, session_id: str, public_origin: str) -> FineTuneRun:
+    async def _start_paid_run(self, *, session_id: str, public_origin: str, retry_failed_run: str | None = None) -> FineTuneRun:
         session = await self._store.get_session(session_id)
         if session is None:
             raise ValueError(f"Session {session_id} not found.")
@@ -704,7 +704,10 @@ class VerdaForgeOrchestrator:
 
         if session.run_id:
             existing = await self._store.get_run(session.run_id)
-            if existing is not None:
+            if existing is not None and not (
+                existing.run_id == retry_failed_run and existing.status == "failed"
+                and existing.dataset is None and not existing.attempts and not existing.total_accrued_verda_usd
+            ):
                 return existing
 
         if session.delivery_mode == "hosted" and (session.subscription_status != "active" or not await self._store.has_hosting_period(session_id)):

@@ -15,7 +15,7 @@ from typing import Any, Literal
 
 from app.clients.huggingface import HuggingFaceClient
 from app.clients.keenable import FetchedPage, KeenableClient, SearchResult
-from app.clients.llm import LLMClient
+from app.clients.llm import LLMOutputError, LLMClient
 from app.pipeline.prompts import (
     KIMI_REAL_DATA_EXTRACT_SYSTEM,
 )
@@ -504,13 +504,13 @@ class DataCurator:
                                           if _valid_sample(s, task_spec.output_format == "json")])
         seen_inputs = {" ".join(s.user.casefold().split()) for s in real_combined}
         accepted_web = 0
-        for start in range(0, len(passages), 16):
+        for start in range(0, len(passages), 6):
             remaining = max(target_samples, self._min_viable_count) - len(real_combined)
             if remaining <= 0:
                 break
-            rows = await self._extract_real_keenable_pairs(
+            rows = await self._extract_web_batch(
                 task_spec=task_spec, confirmed_io=confirmed_io,
-                passages=passages[start:start + 16], limit=min(remaining, 16))
+                passages=passages[start:start + 6], limit=min(remaining, 6))
             for row in rows:
                 key = " ".join(row.user.casefold().split())
                 if key in seen_inputs or not _valid_sample(row, task_spec.output_format == "json"):
@@ -562,6 +562,28 @@ class DataCurator:
             return []
         return await self._keenable.fetch(urls, max_chars=12000, session_id=session_id)
 
+    async def _extract_web_batch(
+        self, *, task_spec: TaskSpec, confirmed_io: list[SampleIOPair],
+        passages: list[tuple[str, str]], limit: int,
+    ) -> list[DatasetSample]:
+        """Retry malformed responses on progressively smaller groups of source passages."""
+        try:
+            return await self._extract_real_keenable_pairs(
+                task_spec=task_spec, confirmed_io=confirmed_io, passages=passages, limit=limit)
+        except LLMOutputError:
+            logger.warning("Invalid Kimi extraction for %d passages", len(passages))
+            if len(passages) <= 1:
+                return []
+        middle = len(passages) // 2
+        rows = []
+        for group in (passages[:middle], passages[middle:]):
+            remaining = limit - len(rows)
+            if remaining > 0:
+                rows.extend(await self._extract_web_batch(
+                    task_spec=task_spec, confirmed_io=confirmed_io, passages=group,
+                    limit=min(remaining, len(group))))
+        return rows
+
     async def _extract_real_keenable_pairs(
         self,
         *,
@@ -592,7 +614,8 @@ class DataCurator:
             system_prompt=KIMI_REAL_DATA_EXTRACT_SYSTEM,
             user_prompt=prompt,
             tier="fast",
-            max_tokens=3600,
+            max_tokens=4096,
+            reasoning_effort="none",
         )
         for idx, item in enumerate(resp.get("pairs") or [], start=1):
             if not isinstance(item, dict):

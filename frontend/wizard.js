@@ -464,8 +464,8 @@ function applyRunState(run) {
       run.progress?.status_text ||
       "Training failed.";
     showError("train", reason);
-    $("train").hidden = false;
-    $("train").textContent = "Try again";
+    $("train").hidden = Boolean(run.dataset || run.attempts?.length || run.total_accrued_verda_usd);
+    $("train").textContent = "Retry data curation";
     $("train").disabled = false;
   } else if (run.status === "completed") {
     stopWatchingRun();
@@ -728,13 +728,14 @@ $("sandbox-sub-pay").addEventListener("click", () =>
 );
 
 // Step 4: Train, Push to Verda, and Monthly Subscription
-async function startOrResumeTraining() {
+async function startOrResumeTraining(retryRunId = null) {
   $("train").hidden = true;
   showError("train");
   try {
-    if (!session.run_id) {
+    if (!session.run_id || retryRunId) {
       showProgress(0, "Starting training…");
-      const run = await request(sessionPath() + "/start", {});
+      const query = retryRunId ? "?retry_failed_run=" + encodeURIComponent(retryRunId) : "";
+      const run = await request(sessionPath() + "/start" + query, {});
       session.run_id = run.run_id;
       applyRunState(run);
     }
@@ -748,7 +749,9 @@ async function startOrResumeTraining() {
   }
 }
 
-$("train").addEventListener("click", startOrResumeTraining);
+$("train").addEventListener("click", () => startOrResumeTraining(
+  currentRun?.status === "failed" ? currentRun.run_id : null
+));
 
 async function deployPaidModel(runId) {
   const dep = await request(`runs/${encodeURIComponent(runId)}/deploy`, {

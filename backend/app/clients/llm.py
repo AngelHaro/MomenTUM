@@ -20,6 +20,10 @@ class LLMError(Exception):
     """Raised when an LLM call fails or returns invalid structured output."""
 
 
+class LLMOutputError(LLMError):
+    """The provider returned an incomplete or invalid structured response."""
+
+
 @dataclass(slots=True)
 class TokenUsageStats:
     prompt_tokens: int = 0
@@ -42,7 +46,7 @@ def extract_json_object(raw_text: str) -> dict[str, Any]:
     """Robustly parse a JSON object from an LLM response (handling markdown fences and prose)."""
     text = raw_text.strip()
     if not text:
-        raise LLMError("Empty LLM response when expecting JSON.")
+        raise LLMOutputError("Empty LLM response when expecting JSON.")
 
     try:
         parsed = json.loads(text)
@@ -68,9 +72,9 @@ def extract_json_object(raw_text: str) -> dict[str, Any]:
             if isinstance(parsed, dict):
                 return parsed
         except json.JSONDecodeError as exc:
-            raise LLMError(f"Could not parse JSON object from LLM output: {exc}") from exc
+            raise LLMOutputError(f"Could not parse JSON object from LLM output: {exc}") from exc
 
-    raise LLMError("No valid JSON object found in LLM output.")
+    raise LLMOutputError("No valid JSON object found in LLM output.")
 
 
 class LLMClient:
