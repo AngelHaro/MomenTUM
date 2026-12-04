@@ -447,23 +447,6 @@ class VerdaCloudClient:
         if preferred_image in supported_images:
             return preferred_image
 
-        for fallback in (
-            "24.04.cuda12.9.docker",
-            "24.04.cuda12.9-v100.docker",
-            "24.04.cuda13.0.docker",
-            "24.04.cuda13.4.docker",
-            "ubuntu-24.04-cuda-12.6-docker",
-            "26.04.cuda13.4.docker",
-        ):
-            if fallback in supported_images:
-                logger.warning(
-                    "Verda does not support image %s on %s. Using %s.",
-                    preferred_image,
-                    instance_type,
-                    fallback,
-                )
-                return fallback
-
         raise VerdaCloudError(
             f"Verda image {preferred_image} is incompatible with {instance_type}. "
             "Set VERDA_CUDA_IMAGE to a supported Ubuntu CUDA image. "

@@ -15,7 +15,7 @@ from typing import Any, Literal
 
 from app.clients.huggingface import HuggingFaceClient
 from app.clients.keenable import FetchedPage, KeenableClient, SearchResult
-from app.clients.llm import LLMClient, LLMError, LLMOutputError
+from app.clients.llm import LLMOutputError, LLMClient
 from app.pipeline.prompts import (
     KIMI_REAL_DATA_EXTRACT_SYSTEM,
 )
@@ -673,9 +673,6 @@ class DataCurator:
             logger.warning("Invalid Kimi extraction for %d passages", len(passages))
             if len(passages) <= 1:
                 return []
-        except LLMError:
-            logger.warning("Skipping web extraction batch because inference is unavailable")
-            return []
         middle = len(passages) // 2
         rows = []
         for group in (passages[:middle], passages[middle:]):

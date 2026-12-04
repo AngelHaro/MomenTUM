@@ -238,7 +238,9 @@ class KeenableClient:
         if not cleaned_query:
             return []
 
-        keyed = self.has_api_key
+        if not self.has_api_key:
+            raise RuntimeError("Keenable credentials are missing.")
+        keyed = True
         path = "/v1/search" if keyed else "/v1/search/public"
 
         body: dict[str, Any] = {
@@ -310,7 +312,9 @@ class KeenableClient:
         if not deduped:
             return []
 
-        keyed = self.has_api_key
+        if not self.has_api_key:
+            raise RuntimeError("Keenable credentials are missing.")
+        keyed = True
         cap = 20 if keyed else 10
         deduped = deduped[:cap]
         path = "/v1/fetch" if keyed else "/v1/fetch/public"

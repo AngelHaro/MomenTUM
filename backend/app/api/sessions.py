@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-import logging
-
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.api.deps import get_orchestrator, get_store
 from app.clients.creem import CreemError
-from app.clients.llm import LLMError
 from app.pipeline.orchestrator import VerdaForgeOrchestrator
 from app.schemas import (
     CreateSessionRequest,
@@ -34,14 +31,7 @@ async def create_planning_session(
     orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
 ) -> PlanningSession:
     """Start a hybrid planning session: Kimi audits seed data, asks clarifying questions, and proposes Sample I/O."""
-    try:
-        return await orchestrator.create_session(payload)
-    except LLMError as exc:
-        logging.getLogger(__name__).warning("Kimi intake failed: %s", exc)
-        raise HTTPException(
-            status_code=503,
-            detail="Kimi could not generate the three examples. Please try again.",
-        ) from exc
+    return await orchestrator.create_session(payload)
 
 
 @router.get("", response_model=list[PlanningSession])

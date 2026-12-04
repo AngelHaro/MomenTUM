@@ -1,5 +1,8 @@
 # VerdaForge — Product & Build Specification
 
+For the running service, follow the [Boat deployment and rollback guide](docs/boat-deployment.md).
+
+
 Build a full-stack autonomous Small Language Model (SLM) fine-tuning and deployment platform using **LIVE Verda Cloud**, **LIVE Verda Inference (Kimi K3.1 Pro)**, **LIVE CREEM**, and **LIVE Keenable** (no simulated/fake training, payment, or data paths in production).
 
 ### 0. Core Agent Brain — Kimi K3.1 Pro via Verda Inference Subscription
