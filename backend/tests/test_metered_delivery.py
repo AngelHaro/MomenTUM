@@ -1,6 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 
 from app.clients.hosting_catalog import hosted_product, training_product
@@ -49,8 +50,9 @@ async def test_delivery_checkout_and_usage(tmp_path, delivery):
         session = PlanningSession(session_id="test", request=CreateSessionRequest(prompt="Classify support tickets"),
                                   task_spec=spec, seed_audit=SeedAudit(), options=options)
         await store.save_session(session)
-        await orch.create_session_checkout(session_id="test", option_id="lean", delivery_mode=delivery,
-                                           public_origin="https://test.example")
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://test.example") as client:
+            response = await client.post("/api/v1/sessions/test/checkout", json={"option_id": "lean", "delivery_mode": delivery})
+        assert response.status_code == 200 and response.json()["delivery_mode"] == delivery
         definition = creem.catalog_product.await_args.args[0]
         if delivery == "hosted":
             assert definition == hosted_product("lean")
