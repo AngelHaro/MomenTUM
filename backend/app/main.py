@@ -7,12 +7,12 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import billing, deployments, health, runs, sessions
+from app.api import agents, billing, deployments, health, runs, sessions
 from app.clients.creem import CreemClient
 from app.clients.huggingface import HuggingFaceClient
 from app.clients.keenable import KeenableClient
@@ -21,6 +21,7 @@ from app.clients.verda_cloud import VerdaCloudClient
 from app.config import Settings, get_settings
 from app.pipeline.orchestrator import VerdaForgeOrchestrator
 from app.storage import RunStore
+from app.marketplace import MarketplaceStore
 
 logging.basicConfig(
     level=logging.INFO,
@@ -52,6 +53,8 @@ def create_app(
         creem = creem_client or CreemClient(cfg)
         store = run_store or RunStore(cfg.database_path)
         await store.init()
+        app.state.marketplace = MarketplaceStore(store.database_path)
+        await app.state.marketplace.init()
 
         app.state.settings = cfg
         app.state.keenable = keenable
@@ -82,11 +85,15 @@ def create_app(
                 await asyncio.sleep(5)
 
         usage_sender = asyncio.create_task(send_usage_events())
+        senders = [usage_sender]
+        if cfg.marketplace_product_id:
+            senders.append(asyncio.create_task(agents.dispatch_jobs(app.state)))
         try:
             yield
         finally:
-            usage_sender.cancel()
-            await asyncio.gather(usage_sender, return_exceptions=True)
+            for sender in senders:
+                sender.cancel()
+            await asyncio.gather(*senders, return_exceptions=True)
             await app.state.orchestrator.shutdown()
             if keenable_client is None:
                 await keenable.aclose()
@@ -124,9 +131,15 @@ def create_app(
     )
 
     app.include_router(health.router)
-    app.include_router(sessions.router)
-    app.include_router(runs.router)
-    app.include_router(deployments.router)
+    async def wizard_resource(request: Request):
+        resource = request.path_params.get("run_id") or request.path_params.get("session_id") or ""
+        if resource.startswith("agent_") and "/{run_id}/worker/" not in request.scope["route"].path:
+            raise HTTPException(404, "Resource not found")
+
+    app.include_router(agents.router)
+    app.include_router(sessions.router, dependencies=[Depends(wizard_resource)])
+    app.include_router(runs.router, dependencies=[Depends(wizard_resource)])
+    app.include_router(deployments.router, dependencies=[Depends(wizard_resource)])
     app.include_router(billing.router)
 
     if FRONTEND_DIR.is_dir():

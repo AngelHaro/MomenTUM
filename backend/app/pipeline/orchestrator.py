@@ -716,13 +716,17 @@ class VerdaForgeOrchestrator:
         session = await self._store.get_session(session_id)
         if session is None:
             raise ValueError(f"Session {session_id} not found.")
-        if session.checkout_status != "completed" and session.checkout_id:
+        marketplace = session_id.startswith("agent_")
+        if marketplace:
+            if not await self._store.has_marketplace_reservation(session_id, session.checkout_id):
+                raise PermissionError("An active Marketplace training reservation is required.")
+        elif session.checkout_status != "completed" and session.checkout_id:
             # Re-verify live with CREEM before refusing
             try:
                 session = await self.verify_checkout_and_mark_paid(session_id)
             except CreemError:
                 pass
-        if session.checkout_status != "completed":
+        if not marketplace and session.checkout_status != "completed":
             raise PermissionError("CREEM payment must be completed before launching Verda GPU compute.")
 
         if session.run_id:
@@ -753,7 +757,9 @@ class VerdaForgeOrchestrator:
                 "VERDA_CLIENT_ID and VERDA_CLIENT_SECRET are required to launch live Verda Cloud GPU training."
             )
 
-        run_id = f"run_{uuid.uuid4().hex[:10]}"
+        if marketplace:
+            await self.mark_session_paid(session)
+        run_id = session_id if marketplace else f"run_{uuid.uuid4().hex[:10]}"
         worker_token = f"vfw_{secrets.token_urlsafe(24)}"
         sfs_mount = self._settings.verda_sfs_mount_path.rstrip("/")
         sfs_out = f"{sfs_mount}/verdaforge/{run_id}"

@@ -82,6 +82,9 @@ class Settings(BaseSettings):
     # CREEM Merchant of Record (Live Checkout, Multi-Account Splits & Monthly Subscriptions)
     creem_enabled: bool = True
     creem_api_key: str = ""
+    marketplace_product_id: str = ""
+    marketplace_listing_url: str = "https://www.creem.io/marketplace"
+    marketplace_key_secret: str = ""
     creem_webhook_secret: str = ""
     creem_product_id: str = ""
     creem_credits_per_verify: int = 1

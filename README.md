@@ -68,3 +68,35 @@ Small costs $50, Middle costs $100 and Big costs $200 per training job. Kimi rec
      - A scoped **API Key** for the customer's application
      - A link to the **Verda Console** (`https://console.verda.com/containers`)
      - Ready-to-use `cURL` / Python / JS snippets and an interactive test box.
+### Creem Agentic Marketplace
+
+The Small training product buys one fine-tuning job with downloadable weights. Configure the
+one-time product for seller-issued access (no Creem license, file, or credit add-on). Set
+`MARKETPLACE_PRODUCT_ID` to its Creem product ID, `MARKETPLACE_LISTING_URL` to its purchase
+listing, `PUBLIC_BASE_URL` to the public backend origin used by GPU workers, and
+`CREEM_WEBHOOK_SECRET` to the endpoint signing secret. Set `MARKETPLACE_KEY_SECRET` to a
+separate random secret (for example, generate one with `openssl rand -hex 32`). Keep it
+stable and backed up so a retried provision returns the same buyer key.
+
+Register `POST /api/v1/billing/webhook` for `marketplace.grant.requested`. In the listing,
+set the base URL to the backend origin, env name to `MOMENTUM_API_KEY`, auth to
+`Authorization: Bearer {{MOMENTUM_API_KEY}}`, and the check and balance paths to
+`GET /v1/me`. Creem's review keys can check the account and exercise top-up and revoke.
+[Creem seller setup](https://docs.creem.io/features/agentic-marketplace.md)
+
+After claiming the key, submit a job with one request. The caller chooses a fresh
+idempotency key for each intended run and reuses it when retrying that submission.
+
+```bash
+curl -X POST "$MOMENTUM_BASE_URL/v1/train" \
+  -H "Authorization: Bearer $MOMENTUM_API_KEY" \
+  -H "Idempotency-Key: support-classifier-001" \
+  -H 'Content-Type: application/json' \
+  -d '{"task":"Categorize support tickets by department.","examples":[{"input":"My invoice is wrong","output":"billing"}]}'
+```
+
+A successful submission returns HTTP 202 with a job ID and a relative status URL. Poll
+that URL with the same bearer token. When `download_url` appears, GET it with the same
+token to retrieve the ZIP. Both reads are free. HTTP 402 includes the purchase URL.
+A failure before training starts releases the reservation. Retry a failed submission
+with a new idempotency key. A repeat purchase tops up the existing account.

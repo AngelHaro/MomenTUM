@@ -29,6 +29,10 @@ class RunStore:
     def __init__(self, db_path: str = "data/verdaforge.db") -> None:
         self._db_path = db_path
 
+    @property
+    def database_path(self) -> str:
+        return str(self._db_path)
+
     async def init(self) -> None:
         if self._db_path != ":memory:":
             Path(self._db_path).parent.mkdir(parents=True, exist_ok=True)
@@ -112,6 +116,14 @@ class RunStore:
     # Planning Sessions
     # ------------------------------------------------------------------
 
+    async def has_marketplace_reservation(self, job: str, order: str | None) -> bool:
+        async with aiosqlite.connect(self._db_path) as db:
+            rows = await db.execute_fetchall("""
+                SELECT 1 FROM agent_orders o JOIN agent_accounts a USING(grant_id)
+                WHERE o.job_id=? AND o.id=? AND o.revoked=0 AND a.active=1 AND a.test=0
+            """, (job, order))
+            return bool(rows)
+
     async def save_session(self, session: PlanningSession) -> None:
         async with aiosqlite.connect(self._db_path) as db:
             await db.execute(
@@ -165,7 +177,7 @@ class RunStore:
         async with (
             aiosqlite.connect(self._db_path) as db,
             db.execute(
-                "SELECT payload_json FROM sessions ORDER BY created_at DESC LIMIT ?",
+                "SELECT payload_json FROM sessions WHERE session_id NOT GLOB 'agent_*' ORDER BY created_at DESC LIMIT ?",
                 (max(1, min(limit, 100)),),
             ) as cur,
         ):
@@ -271,7 +283,7 @@ class RunStore:
                 """
                 SELECT run_id, session_id, title, model_id, status, fixed_price_usd,
                        accrued_verda_usd, final_accuracy, deployed, created_at
-                FROM runs
+                FROM runs WHERE session_id NOT GLOB 'agent_*'
                 ORDER BY created_at DESC
                 LIMIT ?
                 """,

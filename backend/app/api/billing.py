@@ -6,7 +6,9 @@ import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
+
+from app.api.agents import GrantRequest
 
 from app.api.deps import get_creem, get_orchestrator, get_store
 from app.clients.creem import CreemClient, CreemError
@@ -91,6 +93,12 @@ async def creem_webhook(
 
     event_type = str(event.get("eventType") or event.get("type") or "").lower()
     obj = event.get("object") or event.get("data") or {}
+    if event_type == "marketplace.grant.requested":
+        try:
+            ask = GrantRequest.model_validate(obj)
+        except ValidationError:
+            raise HTTPException(422, "Malformed Marketplace grant")
+        return await request.app.state.marketplace.apply(ask, request.app.state.settings)
     checkout_id = str(obj.get("id") or obj.get("checkout_id") or "")
     metadata = obj.get("metadata") or {}
     session_id = str(metadata.get("session_id") or "")
