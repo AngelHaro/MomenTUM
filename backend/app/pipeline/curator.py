@@ -666,6 +666,10 @@ class DataCurator:
         passages: list[tuple[str, str]], limit: int,
     ) -> list[DatasetSample]:
         """Retry malformed responses on progressively smaller groups of source passages."""
+        if not self._llm.available:
+            # Without a model nothing can label web passages; keep only verbatim sources.
+            logger.warning("No inference provider; skipping extraction from %d web passages", len(passages))
+            return []
         try:
             return await self._extract_real_keenable_pairs(
                 task_spec=task_spec, confirmed_io=confirmed_io, passages=passages, limit=limit)

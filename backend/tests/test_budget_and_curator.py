@@ -10,7 +10,7 @@ import respx
 
 from app.clients.huggingface import HuggingFaceClient
 from app.clients.keenable import KeenableClient
-from app.clients.llm import LLMClient
+from app.clients.llm import LLMClient, LLMError
 from app.config import Settings
 from app.pipeline.curator import DataCurator, audit_seed_data, parse_seed_dataset
 from app.pipeline.planner_agent import (
@@ -20,6 +20,8 @@ from app.pipeline.planner_agent import (
 )
 from app.pipeline.pricing import compute_fixed_pricing
 from app.schemas import SeedAudit, UsageProfile
+
+from .intake_fixture import complete_proposals
 
 
 @pytest.mark.parametrize(("tier", "price"), [("lean", 5), ("balanced", 20), ("max_accuracy", 50)])
@@ -44,25 +46,38 @@ def test_training_price_and_projected_margin(tier: str, price: int) -> None:
     assert p.estimated_monthly_inference_usd > 0.0
 
 
-@pytest.mark.parametrize("picks", [["lean"], ["balanced"], ["max_accuracy"], [], ["lean", "balanced"]])
-def test_one_recommendation_with_fixed_prices(picks):
+def _options(proposals):
     usage = UsageProfile()
-    proposals = [
-        {"option_id": tier, "recommended": True, "fixed_customer_price_usd": 1, "estimated_gpu_hours": 7}
-        for tier in picks
-    ]
-    options = _build_three_options(
+    return _build_three_options(
         task_spec=_fallback_task_spec("Classify support tickets", usage),
         seed_audit=SeedAudit(), budget_usd=25, usage=usage, settings=Settings(),
         kimi_proposals=proposals,
     )
+
+
+@pytest.mark.parametrize("pick", ["lean", "balanced", "max_accuracy"])
+def test_one_recommendation_with_fixed_prices(pick):
+    options = _options(complete_proposals(recommended=pick))
     assert [(o.label, o.pricing.fixed_customer_price_usd) for o in options] == [
         ("Small", 5), ("Medium", 20), ("Big", 50)
     ]
-    selected = [o.option_id for o in options if o.recommended]
-    assert len(selected) == 1
-    if len(picks) == 1:
-        assert selected == picks
+    assert [o.option_id for o in options if o.recommended] == [pick]
+
+
+@pytest.mark.parametrize("case", ["no_pick", "two_picks", "missing_tier", "incomplete"])
+def test_invalid_proposals_fail_closed(case):
+    """The planner rejects provider output it would otherwise have to guess at."""
+    proposals = complete_proposals()
+    if case == "no_pick":
+        proposals[1]["recommended"] = False
+    elif case == "two_picks":
+        proposals[0]["recommended"] = True
+    elif case == "missing_tier":
+        proposals = proposals[:2]
+    else:
+        del proposals[2]["epochs"]
+    with pytest.raises(LLMError):
+        _options(proposals)
 
 
 @pytest.mark.asyncio

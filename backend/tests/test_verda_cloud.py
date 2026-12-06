@@ -120,7 +120,7 @@ async def test_training_instance_capacity_retry(statuses, expected_delays, monke
 @pytest.mark.parametrize(
     ("gpu_code", "supported_images", "expected_image"),
     [
-        ("A100_40GB", ["24.04.cuda13.4.docker", "26.04.cuda13.4.docker"], "26.04.cuda13.4.docker"),
+        ("A100_40GB", ["24.04.cuda12.9.docker", "26.04.cuda13.4.docker"], "24.04.cuda12.9.docker"),
         ("V100", ["24.04.base", "24.04.cuda12.9-v100.docker"], "24.04.cuda12.9-v100.docker"),
     ],
 )
@@ -128,13 +128,14 @@ async def test_training_instance_capacity_retry(statuses, expected_delays, monke
 async def test_verda_cloud_training_instance_lifecycle(
     gpu_code: str, supported_images: list[str], expected_image: str
 ) -> None:
+    """The configured VERDA_CUDA_IMAGE is used when Verda lists it for the instance type."""
     gpu = VERDA_GPU_CATALOG[gpu_code]
     settings = Settings(
         verda_cloud_base_url="https://api.verda.com/v1",
         verda_client_id="cid_123",
         verda_client_secret="csec_456",
         verda_location_code="FIN-01",
-        verda_cuda_image="26.04.cuda13.4.docker",
+        verda_cuda_image=expected_image,
         verda_sfs_volume_id="2dfd05ec-7976-4404-b579-12d96fcedd0c",
         verda_ssh_key_id="7e3e9ba9-7fd0-475f-b9a2-adb0d6c5d204",
     )
@@ -184,6 +185,30 @@ async def test_verda_cloud_training_instance_lifecycle(
         assert del_route.called
     finally:
         await client.aclose()
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_incompatible_cuda_image_fails_closed() -> None:
+    """Verda never receives an image that it does not list for the instance type."""
+    from app.clients.verda_cloud import VerdaCloudError
+
+    gpu = VERDA_GPU_CATALOG["V100"]
+    respx.post("https://api.verda.com/v1/oauth2/token").respond(200, json={"access_token": "t", "expires_in": 3600})
+    respx.get("https://api.verda.com/v1/instance-types").respond(
+        200, json=[{"instance_type": gpu.instance_type, "supported_os": ["24.04.cuda12.9-v100.docker"]}]
+    )
+    create = respx.post("https://api.verda.com/v1/instances").respond(200, json={"id": "never"})
+    client = VerdaCloudClient(Settings(verda_client_id="c", verda_client_secret="s",
+                                       verda_cuda_image="24.04.cuda12.9.docker",
+                                       verda_ssh_key_id="7e3e9ba9-7fd0-475f-b9a2-adb0d6c5d204"))
+    try:
+        with pytest.raises(VerdaCloudError, match="incompatible"):
+            await client.create_training_instance(hostname="h", description="d", gpu=gpu,
+                                                  startup_script_id="s", is_spot=False)
+    finally:
+        await client.aclose()
+    assert not create.called
+
 
 @pytest.mark.asyncio
 async def test_readiness_requires_named_adapter_and_chat_response():

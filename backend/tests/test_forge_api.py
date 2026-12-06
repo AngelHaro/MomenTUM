@@ -42,7 +42,7 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path, scenario: s
         return_value=httpx.Response(
             200,
             json=[
-                {"instance_type": instance_type, "supported_os": ["26.04.cuda13.4.docker"]}
+                {"instance_type": instance_type, "supported_os": ["24.04.cuda12.9.docker"]}
                 for instance_type in ("1A100.40S.22V", "1A100.22V")
             ],
         )
@@ -100,6 +100,7 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path, scenario: s
     product_route = respx.post("https://test-api.creem.io/v1/products").mock(
         return_value=httpx.Response(200, json={"id": "prod_vf_1"})
     )
+    respx.post("https://test-api.creem.io/v1/splits").respond(200, json={"id": "spl_vf_1"})
     respx.post("https://test-api.creem.io/v1/checkouts").mock(
         return_value=httpx.Response(
             200,
@@ -112,7 +113,8 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path, scenario: s
     )
 
     cfg = Settings(
-        creem_webhook_secret="fixture-secret",
+        creem_sandbox_api_key="creem_test_key_abc",
+        creem_sandbox_webhook_secret="fixture-secret",
         database_path=str(tmp_path / "verdaforge.db"),
         runs_dir=str(tmp_path / "runs"),
         llm_provider="verda",
@@ -164,7 +166,7 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path, scenario: s
             edited = [
                 {"input_text": p["input_text"], "output_text": p["output_text"]} for p in sess["sample_io_pairs"]
             ]
-            edited[0] = {"input_text": "Edited ticket text", "output_text": '{"category": "billing"}'}
+            edited[0] = {"input_text": "Edited ticket text", "output_text": '{"category": "billing", "priority": "normal"}'}
             edit_resp = await client.post(f"/api/v1/sessions/{sid}/sample-io", json={"pairs": edited})
             assert edit_resp.status_code == 200
             pairs = edit_resp.json()["sample_io_pairs"]

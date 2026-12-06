@@ -238,9 +238,8 @@ class KeenableClient:
         if not cleaned_query:
             return []
 
-        if not self.has_api_key:
-            raise RuntimeError("Keenable credentials are missing.")
-        keyed = True
+        # Without a key Keenable serves the rate-limited public twin of each endpoint.
+        keyed = self.has_api_key
         path = "/v1/search" if keyed else "/v1/search/public"
 
         body: dict[str, Any] = {
@@ -249,10 +248,8 @@ class KeenableClient:
             "snippet_max_length": max(180, min(snippet_max_length, 10000)),
         }
         chosen_mode = mode or self._settings.keenable_default_search_mode
-        if keyed:
-            body["mode"] = chosen_mode
-        else:
-            # Public endpoint supports mode too; pro is default, realtime is fastest
+        if keyed or chosen_mode != "realtime":
+            # The realtime mode requires an API key; the public endpoint uses its default.
             body["mode"] = chosen_mode
 
         if site:
@@ -312,9 +309,7 @@ class KeenableClient:
         if not deduped:
             return []
 
-        if not self.has_api_key:
-            raise RuntimeError("Keenable credentials are missing.")
-        keyed = True
+        keyed = self.has_api_key
         cap = 20 if keyed else 10
         deduped = deduped[:cap]
         path = "/v1/fetch" if keyed else "/v1/fetch/public"

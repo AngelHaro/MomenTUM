@@ -110,6 +110,15 @@ class LLMClient:
             return "anthropic"
         raise LLMError("Configured inference provider is unavailable.")
 
+    @property
+    def available(self) -> bool:
+        """Whether a configured inference provider can serve requests."""
+        try:
+            self.resolve_provider()
+        except LLMError:
+            return False
+        return True
+
     def resolve_model(
         self,
         *,

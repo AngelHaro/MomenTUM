@@ -144,12 +144,13 @@ async def test_same_gpu_warm_worker_reused_across_retrain_and_consecutive_runs(t
         verda_ssh_key_id="7e3e9ba9-7fd0-475f-b9a2-adb0d6c5d204",
         verda_poll_interval_seconds=0.05,
         verda_keep_warm_seconds=1800,
+        creem_sandbox_api_key="creem_test_key",
     )
-    register_inference_response()
+    register_inference_response(supervisor_action="stop_early_retrain")
     app = create_app(settings=cfg)
 
     import json
-    seed = "\n".join(json.dumps({"user":f"Ticket {i}: refund request","assistant":json.dumps({"intent":["refund","exchange"][i%2]})}) for i in range(55))
+    seed = "\n".join(json.dumps({"user":f"Ticket {i}: refund request","assistant":json.dumps({"category":["refund","exchange"][i%2],"priority":"normal"})}) for i in range(55))
 
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
@@ -167,7 +168,6 @@ async def test_same_gpu_warm_worker_reused_across_retrain_and_consecutive_runs(t
                 f"/api/v1/sessions/{sid1}/checkout",
                 json={"option_id": "lean", "use_test_sandbox": True},
             )
-            await client.post(f"/api/v1/sessions/{sid1}/sandbox-confirm?kind=training")
             r1 = (await client.post(f"/api/v1/sessions/{sid1}/start")).json()
             run1_id = r1["run_id"]
 
@@ -311,7 +311,6 @@ async def test_same_gpu_warm_worker_reused_across_retrain_and_consecutive_runs(t
                 f"/api/v1/sessions/{sid2}/checkout",
                 json={"option_id": "lean", "use_test_sandbox": True},
             )
-            await client.post(f"/api/v1/sessions/{sid2}/sandbox-confirm?kind=training")
             r2 = (await client.post(f"/api/v1/sessions/{sid2}/start")).json()
             run2_id = r2["run_id"]
 
@@ -395,9 +394,13 @@ async def test_creem_three_account_splits_and_monthly_recurring_subscription(tmp
         ]
     )
 
+    respx.post("https://api.verda.com/v1/oauth2/token").respond(200, json={"access_token": "tok", "expires_in": 3600})
+    respx.get("https://api.verda.com/v1/instance-availability").respond(
+        200, json=[{"location_code": "FIN-01", "availabilities": ["1A100.40S.22V"]}]
+    )
     cfg = Settings(
         verda_sfs_volume_id="volume", verda_client_id="client", verda_client_secret="fixture",
-        verda_inference_api_key="fixture", creem_test_mode=True, creem_api_key="", creem_webhook_secret="fixture-secret",
+        verda_inference_api_key="fixture", creem_sandbox_api_key="creem_test_key", creem_sandbox_webhook_secret="fixture-secret",
         database_path=str(tmp_path / "splits.db"),
         runs_dir=str(tmp_path / "runs"),
         llm_provider="verda",
