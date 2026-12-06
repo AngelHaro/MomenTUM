@@ -1,0 +1,5 @@
+# Scripts and sources keep LF endings on every OS: the Verda bootstrap embeds Python files in bash.
+* text=auto eol=lf
+*.pdf binary
+*.png binary
+*.svg text eol=lf
