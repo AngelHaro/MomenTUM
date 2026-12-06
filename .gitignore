@@ -234,3 +234,6 @@ data/
 docs/sphinx/_build/
 docs/sphinx/api/generated/
 report/build/
+
+# The report quotes this recorded run; keep it versioned.
+!report/data/

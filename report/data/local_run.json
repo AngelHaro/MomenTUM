@@ -1,0 +1,153 @@
+{
+  "source": "report/scripts/record_local_run.py",
+  "code_commit": "a08015c",
+  "machine": {
+    "python": "3.13.18",
+    "torch": "2.15.0+cu132",
+    "device": "cpu",
+    "cpu": "x86_64"
+  },
+  "model": {
+    "kind": "randomly initialised Llama (2 layers, hidden size 32)",
+    "parameters": 46240,
+    "vocab_size": 400,
+    "max_steps_per_attempt": 40
+  },
+  "status": "completed",
+  "error": null,
+  "dataset": {
+    "total": 55,
+    "train": 44,
+    "val": 11
+  },
+  "stage_first_seen_s": {
+    "planned": 0.03,
+    "paid": 0.05,
+    "data_curation": 0.09,
+    "training": 0.36,
+    "evaluating": 10.39,
+    "packaging": 20.02,
+    "completed": 59.77,
+    "closed": 59.77
+  },
+  "attempts": [
+    {
+      "phase": "final",
+      "status": "completed",
+      "duration_s": 23.4,
+      "final_train_loss": 5.9397,
+      "final_eval_loss": 5.9198,
+      "final_eval_accuracy": 0.0,
+      "curve": [
+        {
+          "step": 10,
+          "epoch": 3.36,
+          "train_loss": 5.9577,
+          "eval_loss": 5.9546,
+          "eval_accuracy": 0.0,
+          "timestamp": "2026-12-06T19:23:57Z"
+        },
+        {
+          "step": 20,
+          "epoch": 6.73,
+          "train_loss": 5.9364,
+          "eval_loss": 5.9339,
+          "eval_accuracy": 0.0,
+          "timestamp": "2026-12-06T19:24:01Z"
+        },
+        {
+          "step": 30,
+          "epoch": 10.0,
+          "train_loss": 5.9227,
+          "eval_loss": 5.922,
+          "eval_accuracy": 0.0,
+          "timestamp": "2026-12-06T19:24:05Z"
+        },
+        {
+          "step": 40,
+          "epoch": 13.36,
+          "train_loss": 5.9195,
+          "eval_loss": 5.9198,
+          "eval_accuracy": 0.0,
+          "timestamp": "2026-12-06T19:24:09Z"
+        },
+        {
+          "step": 40,
+          "epoch": 13.36,
+          "train_loss": 5.9195,
+          "eval_loss": 5.9198,
+          "eval_accuracy": 0.0,
+          "timestamp": "2026-12-06T19:24:12Z"
+        },
+        {
+          "step": 40,
+          "epoch": 13.36,
+          "train_loss": 5.9397,
+          "eval_loss": 5.9198,
+          "eval_accuracy": 0.0,
+          "timestamp": "2026-12-06T19:24:14Z"
+        }
+      ]
+    },
+    {
+      "phase": "retrain",
+      "status": "completed",
+      "duration_s": 24.8,
+      "final_train_loss": 5.9358,
+      "final_eval_loss": 5.9144,
+      "final_eval_accuracy": 0.0,
+      "curve": [
+        {
+          "step": 10,
+          "epoch": 3.36,
+          "train_loss": 5.9555,
+          "eval_loss": 5.9519,
+          "eval_accuracy": 0.0,
+          "timestamp": "2026-12-06T19:24:27Z"
+        },
+        {
+          "step": 20,
+          "epoch": 6.73,
+          "train_loss": 5.9319,
+          "eval_loss": 5.929,
+          "eval_accuracy": 0.0,
+          "timestamp": "2026-12-06T19:24:32Z"
+        },
+        {
+          "step": 30,
+          "epoch": 10.0,
+          "train_loss": 5.9173,
+          "eval_loss": 5.9166,
+          "eval_accuracy": 0.0,
+          "timestamp": "2026-12-06T19:24:36Z"
+        },
+        {
+          "step": 40,
+          "epoch": 13.36,
+          "train_loss": 5.914,
+          "eval_loss": 5.9144,
+          "eval_accuracy": 0.0,
+          "timestamp": "2026-12-06T19:24:40Z"
+        },
+        {
+          "step": 40,
+          "epoch": 13.36,
+          "train_loss": 5.914,
+          "eval_loss": 5.9144,
+          "eval_accuracy": 0.0,
+          "timestamp": "2026-12-06T19:24:43Z"
+        },
+        {
+          "step": 40,
+          "epoch": 13.36,
+          "train_loss": 5.9358,
+          "eval_loss": 5.9144,
+          "eval_accuracy": 0.0,
+          "timestamp": "2026-12-06T19:24:46Z"
+        }
+      ]
+    }
+  ],
+  "target_accuracy": 0.88,
+  "archive_bytes": 147201
+}
