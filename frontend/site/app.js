@@ -5,6 +5,8 @@ export function init(root, core) {
   // Test mode: every step can be clicked through on sample data, with no backend. Never on by default.
   const flagWindow = window.MOMENTUM_DEMO === true;
   const TEST = flagWindow || location.hash === "#demo" || new URLSearchParams(location.search).get("demo") === "1";
+  // Checkouts that move no real money: Creem's test store, or local mode (no payment provider).
+  const SIMULATED_CHECKOUT = new Set(["test_sandbox", "local"]);
   let demo = null; // the fake backend from demo.js (test mode only)
   let demoModule = null;
   const demoReady = TEST
@@ -572,9 +574,13 @@ export function init(root, core) {
     if (session.options?.length) showTiers(session.options);
     if (session.checkout_id) {
       renderPay(selectedOption());
-      const testCheckout = TEST || session.creem_mode === "test_sandbox";
+      const testCheckout = TEST || SIMULATED_CHECKOUT.has(session.creem_mode);
+      // local mode has no payment page: the backend confirms the checkout itself
+      const localCheckout = !TEST && session.creem_mode === "local";
       setLink($("creem-link"), testCheckout ? session.checkout_url : "");
-      $("creem-link").hidden = !testCheckout || session.checkout_status !== "pending" || !session.checkout_url;
+      $("creem-link").hidden =
+        localCheckout || !testCheckout || session.checkout_status !== "pending" || !session.checkout_url;
+      $("pay").textContent = localCheckout ? "Confirm local checkout (no payment)" : "I've paid — check payment";
       // test mode only: the fake backend's payment shortcut (the live backend has no simulated checkout)
       $("sandbox-pay").hidden = !TEST || session.checkout_status !== "pending";
       const paid = session.checkout_status === "completed";
@@ -1131,7 +1137,7 @@ export function init(root, core) {
   // Creem test checkout for downloadable weights (Verda hosting is coming soon; the backend refuses "hosted").
   async function createCheckout(optionId) {
     const next = await request(sessionPath() + "/checkout", { option_id: optionId, delivery_mode: "download" });
-    if ((!TEST && next.creem_mode !== "test_sandbox") || next.delivery_mode !== "download" || next.selected_option_id !== optionId) {
+    if ((!TEST && !SIMULATED_CHECKOUT.has(next.creem_mode)) || next.delivery_mode !== "download" || next.selected_option_id !== optionId) {
       throw new Error("Checkout could not confirm your plan. Please try again.");
     }
     if (!next.checkout_url && !TEST) throw new Error("CREEM did not return a checkout link. Please try again.");
@@ -1149,7 +1155,7 @@ export function init(root, core) {
           session.checkout_status !== "pending" ||
           picked !== session.selected_option_id ||
           session.delivery_mode !== "download" ||
-          (!TEST && session.creem_mode !== "test_sandbox")
+          (!TEST && !SIMULATED_CHECKOUT.has(session.creem_mode))
         ) {
           session = await createCheckout(picked);
         }

@@ -42,7 +42,9 @@ saves LoRA weights to Verda SFS ({sfs_output_dir}), and uploads adapter ZIP to b
 
 from __future__ import annotations
 
+import contextlib
 import filecmp
+import hashlib
 import inspect
 import json
 import os
@@ -75,6 +77,10 @@ WORKER_TOKEN = os.environ["VERDAFORGE_WORKER_TOKEN"]
 GPU_HOURLY_USD = float(os.environ.get("VERDAFORGE_GPU_HOURLY_USD", {gpu_hourly_usd!r}))
 TRAIN_FILE = os.environ.get("VERDAFORGE_TRAIN_FILE", "/tmp/verdaforge/train.jsonl")
 VAL_FILE = os.environ.get("VERDAFORGE_VAL_FILE", "/tmp/verdaforge/val.jsonl")
+# Local mode: train a stand-in model for a bounded number of steps on whatever hardware exists.
+MODEL_ID = os.environ.get("VERDAFORGE_BASE_MODEL") or MODEL_ID
+MAX_STEPS = int(os.environ.get("VERDAFORGE_MAX_STEPS", "0"))
+HAS_CUDA = torch.cuda.is_available()
 
 HEADERS = {{"Authorization": f"Bearer {{WORKER_TOKEN}}", "Content-Type": "application/json"}}
 START_TS = time.monotonic()
@@ -101,8 +107,11 @@ def evaluate_val_accuracy(model, tokenizer, val_path: str) -> tuple[float, float
     if not subset:
         return 0.0, 1.0
 
-    use_bf16 = torch.cuda.is_bf16_supported(including_emulation=False)
-    amp_dtype = torch.bfloat16 if use_bf16 else torch.float16
+    if HAS_CUDA:
+        use_bf16 = torch.cuda.is_bf16_supported(including_emulation=False)
+        autocast = torch.amp.autocast("cuda", dtype=torch.bfloat16 if use_bf16 else torch.float16)
+    else:
+        autocast = contextlib.nullcontext()
 
     model.eval()
     correct = 0
@@ -112,8 +121,8 @@ def evaluate_val_accuracy(model, tokenizer, val_path: str) -> tuple[float, float
         prompt_msgs = [m for m in msgs if m.get("role") != "assistant"]
         expected = next((m["content"] for m in msgs if m.get("role") == "assistant"), "").strip()
         text = tokenizer.apply_chat_template(prompt_msgs, tokenize=False, add_generation_prompt=True)
-        inputs = tokenizer(text, return_tensors="pt").to(model.device)
-        with torch.no_grad(), torch.amp.autocast("cuda", dtype=amp_dtype):
+        inputs = tokenizer(text, return_tensors="pt", return_token_type_ids=False).to(model.device)
+        with torch.no_grad(), autocast:
             out_ids = model.generate(
                 **inputs,
                 max_new_tokens=160,
@@ -141,6 +150,8 @@ def evaluate_val_accuracy(model, tokenizer, val_path: str) -> tuple[float, float
 
 
 def batch_metrics(trainer):
+    if not HAS_CUDA:
+        return {{"device_batch_size": trainer._train_batch_size}}
     total = torch.cuda.get_device_properties(0).total_memory
     return {{
         "device_batch_size": trainer._train_batch_size,
@@ -206,7 +217,7 @@ class VerdaForgeLiveCallback(TrainerCallback):
 
 
 def run_training() -> None:
-    local_work = Path(f"/tmp/verdaforge/work_{{RUN_ID}}_{{PHASE}}")
+    local_work = Path(os.environ.get("VERDAFORGE_WORK_DIR") or f"/tmp/verdaforge/work_{{RUN_ID}}_{{PHASE}}")
     ckpt_dir = local_work / "checkpoints"
     adapter_dir = local_work / "lora_adapter"
     ckpt_dir.mkdir(parents=True, exist_ok=True)
@@ -224,37 +235,50 @@ def run_training() -> None:
             "eta_seconds": 300,
             "phase": PHASE,
             "status": "booting",
-            "message": f"Loading {{MODEL_ID}} onto Verda GPU...",
+            "message": f"Loading {{MODEL_ID}} onto {{'the GPU' if HAS_CUDA else 'the local CPU'}}...",
         }}
     )
 
     from huggingface_hub import snapshot_download
     started = time.monotonic()
-    snapshot = Path(snapshot_download(MODEL_ID, ignore_patterns=["*.gguf", "*.bin", "*.h5", "*.msgpack", "*.onnx"]))
+    if Path(MODEL_ID).is_dir():
+        snapshot = Path(MODEL_ID)
+        # A local folder has no Hub commit; identify it by a SHA-1 of its files instead.
+        digest = hashlib.sha1()
+        for item in sorted(p for p in snapshot.rglob("*") if p.is_file()):
+            digest.update(item.relative_to(snapshot).as_posix().encode())
+            digest.update(item.read_bytes())
+        revision = digest.hexdigest()
+    else:
+        snapshot = Path(snapshot_download(MODEL_ID, ignore_patterns=["*.gguf", "*.bin", "*.h5", "*.msgpack", "*.onnx"]))
+        revision = snapshot.name
     print("model_download_seconds", time.monotonic() - started, flush=True)
     tokenizer = AutoTokenizer.from_pretrained(snapshot, trust_remote_code=True)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
 
-    use_bf16 = torch.cuda.is_bf16_supported(including_emulation=False)
-    compute_dtype = torch.bfloat16 if use_bf16 else torch.float16
+    use_bf16 = HAS_CUDA and torch.cuda.is_bf16_supported(including_emulation=False)
+    compute_dtype = (torch.bfloat16 if use_bf16 else torch.float16) if HAS_CUDA else torch.float32
+    # 4-bit QLoRA needs bitsandbytes on CUDA; without a GPU the adapter trains in full precision.
+    quantize = HAS_CUDA and {hyperparams.quantization == "4bit-nf4"!r}
     bnb_config = BitsAndBytesConfig(
-        load_in_4bit={hyperparams.quantization == "4bit-nf4"!r},
+        load_in_4bit=True,
         bnb_4bit_quant_type="nf4",
         bnb_4bit_use_double_quant=True,
         bnb_4bit_compute_dtype=compute_dtype,
-    )
+    ) if quantize else None
 
     load_started = time.monotonic()
     model = AutoModelForCausalLM.from_pretrained(
         snapshot,
-        quantization_config=bnb_config if {hyperparams.quantization == "4bit-nf4"!r} else None,
+        quantization_config=bnb_config,
         torch_dtype=compute_dtype,
-        device_map="auto",
+        device_map="auto" if HAS_CUDA else None,
         trust_remote_code=True,
     )
     print("gpu_load_seconds", time.monotonic() - load_started, flush=True)
-    model = prepare_model_for_kbit_training(model)
+    if HAS_CUDA:
+        model = prepare_model_for_kbit_training(model)
 
     lora_cfg = LoraConfig(
         r={hyperparams.lora_r},
@@ -270,15 +294,17 @@ def run_training() -> None:
 
     batch_size = {hyperparams.batch_size}
     grad_accum_steps = {hyperparams.grad_accum_steps}
-    free, total = torch.cuda.mem_get_info()
+    free, total = torch.cuda.mem_get_info() if HAS_CUDA else (0, 1)
     # Try a bigger microbatch with ample VRAM for activations. Keep the
     # effective batch constant for the normal 4x4 to 8x2 transition.
-    if ({max_device_batch_size} >= 2 * batch_size and grad_accum_steps % 2 == 0
+    if (HAS_CUDA and {max_device_batch_size} >= 2 * batch_size and grad_accum_steps % 2 == 0
             and free >= 0.60 * total and len(dataset["train"]) >= 2 * batch_size):
         batch_size *= 2
         grad_accum_steps //= 2
     print(f"Starting training with microbatch={{batch_size}}, accumulation={{grad_accum_steps}}", flush=True)
-    torch.cuda.reset_peak_memory_stats()
+    if HAS_CUDA:
+        torch.cuda.reset_peak_memory_stats()
+    eval_steps = min({hyperparams.eval_steps}, MAX_STEPS) if MAX_STEPS else {hyperparams.eval_steps}
 
     sft_params = inspect.signature(SFTConfig.__init__).parameters
     sft_kwargs = dict(
@@ -292,16 +318,18 @@ def run_training() -> None:
         lr_scheduler_type={hyperparams.lr_scheduler!r},
         weight_decay={hyperparams.weight_decay},
         bf16=use_bf16,
-        fp16=not use_bf16,
+        fp16=HAS_CUDA and not use_bf16,
         logging_steps=2,
         eval_strategy="steps",
-        eval_steps={hyperparams.eval_steps},
+        eval_steps=eval_steps,
         save_strategy="steps",
-        save_steps={hyperparams.eval_steps},
+        save_steps=eval_steps,
         save_total_limit=1,
         load_best_model_at_end=True,
         report_to="none",
     )
+    if MAX_STEPS:
+        sft_kwargs["max_steps"] = MAX_STEPS
     if "warmup_ratio" in sft_params:
         sft_kwargs["warmup_ratio"] = {hyperparams.warmup_ratio}
     else:
@@ -330,10 +358,10 @@ def run_training() -> None:
 
     # Save clean LoRA adapter (without optimizer checkpoints)
     model.peft_config["default"].base_model_name_or_path = MODEL_ID
-    model.peft_config["default"].revision = snapshot.name
+    model.peft_config["default"].revision = revision
     trainer.save_model(str(adapter_dir))
     tokenizer.save_pretrained(str(adapter_dir))
-    (adapter_dir / "base_revision.json").write_text(json.dumps({{"model_id": MODEL_ID, "revision": snapshot.name}}))
+    (adapter_dir / "base_revision.json").write_text(json.dumps({{"model_id": MODEL_ID, "revision": revision}}))
 
     # Sync LoRA adapter to Verda Shared File System (SFS) if available for Serverless vLLM deployment
     sfs_synced = False
@@ -362,7 +390,7 @@ def run_training() -> None:
     sfs_tag = " [sfs_synced]" if sfs_synced else ""
     completion = {{
             **training_metrics,
-            "base_revision": snapshot.name,
+            "base_revision": revision,
             "step": max(1, int(trainer.state.global_step)),
             "total_steps": max(1, int(trainer.state.max_steps or trainer.state.global_step or 1)),
             "epoch": round(float(trainer.state.epoch or {hyperparams.epochs}), 2),
@@ -409,7 +437,7 @@ def main() -> None:
                 "eta_seconds": 0,
                 "phase": PHASE,
                 "status": "failed",
-                "message": f"Verda GPU worker failed: {{tail}}",
+                "message": f"Training worker failed: {{tail}}",
             }}
         )
         sys.exit(1)
@@ -418,6 +446,11 @@ def main() -> None:
 if __name__ == "__main__":
     main()
 '''
+
+
+def _daemon_source() -> str:
+    """Source of the worker daemon, shared by the Verda bootstrap and local mode."""
+    return (Path(__file__).with_name("worker_daemon.py")).read_text(encoding="utf-8")
 
 
 def generate_persistent_worker_bootstrap_script(
@@ -540,163 +573,12 @@ fi
 echo "env_setup_seconds=$((SECONDS - ENV_START))"
 
 cat <<'PYDAEMON' > /opt/verdaforge/worker_daemon.py
-import os
-import subprocess
-import sys
-import time
-from pathlib import Path
+{_daemon_source()}PYDAEMON
 
-import httpx
-
-BASE_URL = os.environ["VERDAFORGE_CALLBACK_URL"].rstrip("/")
-WORKER_ID = os.environ["VERDAFORGE_WORKER_ID"]
-WORKER_SECRET = os.environ["VERDAFORGE_WORKER_SECRET"]
-MAX_IDLE_SECONDS = {max_idle_seconds}
-MAX_UNREACHABLE_SECONDS = 240
-
-HEADERS = {{"Authorization": f"Bearer {{WORKER_SECRET}}", "Content-Type": "application/json"}}
-
-
-def execute_job(job: dict) -> None:
-    run_id = job["run_id"]
-    attempt = job.get("attempt_number", 1)
-    w_tok = job["worker_token"]
-    job_dir = Path(f"/tmp/verdaforge/{{run_id}}_a{{attempt}}")
-    job_dir.mkdir(parents=True, exist_ok=True)
-    train_path = job_dir / "train.jsonl"
-    val_path = job_dir / "val.jsonl"
-    script_path = job_dir / "train_slm.py"
-    log_path = job_dir / "run.log"
-
-    run_headers = {{"Authorization": f"Bearer {{w_tok}}", "Content-Type": "application/json"}}
-    with httpx.Client(timeout=60.0, follow_redirects=True) as client:
-        client.post(
-            f"{{BASE_URL}}/api/v1/runs/{{run_id}}/worker/telemetry",
-            headers=run_headers,
-            json={{
-                "step": 0,
-                "total_steps": 1,
-                "epoch": 0.0,
-                "total_epochs": 1.0,
-                "train_loss": None,
-                "elapsed_gpu_seconds": 0.5,
-                "accrued_verda_usd": 0.0,
-                "eta_seconds": 240,
-                "phase": job.get("phase", "final"),
-                "status": "booting",
-                "message": f"Warm GPU ready — downloading dataset for {{run_id}} (attempt {{attempt}})...",
-            }},
-        )
-        for split, target in (("train", train_path), ("val", val_path)):
-            r = client.get(f"{{BASE_URL}}/api/v1/runs/{{run_id}}/worker/dataset?split={{split}}", headers=run_headers)
-            r.raise_for_status()
-            target.write_bytes(r.content)
-
-    script_path.write_text(job["train_script_code"], encoding="utf-8")
-    env = os.environ.copy()
-    env.update(
-        {{
-            "VERDAFORGE_CALLBACK_URL": BASE_URL,
-            "VERDAFORGE_WORKER_TOKEN": w_tok,
-            "VERDAFORGE_TRAIN_FILE": str(train_path),
-            "VERDAFORGE_VAL_FILE": str(val_path),
-            "VERDAFORGE_OUTPUT_DIR": job["sfs_output_dir"],
-            "VERDAFORGE_GPU_HOURLY_USD": str(job["gpu_hourly_usd"]),
-        }}
-    )
-    with log_path.open("w", encoding="utf-8") as lf:
-        proc = subprocess.run(
-            ["/opt/verdaforge/venv/bin/python", str(script_path)],
-            env=env,
-            stdout=lf,
-            stderr=subprocess.STDOUT,
-            check=False,
-        )
-    if proc.returncode != 0:
-        tail = ""
-        try:
-            tail = " | ".join(
-                line.strip()
-                for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-8:]
-                if line.strip()
-            )[-800:]
-        except Exception:
-            tail = f"exit code {{proc.returncode}}"
-        try:
-            with httpx.Client(timeout=20.0) as client:
-                client.post(
-                    f"{{BASE_URL}}/api/v1/runs/{{run_id}}/worker/telemetry",
-                    headers=run_headers,
-                    json={{
-                        "step": 0,
-                        "total_steps": 1,
-                        "epoch": 0.0,
-                        "total_epochs": 1.0,
-                        "train_loss": None,
-                        "elapsed_gpu_seconds": 1.0,
-                        "accrued_verda_usd": 0.0,
-                        "eta_seconds": 0,
-                        "phase": job.get("phase", "final"),
-                        "status": "failed",
-                        "message": f"Verda GPU worker failed: {{tail}}",
-                    }},
-                )
-        except Exception:
-            pass
-
-
-def main() -> None:
-    idle_since = time.monotonic()
-    unreachable_since = None
-    while True:
-        now = time.monotonic()
-        if now - idle_since > MAX_IDLE_SECONDS:
-            print("Warm worker idle TTL reached; shutting down.", flush=True)
-            break
-        try:
-            with httpx.Client(timeout=20.0) as client:
-                resp = client.post(
-                    f"{{BASE_URL}}/api/v1/workers/{{WORKER_ID}}/poll",
-                    headers=HEADERS,
-                    json={{
-                        "status": "idle",
-                        "env_ready": True,
-                        "sfs_mounted": os.environ.get("VERDAFORGE_SFS_MOUNTED") == "1",
-                        "idle_seconds": int(now - idle_since),
-                        "message": "Warm Verda GPU standing by with PyTorch & CUDA loaded.",
-                    }},
-                )
-            if resp.status_code != 200:
-                if unreachable_since is None:
-                    unreachable_since = now
-                elif now - unreachable_since > MAX_UNREACHABLE_SECONDS:
-                    break
-                time.sleep(5.0)
-                continue
-            unreachable_since = None
-            data = resp.json()
-            cmd = data.get("command", "idle")
-            if cmd == "shutdown":
-                break
-            if cmd == "run_attempt" and isinstance(data.get("job"), dict):
-                execute_job(data["job"])
-                idle_since = time.monotonic()
-                continue
-        except Exception as exc:
-            print("Worker poll error:", exc, flush=True)
-            if unreachable_since is None:
-                unreachable_since = now
-            elif now - unreachable_since > MAX_UNREACHABLE_SECONDS:
-                break
-        time.sleep(float(data.get("sleep_seconds", 2.5)) if "data" in locals() and isinstance(data, dict) else 3.0)
-
-    subprocess.run(["shutdown", "-h", "now"], check=False)
-
-
-if __name__ == "__main__":
-    main()
-PYDAEMON
-
+export VERDAFORGE_MAX_IDLE_SECONDS="{max_idle_seconds}"
+export VERDAFORGE_TRAIN_PYTHON=/opt/verdaforge/venv/bin/python
+export VERDAFORGE_JOB_ROOT=/tmp/verdaforge
+export VERDAFORGE_SHUTDOWN_ON_EXIT=1
 exec /opt/verdaforge/venv/bin/python /opt/verdaforge/worker_daemon.py
 """
 
@@ -831,7 +713,9 @@ class ArtifactPackager:
                     config = json.loads(source.read("adapter/adapter_config.json"))
                     if not isinstance(config, dict) or config.get("peft_type") != "LORA":
                         raise ValueError("Expected a LoRA adapter config.")
-                    out.writestr(f"{run.task_spec.slug}/MODEL_CARD.md", f"# {run.task_spec.title}\nBase model: {run.selected_option.model_id}\n")
+                    # The adapter names the model it was trained on; local mode trains a stand-in.
+                    base_model = str(config.get("base_model_name_or_path") or run.selected_option.model_id)
+                    out.writestr(f"{run.task_spec.slug}/MODEL_CARD.md", f"# {run.task_spec.title}\nBase model: {base_model}\n")
                     included.append("MODEL_CARD.md")
                     out.writestr(f"{run.task_spec.slug}/train_slm.py", train_script_code)
                     included.append("train_slm.py")

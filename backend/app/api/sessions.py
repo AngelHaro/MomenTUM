@@ -140,6 +140,8 @@ async def check_creem_checkout_status(
         return await orchestrator.verify_checkout_and_mark_paid(session_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except CreemError as exc:
         raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
 

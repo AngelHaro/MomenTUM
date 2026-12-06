@@ -101,13 +101,15 @@ class LLMClient:
 
     def resolve_provider(
         self,
-        override: Literal["auto", "verda", "anthropic", "heuristic"] | None = None,
-    ) -> Literal["verda", "anthropic", "heuristic"]:
+        override: Literal["auto", "verda", "anthropic", "openai", "heuristic"] | None = None,
+    ) -> Literal["verda", "anthropic", "openai", "heuristic"]:
         choice = override or self._settings.llm_provider
         if choice in {"verda", "auto"} and self._settings.verda_inference_api_key:
             return "verda"
         if choice == "anthropic" and self._settings.anthropic_api_key:
             return "anthropic"
+        if choice == "openai" and self._settings.openai_base_url:
+            return "openai"
         raise LLMError("Configured inference provider is unavailable.")
 
     @property
@@ -123,8 +125,8 @@ class LLMClient:
         self,
         *,
         tier: Literal["fast", "strong"] = "fast",
-        override: Literal["auto", "verda", "anthropic", "heuristic"] | None = None,
-    ) -> tuple[Literal["verda", "anthropic", "heuristic"], str]:
+        override: Literal["auto", "verda", "anthropic", "openai", "heuristic"] | None = None,
+    ) -> tuple[Literal["verda", "anthropic", "openai", "heuristic"], str]:
         provider = self.resolve_provider(override)
         if provider == "verda":
             model = (
@@ -140,6 +142,13 @@ class LLMClient:
                 else self._settings.anthropic_strong_model
             )
             return "anthropic", model
+        if provider == "openai":
+            model = (
+                self._settings.openai_fast_model
+                if tier == "fast"
+                else self._settings.openai_strong_model
+            )
+            return "openai", model
         return "heuristic", "heuristic-v1"
 
     async def complete_json(
@@ -151,12 +160,21 @@ class LLMClient:
         max_tokens: int = 3072,
         temperature: float = 0.1,
         reasoning_effort: Literal["none", "low", "high", "max"] | None = None,
-        provider_override: Literal["auto", "verda", "anthropic", "heuristic"] | None = None,
+        provider_override: Literal["auto", "verda", "anthropic", "openai", "heuristic"] | None = None,
     ) -> dict[str, Any]:
         """Request a structured JSON object from Verda Kimi K3.1 Pro (or Anthropic backup)."""
         provider, model = self.resolve_model(tier=tier, override=provider_override)
         if provider == "heuristic":
             raise LLMError("No LLM API key configured; heuristic mode active.")
+
+        if provider == "openai":
+            return await self._call_openai_compatible(
+                model=model,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                max_tokens=max_tokens,
+                temperature=temperature,
+            )
 
         if provider == "verda":
             return await self._call_verda(
@@ -220,6 +238,47 @@ class LLMClient:
             raw = message.get("content") or ""
         except Exception as exc:
             raise LLMError(f"Verda Kimi Inference API error ({model}): {exc}") from exc
+
+        return extract_json_object(raw)
+
+    async def _call_openai_compatible(
+        self,
+        *,
+        model: str,
+        system_prompt: str,
+        user_prompt: str,
+        max_tokens: int,
+        temperature: float,
+    ) -> dict[str, Any]:
+        """Call any OpenAI-compatible chat endpoint, such as Ollama, LM Studio or vLLM."""
+        url = f"{self._settings.openai_base_url.rstrip('/')}/chat/completions"
+        headers = {"Content-Type": "application/json"}
+        if self._settings.openai_api_key:
+            headers["Authorization"] = f"Bearer {self._settings.openai_api_key}"
+        payload: dict[str, Any] = {
+            "model": model,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+        }
+        try:
+            resp = await self._http.post(
+                url, json=payload, headers=headers, timeout=self._settings.openai_timeout_seconds
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            usage = data.get("usage") or {}
+            self.usage.add(
+                int(usage.get("prompt_tokens") or 0),
+                int(usage.get("completion_tokens") or 0),
+            )
+            raw = data["choices"][0]["message"].get("content") or ""
+        except Exception as exc:
+            raise LLMError(f"OpenAI-compatible inference error ({model} at {url}): {exc}") from exc
 
         return extract_json_object(raw)
 

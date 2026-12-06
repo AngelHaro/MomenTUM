@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import re
 import secrets
+import sys
 import time
 import uuid
+from pathlib import Path
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -59,6 +62,21 @@ from app.storage import RunStore
 logger = logging.getLogger(__name__)
 
 
+# Stand-in "GPU" for local mode: the operator's own machine, at no hourly cost.
+LOCAL_MACHINE = VerdaGPUSpec(
+    code="LOCAL",
+    display_name="this machine",
+    container_compute_name="LOCAL",
+    vram_gb=0,
+    hourly_usd=0.0,
+    spot_hourly_usd=0.0,
+    serverless_hourly_usd=0.0,
+    serverless_spot_usd=0.0,
+    tflops_bf16=0.0,
+    instance_type="local",
+)
+
+
 def _slugify(text: str, *, max_len: int = 36) -> str:
     return (re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:max_len].strip("-")) or "slm"
 
@@ -83,6 +101,7 @@ class WarmWorkerState:
     idle_since_mono: float = field(default_factory=time.monotonic)
     active_run_id: str | None = None
     pending_jobs: list[dict[str, Any]] = field(default_factory=list)
+    process: asyncio.subprocess.Process | None = None  # local mode only
 
 
 class VerdaForgeOrchestrator:
@@ -191,6 +210,12 @@ class VerdaForgeOrchestrator:
     async def _delete_worker_resources(self, worker: WarmWorkerState) -> None:
         worker.should_shutdown = True
         worker.status = "dead"
+        if worker.process is not None and worker.process.returncode is None:
+            worker.process.terminate()
+            try:
+                await asyncio.wait_for(worker.process.wait(), timeout=10)
+            except TimeoutError:
+                worker.process.kill()
         for resource_id, delete in ((worker.instance_id, self._verda.delete_instance),
                                     (worker.script_id, self._verda.delete_startup_script)):
             if resource_id:
@@ -381,7 +406,14 @@ class VerdaForgeOrchestrator:
 
         frontend_origin = self._settings.frontend_base_url or public_origin
         success_url = f"{frontend_origin.rstrip('/')}/?session_id={session.session_id}&paid=1"
-        if delivery_mode is not None:
+        if self._settings.local_checkout:
+            # Local mode: no payment provider. The "checkout" returns straight to the site, which
+            # then confirms it through verify_checkout_and_mark_paid. No money changes hands.
+            checkout = {"product_id": f"local_{option.option_id}", "creem_mode": "local",
+                        "checkout_id": f"local_{uuid.uuid4().hex[:10]}", "checkout_url": success_url,
+                        "split_id": None}
+            session.delivery_mode = delivery_mode or "download"
+        elif delivery_mode is not None:
             key, mode = await self._creem.ensure_live_api_key(force_test_sandbox=use_test_sandbox)
             sandbox = mode == "test_sandbox"
             definition = training_product(option_id, option.pricing.fixed_customer_price_usd)
@@ -527,6 +559,10 @@ class VerdaForgeOrchestrator:
             return session
         if not session.checkout_id:
             raise ValueError("No CREEM checkout has been created for this session.")
+        if session.creem_mode == "local":
+            if not self._settings.local_checkout:
+                raise PermissionError("This session used local checkout, which this server does not allow.")
+            return await self.mark_session_paid(session)
 
         use_sandbox = session.creem_mode == "test_sandbox"
         api_key, _ = await self._creem.ensure_live_api_key(force_test_sandbox=use_sandbox)
@@ -739,7 +775,8 @@ class VerdaForgeOrchestrator:
             ):
                 return existing
 
-        if not marketplace and session.creem_mode != "test_sandbox":
+        local_paid = session.creem_mode == "local" and self._settings.local_checkout
+        if not marketplace and session.creem_mode != "test_sandbox" and not local_paid:
             raise PermissionError("Start a new session and complete a test checkout to train a model.")
 
         if session.delivery_mode == "hosted" and (session.subscription_status != "active" or not await self._store.has_hosting_period(session_id)):
@@ -752,7 +789,7 @@ class VerdaForgeOrchestrator:
         remaining_budget = min(tier_limit, session.request.budget_usd) - await self._store.session_training_spend(session_id)
         if option.pricing.verda_training_usd > remaining_budget:
             raise RuntimeError("Verda training estimate exceeds the approved plan or session budget.")
-        if not self._verda.configured:
+        if not self._verda.configured and not self._settings.local_compute:
             raise RuntimeError(
                 "VERDA_CLIENT_ID and VERDA_CLIENT_SECRET are required to launch live Verda Cloud GPU training."
             )
@@ -819,8 +856,10 @@ class VerdaForgeOrchestrator:
         verda_budget_cap = run.verda_budget_limit_usd or option.pricing.verda_training_usd
         terminal_saved = False
 
+        local = self._settings.local_compute
         try:
-            gpu = VERDA_GPU_CATALOG[option.training_gpu]
+            gpu = LOCAL_MACHINE if local else VERDA_GPU_CATALOG[option.training_gpu]
+            train_model_id = self._settings.local_base_model if local else option.model_id
             async def _on_cur_progress(update: ProgressUpdate) -> None:
                 update.progress_pct = 5 + 0.20 * update.progress_pct
                 update.elapsed_seconds = int(time.monotonic() - start_wall)
@@ -850,7 +889,11 @@ class VerdaForgeOrchestrator:
             run.status = "provisioning"
             run.progress = ProgressUpdate(
                 stage="gpu_provisioning",
-                status_text=f"Dataset ready ({ds_summary.total_samples} rows). Provisioning live Verda {gpu.display_name} in {session.request.location_code}...",
+                status_text=(
+                    f"Dataset ready ({ds_summary.total_samples} rows). Starting the training worker on this machine..."
+                    if local else
+                    f"Dataset ready ({ds_summary.total_samples} rows). Provisioning live Verda {gpu.display_name} in {session.request.location_code}..."
+                ),
                 progress_pct=25.0,
                 eta_seconds=option.estimated_duration_minutes * 60,
                 elapsed_seconds=int(time.monotonic() - start_wall),
@@ -910,7 +953,7 @@ class VerdaForgeOrchestrator:
 
                     train_script = generate_live_training_script(
                         run_id=run_id,
-                        model_id=option.model_id,
+                        model_id=train_model_id,
                         hyperparams=current_hp,
                         max_device_batch_size=option.max_device_batch_size,
                         sfs_output_dir=run.sfs_output_dir,
@@ -926,7 +969,7 @@ class VerdaForgeOrchestrator:
                     attempt = TrainingAttempt(
                         attempt_number=attempt_num,
                         phase=phase,
-                        model_id=option.model_id,
+                        model_id=train_model_id,
                         gpu_code=gpu.code,
                         instance_type=gpu.instance_type,
                         is_spot=use_spot,
@@ -942,11 +985,12 @@ class VerdaForgeOrchestrator:
                     run.artifact_size_bytes = 0
                     run.attempts.append(attempt)
                     run.status = "training"
-                    warm_note = (
-                        f"Reusing warm Verda GPU {gpu.instance_type} (CUDA & PyTorch already loaded — starting Attempt {attempt_num})..."
-                        if (reused_warm or attempt_num > 1 or worker.env_ready)
-                        else f"Verda GPU {gpu.instance_type} ({inst_id}) booting..."
-                    )
+                    if local:
+                        warm_note = f"Local training worker ready — starting attempt {attempt_num}..."
+                    elif reused_warm or attempt_num > 1 or worker.env_ready:
+                        warm_note = f"Reusing warm Verda GPU {gpu.instance_type} (CUDA & PyTorch already loaded — starting Attempt {attempt_num})..."
+                    else:
+                        warm_note = f"Verda GPU {gpu.instance_type} ({inst_id}) booting..."
                     run.progress = ProgressUpdate(
                         stage="training" if worker.env_ready else "gpu_provisioning",
                         status_text=warm_note,
@@ -976,7 +1020,8 @@ class VerdaForgeOrchestrator:
 
                     attempt_start = time.monotonic()
                     max_wait_sec = self._settings.verda_max_training_minutes * 60
-                    max_wait_sec = min(max_wait_sec, 3600 * remaining_verda_budget / hourly_rate)
+                    if hourly_rate > 0:
+                        max_wait_sec = min(max_wait_sec, 3600 * remaining_verda_budget / hourly_rate)
                     while not done_evt.is_set():
                         latest = await self._store.get_run(run_id)
                         if latest is None:
@@ -1149,6 +1194,8 @@ class VerdaForgeOrchestrator:
         require_sfs: bool = False,
     ) -> tuple[WarmWorkerState, bool]:
         """Return an existing warm Verda GPU worker if compatible & healthy, otherwise provision one with retries."""
+        if self._settings.local_compute:
+            return await self._acquire_local_worker(callback_base=callback_base, run_id=run_id)
         async with self._worker_lock:
             existing = self._warm_worker
             if existing and existing.active_run_id and existing.active_run_id != run_id:
@@ -1221,6 +1268,65 @@ class VerdaForgeOrchestrator:
                 is_spot=chosen_spot,
                 location_code=location_code,
                 active_run_id=run_id,
+            )
+            self._warm_worker = worker
+            return worker, False
+
+    async def _acquire_local_worker(self, *, callback_base: str, run_id: str) -> tuple[WarmWorkerState, bool]:
+        """Start (or reuse) the worker daemon as a subprocess on this machine.
+
+        The daemon is the same file the Verda VM runs; it polls this backend, so the rest of the
+        pipeline (job queue, telemetry, early stopping, artifact upload) is unchanged.
+        """
+        async with self._worker_lock:
+            existing = self._warm_worker
+            if existing and existing.active_run_id and existing.active_run_id != run_id:
+                raise RuntimeError("The local worker is busy with another training run.")
+            if existing and existing.process is not None and existing.process.returncode is None:
+                existing.active_run_id = run_id
+                return existing, True
+            if existing is not None:
+                await self._delete_worker_resources(existing)
+                self._warm_worker = None
+
+            worker_id = f"wrk_{uuid.uuid4().hex[:10]}"
+            worker_secret = f"vws_{secrets.token_urlsafe(24)}"
+            job_root = Path(self._settings.local_job_root).resolve()
+            job_root.mkdir(parents=True, exist_ok=True)
+            env = {
+                **os.environ,
+                "PYTHONPATH": str(Path(__file__).resolve().parents[2]),
+                "VERDAFORGE_CALLBACK_URL": callback_base,
+                "VERDAFORGE_WORKER_ID": worker_id,
+                "VERDAFORGE_WORKER_SECRET": worker_secret,
+                "VERDAFORGE_MAX_IDLE_SECONDS": str(max(300, self._settings.verda_keep_warm_seconds + 180)),
+                "VERDAFORGE_TRAIN_PYTHON": self._settings.local_train_python or sys.executable,
+                "VERDAFORGE_JOB_ROOT": str(job_root),
+                "VERDAFORGE_BASE_MODEL": self._settings.local_base_model,
+                "VERDAFORGE_MAX_STEPS": str(self._settings.local_max_steps),
+            }
+            if self._settings.hf_token:
+                env["HF_TOKEN"] = self._settings.hf_token
+            log = (job_root / f"{worker_id}.log").open("ab")
+            process = await asyncio.create_subprocess_exec(
+                sys.executable, "-m", "app.pipeline.worker_daemon",
+                env=env, stdout=log, stderr=asyncio.subprocess.STDOUT,
+            )
+            log.close()
+            logger.info("Started local training worker %s (pid %s), log %s", worker_id, process.pid,
+                        job_root / f"{worker_id}.log")
+            worker = WarmWorkerState(
+                worker_id=worker_id,
+                worker_secret=worker_secret,
+                instance_id="",
+                script_id="",
+                gpu=LOCAL_MACHINE,
+                is_spot=False,
+                location_code="local",
+                status="installing",
+                message="Starting the local training worker...",
+                active_run_id=run_id,
+                process=process,
             )
             self._warm_worker = worker
             return worker, False

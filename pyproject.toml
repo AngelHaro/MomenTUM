@@ -21,6 +21,15 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+train = [
+    # Local-mode training worker. On a machine without CUDA, pip installs the CPU build of torch.
+    "torch>=2.4",
+    "transformers>=4.56.1,<5",
+    "peft>=0.17,<0.19",
+    "trl==0.24.0",
+    "datasets>=3.0",
+    "accelerate>=1.0",
+]
 dev = [
     "pytest>=8.3.0",
     "pytest-asyncio>=0.24.0",
@@ -36,6 +45,8 @@ pythonpath = ["backend"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["backend/tests"]
+markers = ["integration: trains a real model on CPU (needs the train extra; slow)"]
+addopts = "-m 'not integration'"
 
 [tool.ruff]
 line-length = 100

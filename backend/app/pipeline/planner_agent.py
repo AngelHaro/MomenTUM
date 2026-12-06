@@ -257,6 +257,11 @@ class KimiPlannerAgent:
         self._verda = verda_cloud
 
     async def _fetch_live_verda_context(self, location_code: str) -> str:
+        if self._settings.local_compute:
+            return (
+                "Training runs on the operator's own machine (local mode), not on Verda. "
+                "Propose catalog models as usual; the local worker trains a small stand-in model."
+            )
         if not self._verda.configured:
             raise LLMError("Verda inventory credentials are missing.")
         try:
@@ -282,7 +287,8 @@ class KimiPlannerAgent:
             sufficient_threshold=self._settings.user_seed_sufficient_count,
             expect_json=req.usage.request_shape == "structured_json",
         )
-        if self._llm.resolve_provider() != "verda":
+        provider = self._llm.resolve_provider()
+        if provider != "verda" and not (self._settings.local_compute or self._settings.local_checkout):
             raise LLMError("Verda inference is required to generate Kimi examples.")
         seed_preview = [
             {"user": s.user[:220], "assistant": s.assistant[:220]}

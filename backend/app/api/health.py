@@ -43,7 +43,13 @@ async def system_status(
 
     return {
         "app_name": settings.app_name,
-        "branch": "release/boat-strict",
+        "branch": "main",
+        "mode": {
+            "llm": settings.active_llm_provider,
+            "checkout": settings.checkout_provider,
+            "compute": settings.compute_provider,
+            "local_base_model": settings.local_base_model if settings.local_compute else None,
+        },
         "keenable_mode": settings.keenable_mode,
         "active_llm_provider": settings.active_llm_provider,
         "active_llm_models": {"fast": fast_model, "strong": strong_model},
@@ -56,7 +62,7 @@ async def system_status(
         "verda_console_url": settings.verda_console_url,
         "warm_gpu_worker": orchestrator.get_warm_worker_info(),
         "creem_configured": bool(settings.creem_sandbox_api_key),
-        "creem_mode": "test_sandbox",
+        "creem_mode": "local" if settings.local_checkout else "test_sandbox",
         "creem_split_accounts": {
             "verda": settings.creem_verda_recipient,
             "boat": settings.creem_boat_recipient,

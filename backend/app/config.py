@@ -36,8 +36,25 @@ class Settings(BaseSettings):
     keenable_timeout_seconds: float = 25.0
     enable_wayback_fallback: bool = False
 
-    # Agent LLM routing — Kimi K3.1 Pro on Verda Subscription by default
-    llm_provider: Literal["auto", "verda", "anthropic", "heuristic"] = "verda"
+    # Agent LLM routing — Kimi K3.1 Pro on Verda Subscription by default.
+    # "openai" is any OpenAI-compatible endpoint, such as a local Ollama server.
+    llm_provider: Literal["auto", "verda", "anthropic", "openai", "heuristic"] = "verda"
+
+    # OpenAI-compatible inference (local mode default: Ollama on this machine)
+    openai_base_url: str = "http://localhost:11434/v1"
+    openai_api_key: str = "ollama"
+    openai_fast_model: str = "qwen2.5:7b-instruct"
+    openai_strong_model: str = "qwen2.5:7b-instruct"
+    openai_timeout_seconds: float = 300.0
+
+    # Where payments and training happen. "creem" and "verda" are the hosted services used at
+    # the hackathon; "local" simulates checkout and trains on this machine (no money, no cloud GPU).
+    checkout_provider: Literal["creem", "local"] = "creem"
+    compute_provider: Literal["verda", "local"] = "verda"
+    local_base_model: str = "HuggingFaceTB/SmolLM2-135M-Instruct"
+    local_max_steps: int = 40
+    local_train_python: str = ""
+    local_job_root: str = "data/local-worker"
 
     # Verda Serverless Inference (Kimi K3.1 Pro — powers planning, curation & training supervision)
     verda_inference_base_url: str = "https://inference.verda.com/v1"
@@ -116,6 +133,8 @@ class Settings(BaseSettings):
             return "verda"
         if self.llm_provider == "anthropic" and self.anthropic_api_key:
             return "anthropic"
+        if self.llm_provider == "openai" and self.openai_base_url:
+            return "openai"
         return "unavailable"
 
     @property
@@ -125,7 +144,17 @@ class Settings(BaseSettings):
             return self.verda_fast_model, self.verda_strong_model
         if provider == "anthropic":
             return self.anthropic_fast_model, self.anthropic_strong_model
+        if provider == "openai":
+            return self.openai_fast_model, self.openai_strong_model
         return "unavailable", "unavailable"
+
+    @property
+    def local_checkout(self) -> bool:
+        return self.checkout_provider == "local"
+
+    @property
+    def local_compute(self) -> bool:
+        return self.compute_provider == "local"
 
     @property
     def keenable_mode(self) -> Literal["keyed", "keyless"]:
