@@ -36,7 +36,7 @@ Two branches overlapped without conflicting:
 - `realpayments` required **live** Creem payments; the last branch went back to the **test** store so that anyone could try the product without being charged. The test store is what `main` keeps.
 - The last commit of `realpayments` (`8f84dc0`) removed the "Fill sample brief" button from the old wizard. It is not in `main`: a portfolio repository is better with the shortcut.
 
-The old branches are archived as tags `archive/<branch>` in this fork, so every commit stays reachable.
+Every old branch remains in the team repository [JuliGH6/MomenTUM](https://github.com/JuliGH6/MomenTUM), so every commit stays reachable.
 
 ## After the event
 
