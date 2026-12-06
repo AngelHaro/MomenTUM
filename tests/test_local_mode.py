@@ -271,7 +271,7 @@ def test_bootstrap_embeds_the_shared_worker_daemon() -> None:
 
     daemon = (
         Path(__file__).parents[1] / "src" / "momentum" / "pipeline" / "worker_daemon.py"
-    ).read_text()
+    ).read_text(encoding="utf-8")
     script = generate_persistent_worker_bootstrap_script(
         worker_id="w1", worker_secret="s", callback_base_url="https://x"
     )

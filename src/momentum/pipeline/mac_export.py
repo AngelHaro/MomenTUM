@@ -52,7 +52,7 @@ def export_state(
             json.dump(job, tmp)
         os.replace(tmp.name, job_path)
     result = (
-        json.loads(status.read_text())
+        json.loads(status.read_text(encoding="utf-8"))
         if status.exists()
         else {"state": "queued" if job_path.exists() else "available", "failure_reason": None}
     )

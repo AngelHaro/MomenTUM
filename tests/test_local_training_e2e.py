@@ -148,7 +148,7 @@ def test_local_mode_trains_and_delivers_a_loadable_adapter(tmp_path: Path) -> No
     with zipfile.ZipFile(io.BytesIO(archive)) as zf:
         zf.extractall(extract)
     adapter = next(extract.glob("*/adapter"))
-    revision = json.loads((adapter / "base_revision.json").read_text())["revision"]
+    revision = json.loads((adapter / "base_revision.json").read_text(encoding="utf-8"))["revision"]
     assert len(revision) == 40
     model = PeftModel.from_pretrained(AutoModelForCausalLM.from_pretrained(model_dir), adapter)
     assert any("lora" in name for name, _ in model.named_parameters())

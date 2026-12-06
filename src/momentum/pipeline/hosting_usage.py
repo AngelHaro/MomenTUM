@@ -64,7 +64,7 @@ async def main():
     if not args.database.is_file():
         parser.error("Select the existing application database.")
     await RunStore(str(args.database)).init()
-    for row in args.reviewed_invoice_lines.read_text().splitlines():
+    for row in args.reviewed_invoice_lines.read_text(encoding="utf-8").splitlines():
         if row.strip():
             print(
                 "recorded"
