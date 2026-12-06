@@ -1,4 +1,8 @@
-"""Offline comparison on identical source fixtures. Set PYTHONPATH to the src folder under test."""
+"""Offline curation benchmark on identical in-memory source fixtures (no network, no paid calls).
+
+Run from the repository root after ``pip install -e .``: ``python scripts/benchmark_curator.py``.
+Without an inference provider the curator keeps only verbatim sources, as in the report.
+"""
 
 import asyncio
 import json
@@ -23,7 +27,15 @@ async def main():
                 json.dumps(
                     {
                         "user": f"Account ticket {i}: verify my invoice",
-                        "assistant": json.dumps({"category": ["billing", "security"][i % 2]}),
+                        # Same keys and types as the confirmed examples, or the format gate drops it.
+                        "assistant": json.dumps(
+                            {
+                                "category": ["billing", "security"][i % 2],
+                                "priority": "normal",
+                                "action": "Route ticket",
+                                "confidence": 0.9,
+                            }
+                        ),
                     }
                 )
                 for i in range(count)
@@ -41,11 +53,15 @@ async def main():
             ]
             curator = DataCurator(keenable=kn, hf=hf, llm=llm)
             elapsed = []
+            stopped = ""
             for _ in range(5):
                 started = time.perf_counter()
-                rows, summary = await curator.curate_strict_real(
-                    task_spec=spec, confirmed_io=_fallback_sample_io(spec), seed_data=seed
-                )
+                try:
+                    rows, summary = await curator.curate_strict_real(
+                        task_spec=spec, confirmed_io=_fallback_sample_io(spec), seed_data=seed
+                    )
+                except ValueError as exc:  # fails closed before any GPU would be allocated
+                    rows, summary, stopped = [], None, str(exc)
                 elapsed.append(time.perf_counter() - started)
             median = statistics.median(elapsed)
             print(
@@ -55,7 +71,8 @@ async def main():
                         "median_ms": round(1000 * median, 3),
                         "accepted": len(rows),
                         "rows_per_minute": round(60 * len(rows) / median),
-                        "synthetic": summary.provenance.synthetic_count,
+                        "synthetic": summary.provenance.synthetic_count if summary else 0,
+                        "stopped": stopped,
                         "duplicates": len(rows) - len({s.user.casefold() for s in rows}),
                         "valid_json": sum(isinstance(json.loads(s.assistant), dict) for s in rows),
                         "search_calls": kn.search.await_count // 5,

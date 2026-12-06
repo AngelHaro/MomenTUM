@@ -14,9 +14,9 @@ description = "Fine-tune a small language model for one task from a plain-langua
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [
-    { name = "Julian Wörn" },
+    { name = "Julian Worn" },
     { name = "Daniel Antala" },
-    { name = "Francisca Díaz Vaz" },
+    { name = "Francisca Vaz" },
     { name = "Ángel Haro Solís" },
 ]
 classifiers = [
@@ -53,6 +53,8 @@ dev = [
     "pytest-asyncio>=0.24.0",
     "respx>=0.21.1",
 ]
+# The LaTeX report's figures (report/scripts/make_artifacts.py).
+report = ["matplotlib>=3.8"]
 docs = [
     "sphinx>=9.0,<9.1",             # documentation generator (9.1+ needs Python 3.12)
     "furo>=2025.12.19",             # HTML theme

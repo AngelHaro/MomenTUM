@@ -16,8 +16,8 @@ from momentum import __version__
 
 # -- Project information -----------------------------------------------------
 project = "MomenTUM"
-author = "Julian Wörn, Daniel Antala, Francisca Díaz Vaz and Ángel Haro Solís"
-copyright = "2026, Julian Wörn, Daniel Antala, Francisca Díaz Vaz and Ángel Haro Solís"
+author = "Julian Worn, Daniel Antala, Francisca Vaz and Ángel Haro Solís"
+copyright = "2026, Julian Worn, Daniel Antala, Francisca Vaz and Ángel Haro Solís"
 release = __version__
 version = ".".join(__version__.split(".")[:2])
 

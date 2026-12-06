@@ -6,7 +6,7 @@
 
 Forty participants went on: a train from Helsinki to Kaamos Lodge in Lapland on 4 December with an eight-hour build on board and pitches in the evening, then a day with partners and investors, back in Helsinki on 6 December.
 
-**Team** (TUM): Julian ([JuliGH6](https://github.com/JuliGH6)), Daniel Antala, Francisca and Ángel Haro Solís.
+**Team** (TUM): Julian Worn ([JuliGH6](https://github.com/JuliGH6)), Daniel Antala, Francisca Vaz and Ángel Haro Solís.
 
 **Result.** The team passed the Ground Hack and built on the train. It did not place in the top three, and it made its first sale during the trip.
 

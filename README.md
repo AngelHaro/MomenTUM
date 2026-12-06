@@ -70,7 +70,7 @@ python tools/build_docs.py           # opens it in the browser; --live rebuilds 
 
 - [Local mode](docs/manuals/local-mode.md) · [Development](docs/manuals/development.md) · [Cloud deployment at the event](docs/manuals/cloud-deployment.md)
 - [Architecture](docs/knowledge/architecture.md) · [Specifications](docs/knowledge/spec/) · [The hackathon and the branches](docs/knowledge/hackathon.md)
-- [Paper-style report](report/) (LaTeX)
+- [Paper-style report](report/) (LaTeX): methods with equations, implementation, what is validated and what is not. Build: `pip install -e ".[dev,train,report]"`, then `python report/scripts/make_artifacts.py` and `cd report && latexmk main.tex`.
 
 ## Development
 
@@ -105,6 +105,6 @@ Everything in this repository was built during the event, from its first commit 
 
 ### Team
 
-Julian ([JuliGH6](https://github.com/JuliGH6)) · Daniel Antala · Francisca · Ángel Haro Solís ([AngelHaro](https://github.com/AngelHaro)) — TUM.
+Julian Worn ([JuliGH6](https://github.com/JuliGH6)) · Daniel Antala · Francisca Vaz · Ángel Haro Solís ([AngelHaro](https://github.com/AngelHaro)) — TUM.
 
 This repository is Ángel's fork of the team repository [JuliGH6/MomenTUM](https://github.com/JuliGH6/MomenTUM).

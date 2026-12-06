@@ -17,6 +17,8 @@ Every command runs from the repository root with the project environment active 
 | Docs (strict, as CI) | `python tools/build_docs.py --no-open` |
 | Docs with live preview | `python tools/build_docs.py --live` |
 | Rebuild the website from its sections | `python scripts/build_site.py` |
-| Report (LaTeX) | `cd report && python scripts/make_artifacts.py && latexmk` |
+| Record the local run the report quotes (needs `train`) | `python report/scripts/record_local_run.py` |
+| Report numbers, tables and figures (needs `report`) | `python report/scripts/make_artifacts.py` |
+| Report PDF (in `report/build/`) | `cd report && latexmk main.tex` |
 
 Definition of done: tests, lint, format check and the docs build pass; the integration test passes after changes to training, the worker or local mode.

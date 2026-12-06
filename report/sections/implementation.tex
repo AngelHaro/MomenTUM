@@ -1,0 +1,64 @@
+\section{Implementation}\label{sec:implementation}
+
+MomenTUM is one FastAPI application in Python that serves the website and the API, keeps its state in SQLite and reaches every external service through a client selected by configuration (\cref{fig:architecture}). Training happens in a separate worker process that only makes outgoing HTTP calls to the backend, so it can run on a GPU virtual machine anywhere or as a process on the same computer.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[
+    box/.style={draw, rounded corners=2pt, align=center, font=\small, minimum height=9mm, minimum width=24mm, inner sep=3pt},
+    ext/.style={box, dashed},
+    arr/.style={-{Stealth[length=2mm]}, semithick},
+    lab/.style={font=\scriptsize, fill=white, inner sep=1pt},
+  ]
+  \node[box] (site) at (0,0) {Website\\\scriptsize HTML, ES modules};
+  \node[box] (api) at (4.6,0) {FastAPI backend\\\scriptsize sessions, runs, billing};
+  \node[ext] (pay) at (9.6,0) {Checkout\\\scriptsize Creem or local};
+  \node[box] (db) at (0,-2) {SQLite,\\\scriptsize run folders};
+  \node[box] (orch) at (4.6,-2) {Orchestrator\\\scriptsize run pipeline};
+  \node[box] (plan) at (1.4,-4) {Planner agent};
+  \node[box] (cur) at (4.6,-4) {Curator};
+  \node[box] (queue) at (7.8,-4) {Job queue};
+  \node[ext] (llm) at (1.4,-6) {LLM\\\scriptsize Kimi, Ollama, Claude};
+  \node[ext] (data) at (4.6,-6) {Keenable,\\\scriptsize Hugging Face};
+  \node[box] (worker) at (7.8,-6) {Worker daemon\\\scriptsize Verda VM or local};
+  \node[box] (script) at (11.2,-6) {train\_slm.py\\\scriptsize LoRA / QLoRA};
+  \draw[arr] (site) -- node[lab, above=1pt] {REST, SSE} (api);
+  \draw[arr] (api) -- (pay);
+  \draw[arr] (api) -- (orch);
+  \draw[arr] (orch) -- (db);
+  \draw[arr] (orch) -- (plan);
+  \draw[arr] (orch) -- (cur);
+  \draw[arr] (orch) -- (queue);
+  \draw[arr] (plan) -- (llm);
+  \draw[arr] (cur) -- (data);
+  \draw[arr] (worker) -- node[lab, right=2pt] {poll} (queue);
+  \draw[arr] (worker) -- node[lab, above=1pt] {runs} (script);
+  \draw[arr] (script.north) |- node[lab, pos=0.25, right=2pt, align=left] {telemetry,\\adapter ZIP} (6.6,-1.0) -- (api.south east);
+\end{tikzpicture}
+\caption{Components of MomenTUM. Dashed boxes are external services, each behind one client and selected by configuration; the worker only makes outgoing calls to the backend.}
+\label{fig:architecture}
+\end{figure}
+
+\paragraph{The run.} Planning, example editing, plan selection and checkout are synchronous HTTP calls. Once a checkout is confirmed, the run continues as a background task in the backend: curation, acquisition of a worker, attempts, packaging. The browser follows it by polling or through server-sent events. Sessions, runs, the billing ledger and hosting periods are stored as JSON payloads in SQLite; datasets and the final archive live in a folder per run, from which the download is served independently of the worker.
+
+\paragraph{The worker protocol.} The worker polls the backend every one to three seconds with a secret. The answer is \emph{idle}, \emph{shutdown} or a job: the run identifier, the attempt and phase, a per-run token and the complete training script, generated for that attempt. The worker downloads the training and validation files, runs the script with the configured interpreter and reports failures. The script posts telemetry at each logging step and receives the supervisor's directive in the response; at the end it uploads the adapter archive together with a completion record, which includes the 40-character revision of the base model. The backend fails an attempt whose heartbeat is older than 900~s (240~s while packaging) or that exceeds its time or budget. On Verda the worker is a virtual machine with an A100 40~GB, whose start-up script installs PyTorch, TRL, PEFT and bitsandbytes once; it stays warm and is reused across retrains and runs.
+
+\paragraph{Modes.} Three settings choose, independently, the inference provider (Verda's Kimi K3.1 Pro, any OpenAI-compatible server such as Ollama, or Anthropic), the checkout (Creem's test store or a simulated one) and the compute (a Verda virtual machine or a subprocess of the backend). The worker daemon is the same Python file in both compute modes: the Verda start-up script embeds it and local mode executes it, so the job queue, telemetry, early stopping and upload are one implementation. Without CUDA the generated script trains on full-precision weights, accepts a local model folder, bounds the number of steps and identifies a local base model by a SHA-1 of its files.
+
+\paragraph{Decisions.}
+\begin{itemize}
+  \item \emph{Fail closed.} Each agent's answer is checked against a schema with ranges (three complete plans, one recommendation, catalogue models, dataset size, batch size), and a violation stops the step with an error. A product that charges before it trains must not train on a plan nobody approved.
+  \item \emph{Evidence for web data.} Extracted pairs without a verifiable quotation are dropped, so a customer can trace any web row to its source.
+  \item \emph{Pull-based workers.} Workers call the backend and never receive connections, which avoids exposing GPU machines and lets the same daemon run on a laptop.
+  \item \emph{Test payments.} The last branch at the event moved from live to test payments so that judges and visitors could go through checkout without being charged.
+\end{itemize}
+
+\paragraph{Pricing.} \Cref{tab:pricing} evaluates \cref{eq:margin} with the code's constants. The Small plan breaks even at \ValBreakEvenHoursSmall{} A100 hours, about \ValBreakEvenMinutesSmall{} minutes; the larger plans leave room for much longer runs.
+
+\begin{table}[ht]
+\centering
+\caption{Plan prices and the compute spend at which the quoted margin of \cref{eq:margin} reaches zero. Creem fees are the processing and split fees; the next column adds web data, agent tokens and the Boat job. The run ceiling is $c_{\mathrm{tier}}$ in \cref{eq:budget}.}
+\label{tab:pricing}
+\small
+\input{generated/tab_pricing.tex}
+\end{table}

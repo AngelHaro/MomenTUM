@@ -1,0 +1,13 @@
+\section{Introduction}\label{sec:introduction}
+
+A small company that sorts support emails, extracts fields from invoices or routes requests with a large hosted language model pays per token for a general model it uses for one narrow task, and it sends every input to the model's provider. A small open model fine-tuned on that one task can match a much larger general model on it: in a study of 310 LoRA fine-tuned models across 31 tasks, 4-bit LoRA fine-tuned 7B models outperformed GPT-4 by 10 points on average~\cite{zhao2024loraland}. Such a model is cheap to serve and can run on the company's own hardware. Fine-tuning it, however, takes a task specification, a dataset in a consistent format, GPU time and the knowledge to set the hyperparameters, which a small company rarely has.
+
+MomenTUM turns that work into a product with a fixed price. The customer describes the task, confirms three example input--output pairs and pays; the system builds the dataset, trains the model and returns the weights. It was built by a team of four in December 2026 at NS27 Arctic Express, a hackathon whose main track required a product built on Keenable (web search for agents) and Creem (payments), and it used Verda for inference and GPUs and Boat for hosting. The team passed the first round and built on the train to Lapland. After the event the sponsor credits expired; the work since then made the repository runnable without them.
+
+The contributions described here are:
+\begin{itemize}
+  \item an end-to-end pipeline, from brief to delivered adapter, in which every agent's output is validated against a contract and the run stops when it is not met (\cref{sec:methods,sec:implementation});
+  \item a curation method that keeps only rows in the confirmed format and accepts a web-derived row only together with a quoted excerpt of its source (\cref{sec:methods});
+  \item training supervised in flight by an agent and a budget rule, with at most one retrain (\cref{sec:methods});
+  \item a local mode in which the same code runs on one machine with a local model, a simulated checkout and a worker process, verified by a real training run in continuous integration (\cref{sec:validation}).
+\end{itemize}

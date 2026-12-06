@@ -1,0 +1,58 @@
+\section{Methods}\label{sec:methods}
+
+\subsection{From brief to contract}
+A planning agent, a large language model prompted to return JSON only, reads the brief, the expected usage and an audit of any seed rows, and returns a task specification (task type, output format, system prompt, labels, a target accuracy $a^\ast$ and search queries) and three example pairs $\{(x_j, y_j)\}_{j=1}^{3}$. The customer edits the pairs until they are right; from then on they define the format of every training row. After confirmation the agent proposes three plans, each with a catalogue model (Qwen2.5~\cite{qwen2025qwen25}, SmolLM2~\cite{allal2025smollm2} or Llama-3.2, from 0.5 to 7.6 billion parameters), a dataset size between 60 and 120 rows, LoRA hyperparameters and an estimate of GPU hours, and recommends exactly one. Every field is validated; an answer that misses one is rejected, not repaired.
+
+\subsection{Dataset construction}
+Let $\mathcal{F}$ be the format gate derived from the confirmed pairs. A candidate row $(x, y)$ passes $\mathcal{F}$ when $y$ parses as JSON with the same keys and value types as the examples' outputs (recursively), when $x$ has the examples' structure if they are structured, and when both are non-empty. Rows are drawn in this order:
+\begin{enumerate}
+  \item the customer's seed rows; with at least \ValSeedSufficient{} rows that pass $\mathcal{F}$, curation stops here;
+  \item rows of public Hugging Face datasets found with the specification's queries, kept verbatim;
+  \item pairs that the language model extracts from web pages found and fetched with Keenable. A pair is accepted only if it names a fetched URL $u$ and quotes an excerpt $e$ with $e \subseteq \mathrm{text}(u)$, so every web row carries the evidence that supports it.
+\end{enumerate}
+Rows are deduplicated on their normalised input and split into training and validation sets of sizes $n - n_v$ and
+\begin{equation}
+  n_v = \max\bigl(4,\ \min(\operatorname{round}(0.2\,n),\ \max(1, n-4))\bigr),
+  \label{eq:split}
+\end{equation}
+where $n$ is the number of unique rows. With fewer than 8 rows the run stops before any GPU is allocated; below \ValMinViable{} rows it continues and reports that the validation set is small.
+
+\subsection{Low-rank adaptation}
+For a frozen pretrained weight matrix $W_0 \in \mathbb{R}^{d \times k}$ of an attention or MLP projection, LoRA~\cite{hu2022lora} learns a low-rank update and computes
+\begin{equation}
+  h = W_0 x + \frac{\alpha}{r}\, B A x, \qquad B \in \mathbb{R}^{d \times r},\ A \in \mathbb{R}^{r \times k},\ r \ll \min(d, k),
+  \label{eq:lora}
+\end{equation}
+where $x$ is the layer input, $r$ the rank and $\alpha$ a scaling constant; only $A$ and $B$, $r(d+k)$ parameters per matrix, are trained. The plans use $r \in [8, 64]$, $\alpha = 2r$ and a dropout of $0.05$ on the adapter input. On a CUDA GPU, $W_0$ is stored in the 4-bit NormalFloat format of QLoRA~\cite{dettmers2023qlora} and dequantised to 16-bit for the forward pass, which keeps the memory of a 7B model within one 40~GB GPU; without CUDA the adapter is trained on full-precision weights.
+
+Each row becomes a chat sequence (system prompt, input, output) $s = (s_1, \dots, s_T)$ formatted with the model's template, and the adapter minimises the mean token cross-entropy
+\begin{equation}
+  \mathcal{L}(A, B) = -\frac{1}{|\mathcal{T}|} \sum_{(s, t) \in \mathcal{T}} \log p_{W_0, A, B}\bigl(s_t \mid s_{<t}\bigr),
+  \label{eq:loss}
+\end{equation}
+in nats per token, over the set $\mathcal{T}$ of non-padding token positions of a batch. The training script leaves the library's default~\cite{trl}, so $\mathcal{T}$ includes the prompt tokens, not only the output. A model that predicts uniformly over a vocabulary $V$ has $\mathcal{L} = \ln |V|$, a useful reference for an untrained model. Optimisation uses AdamW with a cosine schedule, a learning rate in $[10^{-5}, 5 \cdot 10^{-4}]$ and 6\,\% warm-up, through TRL's supervised fine-tuning trainer~\cite{trl} on PEFT~\cite{peft} and Transformers~\cite{wolf2020transformers}.
+
+\subsection{Evaluation during training}
+Every \texttt{eval\_steps} the script generates greedy outputs $\hat{y}_i$ for the first $N = \ValEvalRows$ validation rows. For JSON tasks
+\begin{equation}
+  \mathrm{acc} = \frac{1}{N} \sum_{i=1}^{N} \mathbb{1}\bigl[\hat{y}_i = y_i\bigr], \qquad
+  \mathrm{fmt} = \frac{1}{N} \sum_{i=1}^{N} \mathbb{1}\bigl[\mathrm{keys}(\hat{y}_i) = \mathrm{keys}(y_i)\bigr],
+  \label{eq:acc}
+\end{equation}
+where equality is between parsed objects and an output that does not parse counts as wrong on both. For text tasks an output counts as correct when it contains at least 45\,\% of the distinct words of $y_i$.
+
+\subsection{Supervision and retraining}
+Each evaluation point is sent to the backend, which answers with a directive that the script obeys at its next logging step. Let $C$ be the compute cost accrued by the run so far and
+\begin{equation}
+  \beta = \min\bigl(c_{\mathrm{tier}},\ b_{\mathrm{session}}\bigr) - S_{\mathrm{prev}}
+  \label{eq:budget}
+\end{equation}
+its compute budget, with $c_{\mathrm{tier}}$ the tier ceiling (\$30, \$70, \$150), $b_{\mathrm{session}}$ the customer's budget and $S_{\mathrm{prev}}$ the spend of earlier runs of the same session. If $C \geq 0.9\,\beta$ the run stops. Otherwise a supervising agent reads the recent loss and accuracy curve and answers \emph{continue}, \emph{stop early} (target reached and loss stable) or \emph{retrain} (diverging or flat, with new hyperparameters). After an attempt completes, a second and last attempt runs on the same worker if the supervisor asked for it or if the final accuracy is below $a^\ast$, budget permitting.
+
+\subsection{Price and margin}
+The customer pays a fixed price $P$ per plan. With $c_V$ the compute cost, $c_D$ the web data cost, $c_T$ the agents' token cost, $c_B$ the hosting cost per job, and Creem's fee $f_p P + f_0$ and split fee $f_s P$, the quoted margin is
+\begin{equation}
+  m = P(1 - f_p - f_s) - f_0 - c_D - c_T - c_B - c_V ,
+  \label{eq:margin}
+\end{equation}
+with $f_p = \ValCreemPct\,\%$, $f_0 = \$\ValCreemFixed$, $f_s = \ValSplitPct\,\%$ and $c_B = \$\ValBoatJob$. The compute cost is the planner's estimate of GPU hours times the catalogue rate of an A100 40~GB, $r_{A} = \$\ValAHourly$ per hour on demand. Setting $m = 0$ gives the break-even compute $c_V^\ast$ and the break-even GPU time $h^\ast = c_V^\ast / r_A$ of each plan (\cref{tab:pricing}).

@@ -1,0 +1,13 @@
+\section{Discussion and limitations}\label{sec:discussion}
+
+\paragraph{The central claim is not measured.} MomenTUM's value rests on a small fine-tuned model matching a large general model on the customer's task at a fraction of the cost. Published evidence supports the claim in general~\cite{zhao2024loraland}, but this repository holds no measurement of it: the metrics of the training runs on Verda during the event lived in the hosted database, which was deleted with its sandbox, and the local run uses a random stand-in model. Neither the quality of a delivered model nor its cost per request is established here.
+
+\paragraph{Accuracy during training is coarse.} With $N = \ValEvalRows$ validation outputs, \cref{eq:acc} moves in steps of \ValEvalStep{} percentage points, and even a perfect score has a 95\,\% Wilson interval~\cite{wilson1927} whose lower bound is \ValWilsonEight\,\% (\ValWilsonSeven\,\% for seven of eight). Early stopping and the retraining rule act on this estimate, so they can stop a good run or retrain an adequate one. Exact equality of JSON objects is also strict for outputs with free-text fields.
+
+\paragraph{The budget rule protects the session, not the margin.} The compute budget of \cref{eq:budget} uses the tier ceilings set for the event's test campaign, which exceed the plan prices (\cref{tab:pricing}). The planner accepts estimates of up to \ValMaxHours{} GPU hours, \$\ValMaxVerdaQuote{} at the on-demand rate, and nothing rejects a plan whose quoted margin is negative; for the Small plan any estimate above \ValBreakEvenHoursSmall{} hours is one. A production version should cap $\beta$ at the break-even compute $c_V^\ast$ of the plan bought.
+
+\paragraph{Training choices.} The loss of \cref{eq:loss} includes the prompt tokens. For short outputs after long inputs this spends part of the gradient on reproducing inputs the model will be given; restricting it to the output tokens is a one-line change worth testing.
+
+\paragraph{Dependence on the planning model.} The pipeline trusts no answer it cannot validate, which makes it safe but brittle: a model that misses one field of the JSON contract stops the step. Kimi K3.1 Pro met the contract during the event; a 7-billion-parameter local model meets it less reliably, which is why local mode also supports a hosted model.
+
+\paragraph{What is not verified.} Managed hosting on Verda's serverless containers is implemented and tested with mocks but was never verified end to end, and the product shows it as coming soon; the same holds for the signed macOS export. Live Creem payments were replaced by test payments. Keenable's keyless tier is rate-limited per address, which can starve curation for briefs without seed data.

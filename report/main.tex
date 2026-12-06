@@ -1,0 +1,46 @@
+% MomenTUM — technical report. Build: cd report && latexmk main.tex  (PDF in report/build/)
+% Every number, table and figure comes from report/generated/, written by
+% report/scripts/make_artifacts.py from committed data. Never type a result by hand.
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{siunitx}            % \SI{12.5}{\metre\per\second}, \num{1e-6}
+\usepackage{booktabs}           % tables: \toprule \midrule \bottomrule
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,calc}
+\usepackage{enumitem}
+\setlist{itemsep=1pt,topsep=3pt}
+\usepackage[style=numeric,sorting=none]{biblatex}
+\usepackage[hidelinks]{hyperref}
+\usepackage[capitalise]{cleveref}
+
+\addbibresource{references.bib}
+\graphicspath{{generated/}}
+\input{generated/values.tex}    % \newcommand{\ValXxx}{...} for every number quoted in the text
+
+\title{MomenTUM: Task-Specific Small Language Models as a Product\\\large Planning, Grounded Data Curation and Supervised LoRA Fine-Tuning}
+\author{Ángel Haro Solís\\\small Technical University of Munich\\\small\textit{On the project built with Julian Worn, Daniel Antala and Francisca Vaz at NS27 Arctic Express}}
+\date{December 2026 \\ \small Code version \texttt{\ValGitCommit}, \url{https://github.com/AngelHaro/MomenTUM}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\input{sections/abstract}
+\end{abstract}
+
+\input{sections/introduction}   % problem, goal, contributions
+\input{sections/methods}        % models with equations, assumptions, discretisation, algorithms
+\input{sections/implementation} % architecture, data flow, key design decisions
+\input{sections/validation}     % test cases, references/analytical solutions, results, convergence
+\input{sections/discussion}     % limitations, what the results do not show
+\input{sections/conclusion}     % summary and next steps
+
+\printbibliography
+\end{document}
