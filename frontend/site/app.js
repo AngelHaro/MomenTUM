@@ -581,6 +581,7 @@ export function init(root, core) {
       $("creem-link").hidden =
         localCheckout || !testCheckout || session.checkout_status !== "pending" || !session.checkout_url;
       $("pay").textContent = localCheckout ? "Confirm local checkout (no payment)" : "I've paid — check payment";
+      $("pay").className = localCheckout ? "btn btn-primary btn-block" : "btn btn-text";
       // test mode only: the fake backend's payment shortcut (the live backend has no simulated checkout)
       $("sandbox-pay").hidden = !TEST || session.checkout_status !== "pending";
       const paid = session.checkout_status === "completed";
