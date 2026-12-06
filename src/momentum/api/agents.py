@@ -1,9 +1,9 @@
 """Buyer-facing Marketplace training API and its persistent submission queue."""
 
 import asyncio
-import fcntl
 import json
 import logging
+import sys
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -149,20 +149,47 @@ async def dispatch_one(state):
             await state.marketplace.finish(job, "failed")
 
 
+if sys.platform == "win32":
+    import msvcrt
+
+    def _try_lock(handle) -> bool:
+        """Take the lock without waiting; False if another process holds it."""
+        handle.seek(0)
+        try:
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            return False
+        return True
+
+    def _unlock(handle) -> None:
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+
+else:
+    import fcntl
+
+    def _try_lock(handle) -> bool:
+        """Take the lock without waiting; False if another process holds it."""
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        return True
+
+    def _unlock(handle) -> None:
+        fcntl.flock(handle, fcntl.LOCK_UN)
+
+
 async def dispatch_jobs(state):
     # The SQLite-backed service can have multiple web processes on the same host.
     # An OS lock is released on process exit, so queued submissions survive a restart.
     with await asyncio.to_thread(open, state.marketplace.path + ".marketplace.lock", "a") as lock:
         while True:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                pass
-            else:
+            if _try_lock(lock):
                 try:
                     await dispatch_one(state)
                 except Exception:
                     logger.exception("Marketplace queue unavailable")
                 finally:
-                    fcntl.flock(lock, fcntl.LOCK_UN)
+                    _unlock(lock)
             await asyncio.sleep(1)
