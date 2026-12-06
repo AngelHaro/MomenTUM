@@ -18,7 +18,9 @@ A small business describes one task in plain words, such as "sort our support em
 
 ## Run it locally
 
-No sponsor accounts, no money, no cloud GPU. You need Python 3.11+ on Linux, macOS or WSL, and a language model for the planning agent: [Ollama](https://ollama.com) (free, on your machine) or an Anthropic API key.
+No sponsor accounts, no money, no cloud GPU. You need Python 3.11+ on Windows, macOS, Linux or WSL, and a language model for the planning agent: [Ollama](https://ollama.com) (free, on your machine) or an Anthropic API key.
+
+Linux, macOS or WSL:
 
 ```sh
 git clone https://github.com/AngelHaro/MomenTUM && cd MomenTUM
@@ -27,6 +29,19 @@ pip install -e ".[train]"            # backend + local training worker (torch, t
 cp .env.local.example .env
 ollama pull qwen2.5:7b-instruct      # or set LLM_PROVIDER=anthropic and ANTHROPIC_API_KEY in .env
 python scripts/check_local.py        # says what is still missing, ends with "ready"
+uvicorn momentum.main:app --port 8000
+```
+
+Windows (PowerShell):
+
+```powershell
+git clone https://github.com/AngelHaro/MomenTUM; cd MomenTUM
+py -3.11 -m venv .venv; .\.venv\Scripts\Activate.ps1
+pip install torch --index-url https://download.pytorch.org/whl/cpu   # CPU build; skip with an NVIDIA GPU
+pip install -e ".[train]"
+copy .env.local.example .env
+ollama pull qwen2.5:7b-instruct
+python scripts\check_local.py
 uvicorn momentum.main:app --port 8000
 ```
 
@@ -83,7 +98,7 @@ python tools/build_docs.py           # opens it in the browser; --live rebuilds 
 | Documentation (strict, as CI) | `python tools/build_docs.py --no-open` |
 | Rebuild the website after editing a section | `python scripts/build_site.py` |
 
-CI runs all four on every pull request. Agents and humans find every command in [`COMMANDS.md`](COMMANDS.md).
+CI runs them on every pull request, on Linux and on Windows. Agents and humans find every command in [`COMMANDS.md`](COMMANDS.md).
 
 ## Built at NS27
 

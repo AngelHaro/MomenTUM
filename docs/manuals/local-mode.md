@@ -12,7 +12,7 @@ The three settings are independent. You can, for example, train locally but keep
 
 ## Requirements
 
-- Python 3.11 or later on Linux, macOS or Windows through WSL. The Marketplace dispatcher uses the Unix `fcntl` module, so native Windows is not supported.
+- Python 3.11 or later on Windows, macOS, Linux or WSL. CI runs the tests and a real local training run on Linux and on Windows.
 - About 3 GB of disk for PyTorch and the libraries, plus the models.
 - A language model that returns strict JSON:
   - **Ollama** (free, runs offline after the download). `qwen2.5:7b-instruct` needs about 5 GB of disk and 8 GB of RAM; on a CPU each planning call can take a minute.
@@ -21,6 +21,8 @@ The three settings are independent. You can, for example, train locally but keep
 
 ## Set up
 
+Linux, macOS or WSL:
+
 ```sh
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e ".[train]"
@@ -28,6 +30,20 @@ cp .env.local.example .env
 ollama pull qwen2.5:7b-instruct
 python scripts/check_local.py
 ```
+
+Windows (PowerShell, with Python from python.org and the Ollama app for Windows):
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1      # if scripts are blocked: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+pip install torch --index-url https://download.pytorch.org/whl/cpu   # CPU build; with an NVIDIA GPU use the default
+pip install -e ".[train]"
+copy .env.local.example .env
+ollama pull qwen2.5:7b-instruct
+python scripts\check_local.py
+```
+
+With an NVIDIA GPU, also `pip install bitsandbytes`: on CUDA the worker trains with 4-bit QLoRA.
 
 `check_local.py` changes nothing. It reads the same settings as the backend and checks the modes, the language-model endpoint (and, for Ollama, that the model is pulled), the training libraries and the hardware the worker will use. It ends with `ready` or with the list of things to fix.
 

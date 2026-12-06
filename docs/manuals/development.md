@@ -41,7 +41,7 @@ pip install -e ".[dev,train,docs]"
 | Format | `ruff format .` (CI runs `ruff format --check .`) |
 | Documentation | `python tools/build_docs.py --no-open` (warnings are errors) |
 
-CI (`.github/workflows/ci.yml`) runs three jobs on every pull request: lint and tests, the CPU training run, and the documentation build.
+CI (`.github/workflows/ci.yml`) runs four jobs on every pull request: lint and tests, the CPU training run, the same tests and training on Windows, and the documentation build.
 
 ### How the tests avoid the network
 
