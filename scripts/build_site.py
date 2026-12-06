@@ -16,18 +16,32 @@ meta tag, plus a copy of frontend/site/ under static/site/):
 from __future__ import annotations
 
 import argparse
-from html import escape
 import shutil
+from html import escape
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "frontend" / "site"
 SECTIONS = SITE / "sections"
 
-STEPS = ["intake", "app"]  # the horizontal flow inside the stage panel: brief, then examples → plan → pay → train → deliver
+STEPS = [
+    "intake",
+    "app",
+]  # the horizontal flow inside the stage panel: brief, then examples → plan → pay → train → deliver
 INFO = ["pipeline", "pricing", "usecases", "faq"]  # regular page sections below the stage
-STYLES = ["base", "atmos", "header", "stage", "intake", "pipeline", "pricing",
-          "usecases", "faq", "dock", "app"]
+STYLES = [
+    "base",
+    "atmos",
+    "header",
+    "stage",
+    "intake",
+    "pipeline",
+    "pricing",
+    "usecases",
+    "faq",
+    "dock",
+    "app",
+]
 SLOT = '<div class="flow__track" data-slot="steps"></div>'
 
 
@@ -45,7 +59,9 @@ def build(api_origin: str | None = None) -> str:
     if SLOT not in stage:
         raise SystemExit(f"stage.html must contain the slot {SLOT!r}")
     steps = "\n".join(part(t) for t in STEPS)
-    stage = stage.replace(SLOT, '<div class="flow__track" data-slot="steps">\n' + steps + "\n</div>")
+    stage = stage.replace(
+        SLOT, '<div class="flow__track" data-slot="steps">\n' + steps + "\n</div>"
+    )
     info = "\n".join(indent(part(t), 4) for t in INFO)
     css = "\n".join(f'  <link rel="stylesheet" href="/static/site/{s}.css">' for s in STYLES)
     return f"""<!doctype html>
@@ -83,19 +99,29 @@ def build_pages(api_origin: str) -> None:
     out.write_text(build(api_origin), encoding="utf-8")
     wizard = (ROOT / "frontend" / "wizard.html").read_text(encoding="utf-8")
     (pages / "wizard.html").write_text(
-        wizard.replace("<head>", f'<head>\n  <meta name="api-origin" content="{escape(api_origin, quote=True)}">', 1),
+        wizard.replace(
+            "<head>",
+            f'<head>\n  <meta name="api-origin" content="{escape(api_origin, quote=True)}">',
+            1,
+        ),
         encoding="utf-8",
     )
     target = pages / "static" / "site"
     if target.exists():
         shutil.rmtree(target)
     shutil.copytree(SITE, target, ignore=shutil.ignore_patterns("sections", "README.md"))
-    print(f"wrote {out.relative_to(ROOT)} and {target.relative_to(ROOT)}/ (API origin {api_origin})")
+    print(
+        f"wrote {out.relative_to(ROOT)} and {target.relative_to(ROOT)}/ (API origin {api_origin})"
+    )
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--pages", metavar="API_ORIGIN", help="also build deploy/pages/ against this API origin")
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument(
+        "--pages", metavar="API_ORIGIN", help="also build deploy/pages/ against this API origin"
+    )
     args = parser.parse_args()
     out = ROOT / "frontend" / "site.html"
     out.write_text(build(), encoding="utf-8")

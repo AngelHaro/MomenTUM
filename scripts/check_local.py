@@ -18,9 +18,9 @@ from pathlib import Path
 
 import httpx
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from app.config import Settings  # noqa: E402
+from momentum.config import Settings  # noqa: E402
 
 OK, WARN, FAIL = "ok  ", "warn", "FAIL"
 problems = 0
@@ -42,11 +42,15 @@ def check_llm(cfg: Settings) -> None:
         return
     base = cfg.openai_base_url.rstrip("/")
     try:
-        models = httpx.get(f"{base}/models", timeout=5,
-                           headers={"Authorization": f"Bearer {cfg.openai_api_key}"}).json()
+        models = httpx.get(
+            f"{base}/models", timeout=5, headers={"Authorization": f"Bearer {cfg.openai_api_key}"}
+        ).json()
     except Exception as exc:
-        report(FAIL, f"No OpenAI-compatible server at {base} ({exc.__class__.__name__}). "
-                     "Start Ollama (ollama serve) or fix OPENAI_BASE_URL.")
+        report(
+            FAIL,
+            f"No OpenAI-compatible server at {base} ({exc.__class__.__name__}). "
+            "Start Ollama (ollama serve) or fix OPENAI_BASE_URL.",
+        )
         return
     names = {m.get("id") for m in models.get("data", [])}
     for model in {cfg.openai_fast_model, cfg.openai_strong_model}:
@@ -57,10 +61,16 @@ def check_llm(cfg: Settings) -> None:
 
 
 def check_training(cfg: Settings) -> None:
-    missing = [m for m in ("torch", "transformers", "peft", "trl", "datasets", "accelerate")
-               if importlib.util.find_spec(m) is None]
+    missing = [
+        m
+        for m in ("torch", "transformers", "peft", "trl", "datasets", "accelerate")
+        if importlib.util.find_spec(m) is None
+    ]
     if missing:
-        report(FAIL, f"Training libraries missing: {', '.join(missing)}. Run: pip install -e '.[train]'")
+        report(
+            FAIL,
+            f"Training libraries missing: {', '.join(missing)}. Run: pip install -e '.[train]'",
+        )
         return
     import torch
 
@@ -70,23 +80,38 @@ def check_training(cfg: Settings) -> None:
         device = "Apple MPS, full-precision LoRA"
     else:
         device = "CPU, full-precision LoRA (keep LOCAL_BASE_MODEL small)"
-    report(OK, f"Training runs on {device}: {cfg.local_base_model}, at most {cfg.local_max_steps} steps.")
+    report(
+        OK,
+        f"Training runs on {device}: {cfg.local_base_model}, at most {cfg.local_max_steps} steps.",
+    )
 
 
 def main() -> int:
     cfg = Settings()
-    print(f"Modes: llm={cfg.active_llm_provider} checkout={cfg.checkout_provider} compute={cfg.compute_provider}\n")
+    print(
+        f"Modes: llm={cfg.active_llm_provider} checkout={cfg.checkout_provider} compute={cfg.compute_provider}\n"
+    )
     check_llm(cfg)
     if cfg.local_checkout:
         report(OK, "Checkout is simulated; no payment provider is called.")
     elif not cfg.creem_sandbox_api_key:
-        report(FAIL, "CHECKOUT_PROVIDER=creem needs CREEM_SANDBOX_API_KEY (or set CHECKOUT_PROVIDER=local).")
+        report(
+            FAIL,
+            "CHECKOUT_PROVIDER=creem needs CREEM_SANDBOX_API_KEY (or set CHECKOUT_PROVIDER=local).",
+        )
     if cfg.local_compute:
         check_training(cfg)
     elif not cfg.verda_cloud_configured:
-        report(FAIL, "COMPUTE_PROVIDER=verda needs VERDA_CLIENT_ID and VERDA_CLIENT_SECRET (or set COMPUTE_PROVIDER=local).")
-    report(OK if cfg.keenable_api_key else WARN,
-           "Keenable: keyed." if cfg.keenable_api_key else "Keenable: keyless public endpoints (rate-limited).")
+        report(
+            FAIL,
+            "COMPUTE_PROVIDER=verda needs VERDA_CLIENT_ID and VERDA_CLIENT_SECRET (or set COMPUTE_PROVIDER=local).",
+        )
+    report(
+        OK if cfg.keenable_api_key else WARN,
+        "Keenable: keyed."
+        if cfg.keenable_api_key
+        else "Keenable: keyless public endpoints (rate-limited).",
+    )
     print("\nready" if not problems else f"\n{problems} problem(s) to fix")
     return 1 if problems else 0
 

@@ -1,0 +1,46 @@
+name: Bug
+description: Something does not work as expected (code, simulation, data or hardware).
+title: "fix: <short description>"
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Describe the problem and paste the exact error message if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What was expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. ...\n2. ...\n3. ..."
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options:
+        - Unit tests / local run
+        - CI
+        - Hardware or simulation (describe it)
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Software tag or commit, Python and key library versions, input files used.
+      placeholder: "v0.3.0 (abc1234) / Python 3.11 / numpy 2.2 / case_a.yaml"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and evidence
+      description: Short text logs here. Heavy files (logs, videos, large data) go to shared storage; paste only the link.

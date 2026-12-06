@@ -39,7 +39,9 @@ async def _watch_run_to_completion(
 
     async def _sse_reader() -> None:
         try:
-            async with client.stream("GET", f"{base}/api/v1/runs/{run_id}/stream", timeout=timeout_sec) as resp:
+            async with client.stream(
+                "GET", f"{base}/api/v1/runs/{run_id}/stream", timeout=timeout_sec
+            ) as resp:
                 async for line in resp.aiter_lines():
                     if line.startswith("data: "):
                         try:
@@ -80,7 +82,9 @@ async def wait_for_sandbox_payment(client, base, session, *, hosting=False):
     key = "subscription_checkout_url" if hosting else "checkout_url"
     print(f"   Complete the test checkout in your browser: {session[key]}", flush=True)
     endpoint = "subscribe/status" if hosting else "checkout/status"
-    field, expected = ("subscription_status", "active") if hosting else ("checkout_status", "completed")
+    field, expected = (
+        ("subscription_status", "active") if hosting else ("checkout_status", "completed")
+    )
     for _ in range(120):
         response = await client.get(f"{base}/api/v1/sessions/{session['session_id']}/{endpoint}")
         response.raise_for_status()
@@ -100,22 +104,34 @@ async def run_suite(base_url: str, *, release_gpu_at_end: bool = False) -> None:
         js = (await client.get(f"{base}/static/site/app.js")).text
         assert "deploy-verda" in html and "download-model" in html and "pending-banner" in html
         assert "EventSource" in js and "telemetry" in js
-        assert (await client.get(f"{base}/wizard")).status_code == 200  # previous UI stays reachable
+        assert (
+            await client.get(f"{base}/wizard")
+        ).status_code == 200  # previous UI stays reachable
 
         st = (await client.get(f"{base}/api/v1/status")).json()
         assert st["creem_mode"] == "test", "Run this suite on a Creem test-mode deployment."
         assert st["branch"] in {"main", "Neon-v2"}
         assert st["verda_cuda_image"].startswith("24.04")
-        print(f"   PASS: UI assets & status verified (image={st['verda_cuda_image']}, balance=${st['verda_balance_usd']})", flush=True)
+        print(
+            f"   PASS: UI assets & status verified (image={st['verda_cuda_image']}, balance=${st['verda_balance_usd']})",
+            flush=True,
+        )
         results["status"] = "pass"
 
-        print("=== [2/6] Live Kimi Planning, Consultation Edit & Sample I/O Confirmation ===", flush=True)
+        print(
+            "=== [2/6] Live Kimi Planning, Consultation Edit & Sample I/O Confirmation ===",
+            flush=True,
+        )
         seed_rows = "\n".join(
             json.dumps(
                 {
                     "user": f"Order #{1000 + i}: item arrived cracked, customer requests replacement or refund.",
                     "assistant": json.dumps(
-                        {"intent": "damaged_item", "priority": "high", "action": "issue_replacement"}
+                        {
+                            "intent": "damaged_item",
+                            "priority": "high",
+                            "action": "issue_replacement",
+                        }
                     ),
                 }
             )
@@ -150,7 +166,10 @@ async def run_suite(base_url: str, *, release_gpu_at_end: bool = False) -> None:
         )
         results["planning"] = "pass"
 
-        print("=== [3/6] CREEM 3-Account Splits (Verda, Boat, Us) & Monthly Recurring Subscription ===", flush=True)
+        print(
+            "=== [3/6] CREEM 3-Account Splits (Verda, Boat, Us) & Monthly Recurring Subscription ===",
+            flush=True,
+        )
         chk_resp = await client.post(
             f"{base}/api/v1/sessions/{sid}/checkout",
             json={
@@ -169,7 +188,10 @@ async def run_suite(base_url: str, *, release_gpu_at_end: bool = False) -> None:
         assert ledger["payout_us_account_usd"] > 0
         results["training_checkout_and_split"] = "pass"
 
-        print("=== [4/6] Live Verda GPU QLoRA Training Run #1 + SSE Progress + Download ZIP ===", flush=True)
+        print(
+            "=== [4/6] Live Verda GPU QLoRA Training Run #1 + SSE Progress + Download ZIP ===",
+            flush=True,
+        )
         r1_start = await client.post(f"{base}/api/v1/sessions/{sid}/start", json={})
         r1_start.raise_for_status()
         run1_id = r1_start.json()["run_id"]
@@ -182,16 +204,26 @@ async def run_suite(base_url: str, *, release_gpu_at_end: bool = False) -> None:
         assert dl.status_code == 200
         with zipfile.ZipFile(io.BytesIO(dl.content)) as zf:
             names = zf.namelist()
-            assert any(n.endswith("adapter_model.safetensors") for n in names), f"Missing weights in {names}"
+            assert any(n.endswith("adapter_model.safetensors") for n in names), (
+                f"Missing weights in {names}"
+            )
             assert any(n.endswith("MODEL_CARD.md") for n in names)
-        print(f"   PASS: Run #1 ({run1_id}) completed on VM {vm1_id}; downloaded {len(dl.content):,} byte ZIP!", flush=True)
+        print(
+            f"   PASS: Run #1 ({run1_id}) completed on VM {vm1_id}; downloaded {len(dl.content):,} byte ZIP!",
+            flush=True,
+        )
         results["training_and_download"] = "pass"
 
-        print("=== [5/6] Push Model to Live Verda Serverless Containers & Return API/Link ===", flush=True)
+        print(
+            "=== [5/6] Push Model to Live Verda Serverless Containers & Return API/Link ===",
+            flush=True,
+        )
         monthly = await client.post(f"{base}/api/v1/sessions/{sid}/subscribe", json={})
         monthly.raise_for_status()
         hosting = monthly.json()
-        assert hosting["subscription_split_id"] and hosting["subscription_request_limit"] == 3000 * 36
+        assert (
+            hosting["subscription_split_id"] and hosting["subscription_request_limit"] == 3000 * 36
+        )
         await wait_for_sandbox_payment(client, base, hosting, hosting=True)
         ledger = (await client.get(f"{base}/api/v1/billing/ledger")).json()["summary"]
         assert ledger["monthly_mrr_usd"] > 0
@@ -214,7 +246,10 @@ async def run_suite(base_url: str, *, release_gpu_at_end: bool = False) -> None:
         assert del_dep.status_code == 200
         results["verda_deploy_api"] = "pass"
 
-        print("=== [6/6] Same-GPU Warm Instance Reuse on Run #2 (Zero CUDA/PyTorch Redownload) ===", flush=True)
+        print(
+            "=== [6/6] Same-GPU Warm Instance Reuse on Run #2 (Zero CUDA/PyTorch Redownload) ===",
+            flush=True,
+        )
         t_reuse = time.monotonic()
         s2 = (
             await client.post(
@@ -227,7 +262,10 @@ async def run_suite(base_url: str, *, release_gpu_at_end: bool = False) -> None:
         ).json()
         sid2 = s2["session_id"]
         await client.post(f"{base}/api/v1/sessions/{sid2}/confirm-io", json={})
-        checkout2 = await client.post(f"{base}/api/v1/sessions/{sid2}/checkout", json={"option_id": "lean", "use_test_sandbox": True})
+        checkout2 = await client.post(
+            f"{base}/api/v1/sessions/{sid2}/checkout",
+            json={"option_id": "lean", "use_test_sandbox": True},
+        )
         checkout2.raise_for_status()
         await wait_for_sandbox_payment(client, base, checkout2.json())
         r2_start = (await client.post(f"{base}/api/v1/sessions/{sid2}/start", json={})).json()
@@ -251,9 +289,17 @@ async def run_suite(base_url: str, *, release_gpu_at_end: bool = False) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run live web functional test suite against VerdaForge.")
-    parser.add_argument("--base-url", required=True, help="Live Boat HTTPS URL (e.g. https://box-node-...on.boat.dev)")
-    parser.add_argument("--release-gpu", action="store_true", help="Release warm GPU VM after suite finishes")
+    parser = argparse.ArgumentParser(
+        description="Run live web functional test suite against VerdaForge."
+    )
+    parser.add_argument(
+        "--base-url",
+        required=True,
+        help="Live Boat HTTPS URL (e.g. https://box-node-...on.boat.dev)",
+    )
+    parser.add_argument(
+        "--release-gpu", action="store_true", help="Release warm GPU VM after suite finishes"
+    )
     args = parser.parse_args()
     asyncio.run(run_suite(args.base_url, release_gpu_at_end=args.release_gpu))
 

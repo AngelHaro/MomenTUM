@@ -1,4 +1,4 @@
-"""Offline comparison on identical source fixtures. Set PYTHONPATH to the backend under test."""
+"""Offline comparison on identical source fixtures. Set PYTHONPATH to the src folder under test."""
 
 import asyncio
 import json
@@ -6,12 +6,12 @@ import statistics
 import time
 from unittest.mock import AsyncMock
 
-from app.clients.keenable import FetchedPage, SearchResult
-from app.clients.llm import LLMClient
-from app.config import Settings
-from app.pipeline.curator import DataCurator
-from app.pipeline.planner_agent import _fallback_sample_io, _fallback_task_spec
-from app.schemas import UsageProfile
+from momentum.clients.keenable import FetchedPage, SearchResult
+from momentum.clients.llm import LLMClient
+from momentum.config import Settings
+from momentum.pipeline.curator import DataCurator
+from momentum.pipeline.planner_agent import _fallback_sample_io, _fallback_task_spec
+from momentum.schemas import UsageProfile
 
 
 async def main():

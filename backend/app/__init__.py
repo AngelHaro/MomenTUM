@@ -1,1 +1,0 @@
-"""LiveVerify backend application package."""

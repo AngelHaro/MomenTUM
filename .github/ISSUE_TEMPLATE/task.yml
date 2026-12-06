@@ -1,0 +1,41 @@
+name: Task
+description: A piece of work to deliver (feature, setup, documentation, test...).
+title: "<area>: <what to deliver>"
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use one issue per deliverable. Set **Assignee**, **Milestone** and the **area label** in the right-hand sidebar.
+        Break it down into **sub-issues** when you start working on it. See *Task management* in the README.
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What this task achieves and why it is needed.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: What is included (and, if useful, what is explicitly not).
+      placeholder: "- ...\n- ..."
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: Concrete, checkable criteria. Code tasks always include the last item.
+      value: |
+        - [ ] ...
+        - [ ] Merged through a PR with green CI (ruff, tests) and complete NumPy docstrings
+    validations:
+      required: true
+  - type: textarea
+    id: depends
+    attributes:
+      label: Depends on
+      description: Issues that must be finished first (#number). Also add them as **Blocked by** under *Relationships* in the sidebar.
+      placeholder: "- #12\n- Nothing: can start right away"

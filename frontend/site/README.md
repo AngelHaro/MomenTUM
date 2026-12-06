@@ -8,7 +8,7 @@ Vanilla HTML, CSS and ES modules. No framework, no bundler, no dependencies.
 - Sections talk only through `core.emit` / `core.on` (events such as `task:change`, `intake:submit`, `pricing:choose`, `stage:open`, `flow:step`, `app:state`).
 - The hero panel holds a horizontal six-step flow (brief → examples → plan → pay → train → deliver). `intake.js` owns the brief form; `app.js` owns the sliding and steps 2–6 and is a port of `../wizard.js` that keeps its element ids and API calls (sessions, checkout, runs, deployments).
 
-- `app.js` follows the backend contract of the `new-front-end` branch. It sends `delivery_mode` at checkout (`hosted` opens a metered CREEM subscription: $0 today, training on the first invoice; `download` is a one-time payment). It starts training once payment is confirmed and retries a failed run with `?retry_failed_run=`. It polls one deployment until it is live. Prices come from the backend (`backend/app/clients/hosting_catalog.py`).
+- `app.js` follows the backend contract of the `new-front-end` branch. It sends `delivery_mode` at checkout (`hosted` opens a metered CREEM subscription: $0 today, training on the first invoice; `download` is a one-time payment). It starts training once payment is confirmed and retries a failed run with `?retry_failed_run=`. It polls one deployment until it is live. Prices come from the backend (`src/momentum/clients/hosting_catalog.py`).
 - When the page is served from another origin, `<meta name="api-origin">` points every API call, stream and download at the backend. `python scripts/build_site.py --pages <origin>` writes that build to `deploy/pages/`.
 - Test mode (`?demo=1` or `#demo`) runs every step against the fake backend in `demo.js`.
 

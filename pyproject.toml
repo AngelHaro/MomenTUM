@@ -1,13 +1,29 @@
+# =====================================================================
+# MomenTUM
+# Package definition, dependencies and tool configuration.
+# =====================================================================
+
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
 
 [project]
-name = "verdaforge-backend"
-version = "0.1.0"
-description = "VerdaForge — Autonomous natural-language SLM fine-tuning, budget-aware Verda GPU orchestration, and one-click Serverless Container deployment."
+name = "momentum"
+dynamic = ["version"]
+description = "Fine-tune a small language model for one task from a plain-language brief: plan, pay, curate, train and deliver."
 readme = "README.md"
 requires-python = ">=3.11"
+authors = [
+    { name = "Julian Wörn" },
+    { name = "Daniel Antala" },
+    { name = "Francisca Díaz Vaz" },
+    { name = "Ángel Haro Solís" },
+]
+classifiers = [
+    "Programming Language :: Python :: 3.11",
+    # Prevents this package from ever being uploaded to PyPI by mistake.
+    "Private :: Do Not Upload",
+]
 dependencies = [
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.32.0",
@@ -21,8 +37,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Local-mode training worker. On a machine without CUDA, pip installs a CPU-capable torch.
 train = [
-    # Local-mode training worker. On a machine without CUDA, pip installs the CPU build of torch.
     "torch>=2.4",
     "transformers>=4.56.1,<5",
     "peft>=0.17,<0.19",
@@ -30,29 +46,68 @@ train = [
     "datasets>=3.0",
     "accelerate>=1.0",
 ]
+# ruff is pinned: ruff format changes between versions, so CI and the laptop would disagree.
 dev = [
-    "pytest>=8.3.0",
+    "ruff==0.17.6",
+    "pytest>=8.4",
     "pytest-asyncio>=0.24.0",
     "respx>=0.21.1",
-    "ruff>=0.7.0",
+]
+docs = [
+    "sphinx>=9.0,<9.1",             # documentation generator (9.1+ needs Python 3.12)
+    "furo>=2025.12.19",             # HTML theme
+    "myst-parser>=5.1",             # Markdown guides in docs/
+    "sphinx-autobuild>=2024.10.3",  # live preview: rebuilds on every save
 ]
 
-[tool.hatch.build.targets.wheel]
-packages = ["backend/app"]
+[tool.setuptools.dynamic]
+version = { attr = "momentum.__version__" }
 
-[tool.pytest.ini_options]
-pythonpath = ["backend"]
-asyncio_mode = "auto"
-asyncio_default_fixture_loop_scope = "function"
-testpaths = ["backend/tests"]
-markers = ["integration: trains a real model on CPU (needs the train extra; slow)"]
-addopts = "-m 'not integration'"
+[tool.setuptools.packages.find]
+where = ["src"]
 
+# ---------------------------------------------------------------------
+# Ruff: formatter + linter
+# ---------------------------------------------------------------------
 [tool.ruff]
+target-version = "py311"
 line-length = 100
-target-version = "py312"
-src = ["backend"]
+# Generated or vendored front-end copies, the LaTeX report and the macOS helper are not Python we lint.
+extend-exclude = ["deploy", "report", "mac"]
 
 [tool.ruff.lint]
-ignore = ["B008", "BLE001"]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # import sorting
+    "B",    # bugbear
+    "UP",   # pyupgrade
+    "N",    # pep8 naming
+    "SIM",  # simplifications
+]
+ignore = [
+    "B008",  # FastAPI dependencies are declared as Depends(...) defaults
+    "E501",  # ruff format owns line length; what remains are prompt, script and SQL strings
+]
 
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D103"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+# ---------------------------------------------------------------------
+# pytest
+# ---------------------------------------------------------------------
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = ["integration: trains a real model on CPU (needs the train extra; slow)"]
+addopts = "-ra -m 'not integration'"

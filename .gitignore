@@ -230,3 +230,7 @@ data/*.db
 
 # VerdaForge runtime runs & SQLite DB
 data/
+
+docs/sphinx/_build/
+docs/sphinx/api/generated/
+report/build/

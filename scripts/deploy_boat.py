@@ -9,10 +9,10 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from app.clients.boat import BoatClient
-from app.config import get_settings
+from momentum.clients.boat import BoatClient
+from momentum.config import get_settings
 
 
 def _extract_public_url(host_info: dict) -> str:
@@ -32,7 +32,10 @@ async def deploy(repo_url: str, branch: str, name: str, port: int, ttl_seconds: 
     settings = get_settings()
     boat = BoatClient(settings)
     try:
-        print(f"Creating Boat sandbox '{name}' (branch={branch}, ttl={ttl_seconds}s)...", file=sys.stderr)
+        print(
+            f"Creating Boat sandbox '{name}' (branch={branch}, ttl={ttl_seconds}s)...",
+            file=sys.stderr,
+        )
         sandbox = await boat.create_sandbox(name=name, ttl_seconds=ttl_seconds, no_env=True)
         sandbox_id = sandbox["id"]
         print(f"Created sandbox: {sandbox_id}", file=sys.stderr)
@@ -49,7 +52,10 @@ async def deploy(repo_url: str, branch: str, name: str, port: int, ttl_seconds: 
             ".venv/bin/pip install --upgrade pip && "
             ".venv/bin/pip install -e ."
         )
-        print(f"Cloning branch '{branch}' & installing VerdaForge inside Boat sandbox...", file=sys.stderr)
+        print(
+            f"Cloning branch '{branch}' & installing VerdaForge inside Boat sandbox...",
+            file=sys.stderr,
+        )
         res = await boat.run_command(sandbox_id, setup_cmd, timeout_seconds=300)
         if res.get("exitCode", 0) != 0:
             print(f"Setup failed:\n{res.get('stderr') or res.get('stdout')}", file=sys.stderr)
@@ -57,7 +63,7 @@ async def deploy(repo_url: str, branch: str, name: str, port: int, ttl_seconds: 
 
         # Pass runtime secrets per command (Boat does not persist command env in history logs)
         runtime_env = {
-            "PYTHONPATH": "/home/user/MomenTUM/backend",
+            "PYTHONPATH": "/home/user/MomenTUM/src",
             "PUBLIC_BASE_URL": public_url,
             "FRONTEND_BASE_URL": settings.frontend_base_url,
             "LLM_PROVIDER": settings.llm_provider,
@@ -89,7 +95,7 @@ async def deploy(repo_url: str, branch: str, name: str, port: int, ttl_seconds: 
             "CREEM_US_ACCOUNT_LABEL": settings.creem_us_account_label,
         }
         start_cmd = (
-            f"cd ~/MomenTUM && PYTHONPATH=backend .venv/bin/uvicorn app.main:app "
+            f"cd ~/MomenTUM && PYTHONPATH=src .venv/bin/uvicorn momentum.main:app "
             f"--host 0.0.0.0 --port {port}"
         )
         print(f"Starting VerdaForge uvicorn on port {port}...", file=sys.stderr)
@@ -113,7 +119,9 @@ async def deploy(repo_url: str, branch: str, name: str, port: int, ttl_seconds: 
                     "ui_url": public_url,
                     "docs_url": f"{public_url}/docs" if public_url else "",
                     "status_url": f"{public_url}/api/v1/status" if public_url else "",
-                    "creem_webhook_url": f"{public_url}/api/v1/billing/webhook" if public_url else "",
+                    "creem_webhook_url": f"{public_url}/api/v1/billing/webhook"
+                    if public_url
+                    else "",
                 },
                 indent=2,
             )
