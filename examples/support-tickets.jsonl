@@ -1,0 +1,60 @@
+{"input": "Do you offer a discount for students?", "output": "{\"category\": \"billing\", \"priority\": \"low\"}"}
+{"input": "My account was locked after too many login attempts.", "output": "{\"category\": \"account\", \"priority\": \"normal\"}"}
+{"input": "We need to change the billing address on our account.", "output": "{\"category\": \"billing\", \"priority\": \"low\"}"}
+{"input": "I forgot my password and the reset email never arrives.", "output": "{\"category\": \"account\", \"priority\": \"normal\"}"}
+{"input": "My employee left the company, please remove her access.", "output": "{\"category\": \"account\", \"priority\": \"normal\"}"}
+{"input": "I cannot verify my email, the link has expired.", "output": "{\"category\": \"account\", \"priority\": \"normal\"}"}
+{"input": "The mobile app logs me out every few minutes.", "output": "{\"category\": \"technical\", \"priority\": \"normal\"}"}
+{"input": "Our finance team needs invoices sent to a different email.", "output": "{\"category\": \"billing\", \"priority\": \"low\"}"}
+{"input": "I was charged twice for my March subscription.", "output": "{\"category\": \"billing\", \"priority\": \"high\"}"}
+{"input": "Please remove my saved credit card.", "output": "{\"category\": \"billing\", \"priority\": \"normal\"}"}
+{"input": "Notifications stopped working on my Android phone.", "output": "{\"category\": \"technical\", \"priority\": \"normal\"}"}
+{"input": "I see an unknown charge from you on my statement.", "output": "{\"category\": \"billing\", \"priority\": \"high\"}"}
+{"input": "You charged me in dollars instead of euros.", "output": "{\"category\": \"billing\", \"priority\": \"normal\"}"}
+{"input": "Is there an API to import our contacts automatically?", "output": "{\"category\": \"technical\", \"priority\": \"low\"}"}
+{"input": "Please upgrade my colleague to admin.", "output": "{\"category\": \"account\", \"priority\": \"low\"}"}
+{"input": "I think my account was hacked, the password was changed.", "output": "{\"category\": \"account\", \"priority\": \"high\"}"}
+{"input": "Exporting to PDF gives me a blank file.", "output": "{\"category\": \"technical\", \"priority\": \"normal\"}"}
+{"input": "Keyboard shortcuts do not work on Mac.", "output": "{\"category\": \"technical\", \"priority\": \"low\"}"}
+{"input": "The website is extremely slow since this morning.", "output": "{\"category\": \"technical\", \"priority\": \"normal\"}"}
+{"input": "I no longer have access to the phone for two-factor login.", "output": "{\"category\": \"account\", \"priority\": \"high\"}"}
+{"input": "Why did my bill go up this month?", "output": "{\"category\": \"billing\", \"priority\": \"normal\"}"}
+{"input": "Data I saved yesterday has disappeared from the dashboard.", "output": "{\"category\": \"technical\", \"priority\": \"high\"}"}
+{"input": "The calendar sync with Outlook duplicates every event.", "output": "{\"category\": \"technical\", \"priority\": \"normal\"}"}
+{"input": "Someone logged into my account from another country.", "output": "{\"category\": \"account\", \"priority\": \"high\"}"}
+{"input": "Can I transfer ownership of the workspace to my colleague?", "output": "{\"category\": \"account\", \"priority\": \"low\"}"}
+{"input": "I lost access to my old email, how can I recover my account?", "output": "{\"category\": \"account\", \"priority\": \"normal\"}"}
+{"input": "Someone is using my email address to sign up.", "output": "{\"category\": \"account\", \"priority\": \"high\"}"}
+{"input": "I created two accounts by mistake, can you merge them?", "output": "{\"category\": \"account\", \"priority\": \"normal\"}"}
+{"input": "The refund you promised two weeks ago has not arrived.", "output": "{\"category\": \"billing\", \"priority\": \"high\"}"}
+{"input": "Can you send me an invoice with my company's VAT number?", "output": "{\"category\": \"billing\", \"priority\": \"low\"}"}
+{"input": "Images are not loading on the product pages.", "output": "{\"category\": \"technical\", \"priority\": \"normal\"}"}
+{"input": "A typo in the French translation of the menu.", "output": "{\"category\": \"technical\", \"priority\": \"low\"}"}
+{"input": "How do I change the language of my account?", "output": "{\"category\": \"account\", \"priority\": \"low\"}"}
+{"input": "Can I use the app offline?", "output": "{\"category\": \"technical\", \"priority\": \"low\"}"}
+{"input": "Can I pay by bank transfer instead of credit card?", "output": "{\"category\": \"billing\", \"priority\": \"low\"}"}
+{"input": "Where can I download my receipts from last year?", "output": "{\"category\": \"billing\", \"priority\": \"low\"}"}
+{"input": "How do I change my username?", "output": "{\"category\": \"account\", \"priority\": \"low\"}"}
+{"input": "How do I change the email address on my profile?", "output": "{\"category\": \"account\", \"priority\": \"low\"}"}
+{"input": "Your service has been down for an hour, we cannot work.", "output": "{\"category\": \"technical\", \"priority\": \"high\"}"}
+{"input": "I want to add two colleagues to our team account.", "output": "{\"category\": \"account\", \"priority\": \"low\"}"}
+{"input": "I was billed for a plan I never upgraded to.", "output": "{\"category\": \"billing\", \"priority\": \"high\"}"}
+{"input": "Please export all the personal data you hold about me.", "output": "{\"category\": \"account\", \"priority\": \"normal\"}"}
+{"input": "Our whole team cannot log in, the page just spins.", "output": "{\"category\": \"technical\", \"priority\": \"high\"}"}
+{"input": "The search does not find documents I uploaded yesterday.", "output": "{\"category\": \"technical\", \"priority\": \"normal\"}"}
+{"input": "The price on my invoice is higher than on your website.", "output": "{\"category\": \"billing\", \"priority\": \"normal\"}"}
+{"input": "My card was declined but the money left my account.", "output": "{\"category\": \"billing\", \"priority\": \"high\"}"}
+{"input": "The payment page keeps failing when I enter my card.", "output": "{\"category\": \"billing\", \"priority\": \"normal\"}"}
+{"input": "The CSV import fails with an encoding error.", "output": "{\"category\": \"technical\", \"priority\": \"normal\"}"}
+{"input": "Can I have a separate account for my second company?", "output": "{\"category\": \"account\", \"priority\": \"low\"}"}
+{"input": "The integration with Slack stopped posting messages.", "output": "{\"category\": \"technical\", \"priority\": \"normal\"}"}
+{"input": "I get error 500 when I try to upload a photo.", "output": "{\"category\": \"technical\", \"priority\": \"high\"}"}
+{"input": "Please refund the extra seat we added by mistake.", "output": "{\"category\": \"billing\", \"priority\": \"normal\"}"}
+{"input": "The video player freezes after ten seconds.", "output": "{\"category\": \"technical\", \"priority\": \"normal\"}"}
+{"input": "How do I turn on two-factor authentication?", "output": "{\"category\": \"account\", \"priority\": \"low\"}"}
+{"input": "I cancelled last week and still got charged today.", "output": "{\"category\": \"billing\", \"priority\": \"high\"}"}
+{"input": "How do I switch from monthly to yearly billing?", "output": "{\"category\": \"billing\", \"priority\": \"low\"}"}
+{"input": "Please delete my account and all my data.", "output": "{\"category\": \"account\", \"priority\": \"normal\"}"}
+{"input": "The dark mode makes some buttons invisible.", "output": "{\"category\": \"technical\", \"priority\": \"low\"}"}
+{"input": "My discount code was not applied at checkout.", "output": "{\"category\": \"billing\", \"priority\": \"normal\"}"}
+{"input": "The app crashes every time I open the settings page.", "output": "{\"category\": \"technical\", \"priority\": \"high\"}"}

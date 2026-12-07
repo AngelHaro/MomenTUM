@@ -60,7 +60,7 @@ ANTHROPIC_API_KEY=sk-ant-...
 uvicorn momentum.main:app --port 8000
 ```
 
-Open <http://127.0.0.1:8000> and follow the flow. What changes compared with the event:
+Open <http://127.0.0.1:8000> and follow the flow. For a first run that does not depend on web search, upload `examples/support-tickets.jsonl` as *Your data* with the brief in `examples/README.md`. What changes compared with the event:
 
 - **Checkout.** The pay step shows *Confirm local checkout (no payment)*. The backend records a checkout with `creem_mode = "local"`, marks it paid when you confirm, and writes the same ledger entry as a real payment. A server configured for Creem refuses sessions paid this way.
 - **Training.** After curation the backend starts `python -m momentum.pipeline.worker_daemon` as a subprocess. It is the same daemon a Verda VM runs: it polls `/api/v1/workers/{id}/poll`, receives the attempt, downloads the dataset and runs the generated training script. Its log is in `data/local-worker/<worker id>.log`, and each attempt's dataset, script and `run.log` are in `data/local-worker/<run>_a<attempt>/`.
