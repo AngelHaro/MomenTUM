@@ -280,3 +280,72 @@ def test_bootstrap_embeds_the_shared_worker_daemon() -> None:
     assert script.rstrip().endswith(
         "exec /opt/momentum/venv/bin/python /opt/momentum/worker_daemon.py"
     )
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_supervisor_cannot_order_a_retrain_before_half_the_steps(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The case seen on a laptop run: a retrain at the first evaluation threw the attempt away."""
+    _mock_openai(supervisor_action="stop_early_retrain")
+
+    async def fake_exec(*args, env, **kwargs):
+        return _FakeProcess()
+
+    monkeypatch.setattr("momentum.pipeline.orchestrator.asyncio.create_subprocess_exec", fake_exec)
+    app = create_app(settings=_local_settings(tmp_path))
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://127.0.0.1:8000"
+        ) as client:
+            sid = (
+                await client.post(
+                    "/api/v1/sessions",
+                    json={"prompt": "Classify support tickets.", "seed_data": SEED},
+                )
+            ).json()["session_id"]
+            await client.post(f"/api/v1/sessions/{sid}/confirm-io")
+            await client.post(
+                f"/api/v1/sessions/{sid}/checkout",
+                json={"option_id": "lean", "delivery_mode": "download"},
+            )
+            await client.get(f"/api/v1/sessions/{sid}/checkout/status")
+            run_id = (await client.post(f"/api/v1/sessions/{sid}/start")).json()["run_id"]
+            worker = None
+            for _ in range(60):
+                worker = app.state.orchestrator._warm_worker
+                if worker and worker.pending_jobs:
+                    break
+                await asyncio.sleep(0.05)
+            job = (
+                await client.post(
+                    f"/api/v1/workers/{worker.worker_id}/poll",
+                    headers={"Authorization": f"Bearer {worker.worker_secret}"},
+                    json={"status": "idle", "env_ready": True},
+                )
+            ).json()["job"]
+            auth = {"Authorization": f"Bearer {job['worker_token']}"}
+
+            def point(step: int) -> dict:
+                return {
+                    "step": step,
+                    "total_steps": 40,
+                    "epoch": step / 3,
+                    "total_epochs": 13,
+                    "train_loss": 1.9,
+                    "eval_loss": 1.7,
+                    "eval_accuracy": 0.0,
+                    "elapsed_gpu_seconds": 10.0 * step,
+                    "accrued_verda_usd": 0.0,
+                    "eta_seconds": 100,
+                    "status": "training",
+                }
+
+            url = f"/api/v1/runs/{run_id}/worker/telemetry"
+            early = (await client.post(url, headers=auth, json=point(10))).json()
+            assert early["action"] == "continue"
+            assert "deferred" in early["reasoning"]
+            half = (await client.post(url, headers=auth, json=point(20))).json()
+            assert half["action"] == "stop_early_retrain"

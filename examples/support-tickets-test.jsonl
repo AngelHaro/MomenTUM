@@ -1,0 +1,45 @@
+{"input": "Which payment methods do you accept besides cards?", "output": "{\"category\": \"billing\", \"priority\": \"low\"}"}
+{"input": "Can you rename our workspace to our new brand name?", "output": "{\"category\": \"account\", \"priority\": \"low\"}"}
+{"input": "The upload button does nothing when I click it in Firefox.", "output": "{\"category\": \"technical\", \"priority\": \"normal\"}"}
+{"input": "Can we get one invoice for all our workspaces?", "output": "{\"category\": \"billing\", \"priority\": \"low\"}"}
+{"input": "The time zone in the scheduler is one hour off.", "output": "{\"category\": \"technical\", \"priority\": \"normal\"}"}
+{"input": "I keep getting logged out of every device at the same time.", "output": "{\"category\": \"account\", \"priority\": \"normal\"}"}
+{"input": "The password reset link says it is invalid.", "output": "{\"category\": \"account\", \"priority\": \"normal\"}"}
+{"input": "Webhooks to our server stopped arriving yesterday at noon.", "output": "{\"category\": \"technical\", \"priority\": \"high\"}"}
+{"input": "My subscription renewed even though I turned off auto-renew.", "output": "{\"category\": \"billing\", \"priority\": \"high\"}"}
+{"input": "How can I update the card that is used for payments?", "output": "{\"category\": \"billing\", \"priority\": \"low\"}"}
+{"input": "The trial ended and you charged me without any warning email.", "output": "{\"category\": \"billing\", \"priority\": \"normal\"}"}
+{"input": "Charts are not printing correctly to PDF.", "output": "{\"category\": \"technical\", \"priority\": \"low\"}"}
+{"input": "Three identical payments were taken from my bank this morning.", "output": "{\"category\": \"billing\", \"priority\": \"high\"}"}
+{"input": "Our production integration returns 401 errors since your update.", "output": "{\"category\": \"technical\", \"priority\": \"high\"}"}
+{"input": "I want to change the owner email of our organisation account.", "output": "{\"category\": \"account\", \"priority\": \"normal\"}"}
+{"input": "Please give our new intern read-only access.", "output": "{\"category\": \"account\", \"priority\": \"low\"}"}
+{"input": "All my projects show an error message and I cannot open any of them.", "output": "{\"category\": \"technical\", \"priority\": \"high\"}"}
+{"input": "I paid for the annual plan but my account still shows the free tier.", "output": "{\"category\": \"billing\", \"priority\": \"high\"}"}
+{"input": "I want a refund for the month I did not use the service.", "output": "{\"category\": \"billing\", \"priority\": \"normal\"}"}
+{"input": "Is there a desktop app for Linux?", "output": "{\"category\": \"technical\", \"priority\": \"low\"}"}
+{"input": "The iOS app crashes when I take a photo inside it.", "output": "{\"category\": \"technical\", \"priority\": \"normal\"}"}
+{"input": "The amount in my bank does not match the invoice total.", "output": "{\"category\": \"billing\", \"priority\": \"normal\"}"}
+{"input": "Where can I see who has access to our workspace?", "output": "{\"category\": \"account\", \"priority\": \"low\"}"}
+{"input": "How do I leave a team I was invited to?", "output": "{\"category\": \"account\", \"priority\": \"low\"}"}
+{"input": "Could you explain the difference between the Pro and Team prices?", "output": "{\"category\": \"billing\", \"priority\": \"low\"}"}
+{"input": "The spell checker underlines correct German words.", "output": "{\"category\": \"technical\", \"priority\": \"low\"}"}
+{"input": "Attachments larger than 5 MB fail to upload.", "output": "{\"category\": \"technical\", \"priority\": \"normal\"}"}
+{"input": "Everything is down for our company, nobody can access the service.", "output": "{\"category\": \"technical\", \"priority\": \"high\"}"}
+{"input": "The page layout is broken on my small laptop screen.", "output": "{\"category\": \"technical\", \"priority\": \"low\"}"}
+{"input": "Your invoice lists 12 users but we only have 9.", "output": "{\"category\": \"billing\", \"priority\": \"normal\"}"}
+{"input": "Is VAT included in the price shown on the pricing page?", "output": "{\"category\": \"billing\", \"priority\": \"low\"}"}
+{"input": "Reports take more than two minutes to load.", "output": "{\"category\": \"technical\", \"priority\": \"normal\"}"}
+{"input": "Someone changed the email on my account without my permission.", "output": "{\"category\": \"account\", \"priority\": \"high\"}"}
+{"input": "The receipt has my old company name on it, please fix it.", "output": "{\"category\": \"billing\", \"priority\": \"low\"}"}
+{"input": "I cannot sign in with Google anymore.", "output": "{\"category\": \"account\", \"priority\": \"normal\"}"}
+{"input": "I received a login code I never asked for, is someone trying to get in?", "output": "{\"category\": \"account\", \"priority\": \"high\"}"}
+{"input": "How do I set a profile picture?", "output": "{\"category\": \"account\", \"priority\": \"low\"}"}
+{"input": "I was promised a 20% discount by your sales team but it is not on my bill.", "output": "{\"category\": \"billing\", \"priority\": \"normal\"}"}
+{"input": "Your system charged my card after I deleted my account.", "output": "{\"category\": \"billing\", \"priority\": \"high\"}"}
+{"input": "My account shows sessions from devices I do not own.", "output": "{\"category\": \"account\", \"priority\": \"high\"}"}
+{"input": "I changed my phone and now the authenticator app has no codes.", "output": "{\"category\": \"account\", \"priority\": \"high\"}"}
+{"input": "Can I reactivate the account I closed last month?", "output": "{\"category\": \"account\", \"priority\": \"normal\"}"}
+{"input": "The sync between my phone and the website stopped working.", "output": "{\"category\": \"technical\", \"priority\": \"normal\"}"}
+{"input": "Please close the account of a colleague who passed away.", "output": "{\"category\": \"account\", \"priority\": \"normal\"}"}
+{"input": "Copy and paste from Excel loses the formatting.", "output": "{\"category\": \"technical\", \"priority\": \"low\"}"}

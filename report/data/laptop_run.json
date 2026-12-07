@@ -1,0 +1,343 @@
+{
+ "source": "Ángel's laptop, Windows, local mode (data/momentum.db and data/local-worker logs)",
+ "machine": {
+  "os": "Windows",
+  "python": "3.13",
+  "torch": "2.15.0+cpu",
+  "device": "cpu",
+  "llm": "qwen2.5:7b-instruct via Ollama"
+ },
+ "session": {
+  "created_at": "2026-12-07T22:55:04Z",
+  "sample_io": [
+   {
+    "input_text": "Do you offer a discount for students?",
+    "output_text": "{\"category\": \"billing\", \"priority\": \"low\"}"
+   },
+   {
+    "input_text": "My account was locked after too many login attempts.",
+    "output_text": "{\"category\": \"account\", \"priority\": \"normal\"}"
+   },
+   {
+    "input_text": "We need to change the billing address on our account.",
+    "output_text": "{\"category\": \"billing\", \"priority\": \"low\"}"
+   }
+  ],
+  "brief": "Classify customer support emails into JSON with \"category\" (billing, technical or account) and \"priority\" (low, normal or high)."
+ },
+ "task_spec": {
+  "title": "Customer Support Email Classification",
+  "task_type": "classification",
+  "output_format": "json",
+  "target_labels": [
+   "category",
+   "priority"
+  ],
+  "target_accuracy": 0.88,
+  "system_prompt": "Classify customer support emails into JSON with 'category' (billing, technical or account) and 'priority' (low, normal or high)."
+ },
+ "selected_option": {
+  "option_id": "balanced",
+  "model_id": "Qwen/Qwen2.5-3B-Instruct",
+  "hyperparams": {
+   "lora_r": 16,
+   "lora_alpha": 32,
+   "lora_dropout": 0.05,
+   "learning_rate": 0.0002,
+   "epochs": 3,
+   "batch_size": 4,
+   "grad_accum_steps": 4,
+   "max_seq_len": 2048,
+   "warmup_ratio": 0.06,
+   "weight_decay": 0.01,
+   "quantization": "4bit-nf4",
+   "lr_scheduler": "cosine",
+   "eval_steps": 10
+  },
+  "price_usd": 20.0
+ },
+ "run": {
+  "run_id": "run_8cd1b72497",
+  "status": "completed",
+  "created_at": "2026-12-07T23:00:25Z",
+  "completed_at": "2026-12-07T23:10:40Z",
+  "final_accuracy": 0.0,
+  "artifact_size_bytes": 43986296,
+  "base_revision": "12fd25f77366fa6b3b4b768ec3050bf629380bac"
+ },
+ "elapsed_seconds": 614,
+ "dataset": {
+  "total_samples": 60,
+  "train_count": 48,
+  "val_count": 12,
+  "rejected_rows": {
+   "confirmed_format": 0
+  },
+  "provenance": {
+   "user_seed_count": 60,
+   "keenable_real_count": 0,
+   "hf_real_count": 0,
+   "synthetic_count": 0,
+   "user_real_pct": 100.0,
+   "external_real_pct": 0.0,
+   "synthetic_pct": 0.0,
+   "skipped_keenable": true,
+   "policy_note": "100% real user data (60 clean rows >= 50). Keenable & synthetic skipped ($0 data cost)."
+  }
+ },
+ "attempts": [
+  {
+   "attempt_number": 1,
+   "phase": "final",
+   "status": "completed",
+   "model_id": "HuggingFaceTB/SmolLM2-135M-Instruct",
+   "duration_sec": 273.4,
+   "final_train_loss": 2.3627,
+   "final_eval_loss": 1.6524,
+   "final_eval_accuracy": 0.0,
+   "stop_reason": "stop_early_retrain",
+   "loss_curve": [
+    {
+     "step": 10,
+     "epoch": 3.33,
+     "train_loss": 1.8725,
+     "eval_loss": 1.6524,
+     "eval_accuracy": 0.0,
+     "timestamp": "2026-12-07T23:03:56Z"
+    },
+    {
+     "step": 10,
+     "epoch": 3.33,
+     "train_loss": 1.8725,
+     "eval_loss": 1.6524,
+     "eval_accuracy": 0.0,
+     "timestamp": "2026-12-07T23:04:45Z"
+    },
+    {
+     "step": 10,
+     "epoch": 3.33,
+     "train_loss": 2.3627,
+     "eval_loss": 1.6524,
+     "eval_accuracy": 0.0,
+     "timestamp": "2026-12-07T23:05:35Z"
+    }
+   ]
+  },
+  {
+   "attempt_number": 2,
+   "phase": "retrain",
+   "status": "completed",
+   "model_id": "HuggingFaceTB/SmolLM2-135M-Instruct",
+   "duration_sec": 273.3,
+   "final_train_loss": 2.425,
+   "final_eval_loss": 1.7819,
+   "final_eval_accuracy": 0.0,
+   "stop_reason": "stop_early_retrain",
+   "loss_curve": [
+    {
+     "step": 10,
+     "epoch": 3.33,
+     "train_loss": 1.9863,
+     "eval_loss": 1.7819,
+     "eval_accuracy": 0.0,
+     "timestamp": "2026-12-07T23:08:41Z"
+    },
+    {
+     "step": 10,
+     "epoch": 3.33,
+     "train_loss": 1.9863,
+     "eval_loss": 1.7819,
+     "eval_accuracy": 0.0,
+     "timestamp": "2026-12-07T23:09:41Z"
+    },
+    {
+     "step": 10,
+     "epoch": 3.33,
+     "train_loss": 2.425,
+     "eval_loss": 1.7819,
+     "eval_accuracy": 0.0,
+     "timestamp": "2026-12-07T23:10:40Z"
+    }
+   ]
+  }
+ ],
+ "supervisor_decisions": [
+  {
+   "timestamp": "2026-12-07T23:04:07Z",
+   "stage": "step_10",
+   "action": "stop_early_retrain",
+   "reasoning": "Eval_accuracy is 0.0 and eval_loss is 1.6524, far below target. Retrain with adjusted hyperparams to improve accuracy."
+  },
+  {
+   "timestamp": "2026-12-07T23:04:57Z",
+   "stage": "step_10",
+   "action": "stop_early_retrain",
+   "reasoning": "Eval_accuracy is 0.0 and eval_loss is 1.6524, indicating poor model performance. The budget remains at $0.00, so a retrain is necessary to avoid wasting compute resources."
+  },
+  {
+   "timestamp": "2026-12-07T23:08:53Z",
+   "stage": "step_10",
+   "action": "stop_early_retrain",
+   "reasoning": "Eval_accuracy is 0.0, far below the target of 0.88. The model is clearly diverging with eval_loss at 1.7819, which is not improving. Retraining with adjusted hyperparameters is necessary."
+  },
+  {
+   "timestamp": "2026-12-07T23:09:52Z",
+   "stage": "step_10",
+   "action": "stop_early_retrain",
+   "reasoning": "Eval_accuracy is 0.0, indicating no classification capability. Train_loss and eval_loss are not decreasing, suggesting the model is not learning. Given the budget remains sufficient, a retrain with adjusted hyperparams is warranted."
+  }
+ ],
+ "logs": {
+  "run_8cd1b72497_a1": {
+   "train_logs": [
+    {
+     "loss": 2.8194,
+     "grad_norm": 1.4246563911437988,
+     "learning_rate": 6.666666666666667e-05,
+     "entropy": 2.3030614256858826,
+     "num_tokens": 2177.0,
+     "mean_token_accuracy": 0.5463659539818764,
+     "epoch": 0.67
+    },
+    {
+     "loss": 2.6554,
+     "grad_norm": 1.1970335245132446,
+     "learning_rate": 0.0002,
+     "entropy": 2.282293140888214,
+     "num_tokens": 4393.0,
+     "mean_token_accuracy": 0.5581542551517487,
+     "epoch": 1.33
+    },
+    {
+     "loss": 2.3713,
+     "grad_norm": 0.9740396738052368,
+     "learning_rate": 0.00019856159103477086,
+     "entropy": 2.251896917819977,
+     "num_tokens": 6582.0,
+     "mean_token_accuracy": 0.5827881917357445,
+     "epoch": 2.0
+    },
+    {
+     "loss": 2.0952,
+     "grad_norm": 1.0431032180786133,
+     "learning_rate": 0.00019428774454610843,
+     "entropy": 2.140637069940567,
+     "num_tokens": 8774.0,
+     "mean_token_accuracy": 0.6235900446772575,
+     "epoch": 2.67
+    },
+    {
+     "loss": 1.8725,
+     "grad_norm": 1.0563526153564453,
+     "learning_rate": 0.00018730141131611882,
+     "entropy": 2.068175747990608,
+     "num_tokens": 10969.0,
+     "mean_token_accuracy": 0.6426280364394188,
+     "epoch": 3.33
+    }
+   ],
+   "eval_logs": [
+    {
+     "eval_loss": 1.6523782014846802,
+     "eval_runtime": 2.4303,
+     "eval_samples_per_second": 4.938,
+     "eval_steps_per_second": 4.938,
+     "eval_entropy": 1.9561980267365773,
+     "eval_num_tokens": 10969.0,
+     "eval_mean_token_accuracy": 0.6690053145090739,
+     "epoch": 3.33
+    }
+   ],
+   "summary": {
+    "train_runtime": 173.4857,
+    "train_samples_per_second": 3.689,
+    "train_steps_per_second": 0.231,
+    "train_loss": 2.362745261192322,
+    "epoch": 3.33
+   },
+   "gpu_load_seconds": 0.3598182999999153,
+   "first_batch_seconds": 12.987456800000018,
+   "median_seconds_per_step": 12.54
+  },
+  "run_8cd1b72497_a2": {
+   "train_logs": [
+    {
+     "loss": 2.8194,
+     "grad_norm": 2.066404104232788,
+     "learning_rate": 2.5e-05,
+     "entropy": 2.3030614256858826,
+     "num_tokens": 2177.0,
+     "mean_token_accuracy": 0.5463659539818764,
+     "epoch": 0.67
+    },
+    {
+     "loss": 2.6858,
+     "grad_norm": 1.8023407459259033,
+     "learning_rate": 7.500000000000001e-05,
+     "entropy": 2.281440556049347,
+     "num_tokens": 4393.0,
+     "mean_token_accuracy": 0.5577078312635422,
+     "epoch": 1.33
+    },
+    {
+     "loss": 2.4509,
+     "grad_norm": 1.355340838432312,
+     "learning_rate": 9.980973490458728e-05,
+     "entropy": 2.2713645696640015,
+     "num_tokens": 6582.0,
+     "mean_token_accuracy": 0.5739823579788208,
+     "epoch": 2.0
+    },
+    {
+     "loss": 2.1824,
+     "grad_norm": 1.3591773509979248,
+     "learning_rate": 9.829629131445342e-05,
+     "entropy": 2.1744773983955383,
+     "num_tokens": 8774.0,
+     "mean_token_accuracy": 0.6152297854423523,
+     "epoch": 2.67
+    },
+    {
+     "loss": 1.9863,
+     "grad_norm": 1.3626054525375366,
+     "learning_rate": 9.53153893518325e-05,
+     "entropy": 2.108258843421936,
+     "num_tokens": 10969.0,
+     "mean_token_accuracy": 0.6334056854248047,
+     "epoch": 3.33
+    }
+   ],
+   "eval_logs": [
+    {
+     "eval_loss": 1.7818902730941772,
+     "eval_runtime": 1.8628,
+     "eval_samples_per_second": 6.442,
+     "eval_steps_per_second": 6.442,
+     "eval_entropy": 2.01497213045756,
+     "eval_num_tokens": 10969.0,
+     "eval_mean_token_accuracy": 0.6542483369509379,
+     "epoch": 3.33
+    }
+   ],
+   "summary": {
+    "train_runtime": 165.5012,
+    "train_samples_per_second": 3.867,
+    "train_steps_per_second": 0.242,
+    "train_loss": 2.4249574661254885,
+    "epoch": 3.33
+   },
+   "gpu_load_seconds": 0.38748450000002777,
+   "first_batch_seconds": 2.504142600000023,
+   "median_seconds_per_step": 10.04
+  }
+ },
+ "earlier_failed_run": {
+  "run_id": "run_9b9538096b",
+  "created_at": "2026-12-07T10:22:17Z",
+  "status": "failed",
+  "stage": "failed",
+  "status_text": "Pipeline failed: OpenAI-compatible inference error (qwen2.5:7b-instruct at http://localhost:11434/v1/chat/completions): ",
+  "error": "OpenAI-compatible inference error (qwen2.5:7b-instruct at http://localhost:11434/v1/chat/completions): ",
+  "seed_rows": null
+ }
+}

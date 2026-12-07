@@ -51,6 +51,8 @@ class Settings(BaseSettings):
     # the hackathon; "local" simulates checkout and trains on this machine (no money, no cloud GPU).
     checkout_provider: Literal["creem", "local"] = "creem"
     compute_provider: Literal["verda", "local"] = "verda"
+    # The supervising model may order a retrain only after this share of the planned steps.
+    supervisor_min_progress: float = 0.5
     local_base_model: str = "HuggingFaceTB/SmolLM2-135M-Instruct"
     local_max_steps: int = 40
     local_train_python: str = ""

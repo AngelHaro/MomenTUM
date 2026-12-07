@@ -1642,6 +1642,18 @@ class MomentumOrchestrator:
                 telemetry=telemetry,
                 verda_cap=verda_cap,
             )
+            # Early evaluation points of a short run are expected to be poor; a retrain ordered
+            # there throws away the attempt before it could learn. Success and the budget cap
+            # still apply at any step.
+            min_step = self._settings.supervisor_min_progress * telemetry.total_steps
+            if directive.action == "stop_early_retrain" and telemetry.step < min_step:
+                directive = EarlyStopDirective(
+                    action="continue",
+                    reasoning=(
+                        f"Retrain deferred: step {telemetry.step} of {telemetry.total_steps} is "
+                        f"before {self._settings.supervisor_min_progress:.0%} of the planned steps."
+                    ),
+                )
 
         if directive.action != "continue":
             run.kimi_decisions.append(

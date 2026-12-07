@@ -17,6 +17,7 @@ Every command runs from the repository root with the project environment active 
 | Docs (strict, as CI) | `python tools/build_docs.py --no-open` |
 | Docs with live preview | `python tools/build_docs.py --live` |
 | Rebuild the website from its sections | `python scripts/build_site.py` |
+| Evaluate a delivered model on the held-out test set | `python scripts/evaluate_model.py --zip <model>.zip` |
 | Record the local run the report quotes (needs `train`) | `python report/scripts/record_local_run.py` |
 | Report numbers, tables and figures (needs `report`) | `python report/scripts/make_artifacts.py` |
 | Report PDF (in `report/build/`) | `cd report && latexmk main.tex` |
