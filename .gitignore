@@ -237,3 +237,6 @@ report/build/
 
 # The report quotes this recorded run; keep it versioned.
 !report/data/
+
+# Models downloaded from the site
+*-weights.zip

@@ -286,6 +286,84 @@ def build_local_run() -> None:
     plt.close(fig)
 
 
+def build_laptop_run() -> None:
+    """The run on a laptop with SmolLM2-135M and Qwen2.5-7B (report/data/laptop_run.json)."""
+    from datetime import datetime
+
+    record = json.loads((ROOT / "report" / "data" / "laptop_run.json").read_text(encoding="utf-8"))
+    src = "report/data/laptop_run.json (exported from the laptop's database and worker logs)"
+    t = lambda s: datetime.fromisoformat(s.replace("Z", "+00:00"))  # noqa: E731
+    session_start = t(record["session"]["created_at"])
+    run_start, run_end = t(record["run"]["created_at"]), t(record["run"]["completed_at"])
+    attempts = record["attempts"]
+    logs = list(record["logs"].values())
+    values["LapPlanMinutes"] = f"{(run_start - session_start).total_seconds() / 60:.1f}"
+    values["LapRunSeconds"] = f"{(run_end - run_start).total_seconds():.0f}"
+    values["LapRunMinutes"] = f"{(run_end - run_start).total_seconds() / 60:.1f}"
+    values["LapAttemptSeconds"] = f"{attempts[0]['duration_sec']:.0f}"
+    values["LapOverheadSeconds"] = f"{(run_end - run_start).total_seconds() - sum(a['duration_sec'] for a in attempts):.0f}"
+    values["LapStepSeconds"] = f"{logs[0]['median_seconds_per_step']:.1f}"
+    values["LapStepSecondsTwo"] = f"{logs[1]['median_seconds_per_step']:.1f}"
+    values["LapRows"] = str(record["dataset"]["total_samples"])
+    values["LapTrain"] = str(record["dataset"]["train_count"])
+    values["LapVal"] = str(record["dataset"]["val_count"])
+    values["LapRejected"] = str(sum(record["dataset"]["rejected_rows"].values()))
+    values["LapStoppedAt"] = str(attempts[0]["loss_curve"][0]["step"])
+    values["LapPlannedSteps"] = "40"
+    values["LapDecisions"] = str(len(record["supervisor_decisions"]))
+    values["LapTargetPct"] = f"{100 * record['task_spec']['target_accuracy']:.0f}"
+    values["LapZipMB"] = f"{record['run']['artifact_size_bytes'] / 1e6:.0f}"
+    values["LapRevision"] = record["run"]["base_revision"][:7]
+    values["LapTorch"] = record["machine"]["torch"].split("+")[0]
+    first, last = logs[0]["train_logs"][0], logs[0]["train_logs"][-1]
+    values["LapLossStart"] = f"{first['loss']:.2f}"
+    values["LapLossEnd"] = f"{last['loss']:.2f}"
+    values["LapTokAccStart"] = f"{100 * first['mean_token_accuracy']:.0f}"
+    values["LapTokAccEval"] = f"{100 * logs[0]['eval_logs'][0]['eval_mean_token_accuracy']:.0f}"
+    values["LapPlanPrice"] = f"{record['selected_option']['price_usd']:.0f}"
+    values["LapPlanModel"] = record["selected_option"]["model_id"].replace("_", "\\_")
+    rows = []
+    for a, log in zip(attempts, logs, strict=True):
+        hp_lr = log["train_logs"][1]["learning_rate"] if len(log["train_logs"]) > 1 else float("nan")
+        rows.append(
+            f"{a['attempt_number']} ({a['phase']}) & {a['loss_curve'][0]['step']} of 40 & "
+            f"\\num{{{a['duration_sec']:.0f}}} & \\num{{{log['median_seconds_per_step']:.1f}}} & "
+            f"\\num{{{log['train_logs'][-1]['loss']:.2f}}} & \\num{{{a['final_eval_loss']:.2f}}} & "
+            f"{100 * a['final_eval_accuracy']:.0f} \\\\"
+        )
+    write(
+        "tab_laptop_run.tex",
+        table(
+            "lrrrrrr",
+            "\\toprule\n Attempt & Steps & Duration (s) & s/step & Train loss & Eval loss & Accuracy (\\%) "
+            "\\\\\n\\midrule\n" + "\n".join(rows) + "\n\\bottomrule\n",
+        ),
+        src,
+    )
+
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(5.2, 2.8))
+    for i, (log, style) in enumerate(zip(logs, ["o-", "s--"], strict=True), start=1):
+        steps = [2 * (j + 1) for j in range(len(log["train_logs"]))]  # logging_steps = 2
+        ax.plot(steps, [d["loss"] for d in log["train_logs"]], style, markersize=4,
+                label=f"train loss, attempt {i}")
+        ax.plot([10], [log["eval_logs"][0]["eval_loss"]], "x", markersize=7, color=f"C{i - 1}",
+                label=f"validation loss, attempt {i}")
+    ax.axvline(10, color="0.5", linewidth=0.8, linestyle=":")
+    ax.text(10.2, 2.7, "retrain ordered", fontsize=8, color="0.35")
+    ax.set_xlabel("optimizer step (of 40 planned)")
+    ax.set_ylabel("cross-entropy (nats per token)")
+    ax.set_xlim(0, 14)
+    ax.legend(fontsize=7, frameon=False, loc="lower left")
+    fig.tight_layout()
+    fig.savefig(OUT / "fig_laptop_loss.pdf", bbox_inches="tight")
+    plt.close(fig)
+
+
 if __name__ == "__main__":
     build_version()
     build_evaluation()
@@ -293,6 +371,7 @@ if __name__ == "__main__":
     build_tests()
     build_curation()
     build_local_run()
+    build_laptop_run()
     lines = [f"\\newcommand{{\\Val{k}}}{{{v}}}" for k, v in sorted(values.items())]
     write("values.tex", "\n".join(lines) + "\n", "the sources named in each build_* function")
     print(f"generated: {sorted(p.name for p in OUT.iterdir())}")
