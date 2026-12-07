@@ -602,9 +602,7 @@ class DataCurator:
                 )
 
         # Tier 2B: Kimi extracts real grounded pairs from fetched Keenable web passages
-        await _emit(
-            72.0, 8, "Kimi K3.1 Pro extracting real domain training pairs from Keenable pages..."
-        )
+        await _emit(72.0, 8, "Extracting real domain training pairs from Keenable pages...")
         passages = _extract_web_passages(fetched_pages, all_search[: self._max_pages])
         real_combined = _split_train_val([s for s in [*seed_samples, *hf_samples] if verified(s)])
         seen_inputs = {" ".join(s.user.casefold().split()) for s in real_combined}

@@ -26,7 +26,7 @@ class HostingAccessError(Exception):
 class RunStore:
     """Stores sessions, fine-tuning runs, Verda deployments, and internal P&L billing entries."""
 
-    def __init__(self, db_path: str = "data/verdaforge.db") -> None:
+    def __init__(self, db_path: str = "data/momentum.db") -> None:
         self._db_path = db_path
 
     @property

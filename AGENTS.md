@@ -22,4 +22,4 @@ Rules for any coding agent working in this repository. Humans: start with README
 ## Conventions
 - Python 3.11+, ruff (format and lint), NumPy docstrings (`docs/manuals/docstring-guide.md`).
 - One client per external service in `src/momentum/clients/`, taking `Settings` and an optional `httpx.AsyncClient`.
-- Names `VerdaForge`, `Kimi` and `VERDAFORGE_*` are from before the product was named MomenTUM; keep them unless a change renames them everywhere.
+- The product is MomenTUM everywhere (classes, `MOMENTUM_*` worker variables, paths). `VerdaForge` was its name in the first hours of the hackathon and survives only in the historical documents. `Kimi` names the model served by Verda; messages that a customer sees name no model, because local mode uses another one.

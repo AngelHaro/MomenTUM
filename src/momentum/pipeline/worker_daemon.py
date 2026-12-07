@@ -2,7 +2,7 @@
 
 The same file runs in two places:
 
-* on a Verda GPU VM, where the bootstrap script copies it to ``/opt/verdaforge`` after
+* on a Verda GPU VM, where the bootstrap script copies it to ``/opt/momentum`` after
   installing CUDA, PyTorch, TRL and PEFT (see ``generate_persistent_worker_bootstrap_script``);
 * on the operator's own machine in local mode, where the backend starts it as a subprocess.
 
@@ -12,15 +12,15 @@ training script itself streams telemetry and uploads the adapter ZIP.
 
 It depends only on the standard library and ``httpx``. Configuration comes from the environment:
 
-=================================  ========================================================
-``VERDAFORGE_CALLBACK_URL``        backend origin that the worker calls (required)
-``VERDAFORGE_WORKER_ID``           worker identifier issued by the backend (required)
-``VERDAFORGE_WORKER_SECRET``       bearer secret for the poll endpoint (required)
-``VERDAFORGE_MAX_IDLE_SECONDS``    exit after this long without work (default 1920)
-``VERDAFORGE_TRAIN_PYTHON``        interpreter that runs training scripts
-``VERDAFORGE_JOB_ROOT``            directory for per-attempt datasets, scripts and logs
-``VERDAFORGE_SHUTDOWN_ON_EXIT``    ``1`` powers the VM off when the daemon exits
-=================================  ========================================================
+=============================  ====================================================
+``MOMENTUM_CALLBACK_URL``      backend origin that the worker calls (required)
+``MOMENTUM_WORKER_ID``         worker identifier issued by the backend (required)
+``MOMENTUM_WORKER_SECRET``     bearer secret for the poll endpoint (required)
+``MOMENTUM_MAX_IDLE_SECONDS``  exit after this long without work (default 1920)
+``MOMENTUM_TRAIN_PYTHON``      interpreter that runs training scripts
+``MOMENTUM_JOB_ROOT``          directory for per-attempt datasets, scripts and logs
+``MOMENTUM_SHUTDOWN_ON_EXIT``  ``1`` powers the VM off when the daemon exits
+=============================  ====================================================
 """
 
 from __future__ import annotations
@@ -32,14 +32,14 @@ from pathlib import Path
 
 import httpx
 
-REQUIRED = ("VERDAFORGE_CALLBACK_URL", "VERDAFORGE_WORKER_ID", "VERDAFORGE_WORKER_SECRET")
-BASE_URL = os.environ.get("VERDAFORGE_CALLBACK_URL", "").rstrip("/")
-WORKER_ID = os.environ.get("VERDAFORGE_WORKER_ID", "")
-WORKER_SECRET = os.environ.get("VERDAFORGE_WORKER_SECRET", "")
-MAX_IDLE_SECONDS = float(os.environ.get("VERDAFORGE_MAX_IDLE_SECONDS", "1920"))
-TRAIN_PYTHON = os.environ.get("VERDAFORGE_TRAIN_PYTHON", "/opt/verdaforge/venv/bin/python")
-JOB_ROOT = Path(os.environ.get("VERDAFORGE_JOB_ROOT", "/tmp/verdaforge"))
-SHUTDOWN_ON_EXIT = os.environ.get("VERDAFORGE_SHUTDOWN_ON_EXIT") == "1"
+REQUIRED = ("MOMENTUM_CALLBACK_URL", "MOMENTUM_WORKER_ID", "MOMENTUM_WORKER_SECRET")
+BASE_URL = os.environ.get("MOMENTUM_CALLBACK_URL", "").rstrip("/")
+WORKER_ID = os.environ.get("MOMENTUM_WORKER_ID", "")
+WORKER_SECRET = os.environ.get("MOMENTUM_WORKER_SECRET", "")
+MAX_IDLE_SECONDS = float(os.environ.get("MOMENTUM_MAX_IDLE_SECONDS", "1920"))
+TRAIN_PYTHON = os.environ.get("MOMENTUM_TRAIN_PYTHON", "/opt/momentum/venv/bin/python")
+JOB_ROOT = Path(os.environ.get("MOMENTUM_JOB_ROOT", "/tmp/momentum"))
+SHUTDOWN_ON_EXIT = os.environ.get("MOMENTUM_SHUTDOWN_ON_EXIT") == "1"
 MAX_UNREACHABLE_SECONDS = 240
 
 HEADERS = {"Authorization": f"Bearer {WORKER_SECRET}", "Content-Type": "application/json"}
@@ -98,13 +98,13 @@ def execute_job(job: dict) -> None:
     env = os.environ.copy()
     env.update(
         {
-            "VERDAFORGE_CALLBACK_URL": BASE_URL,
-            "VERDAFORGE_WORKER_TOKEN": w_tok,
-            "VERDAFORGE_TRAIN_FILE": str(train_path),
-            "VERDAFORGE_VAL_FILE": str(val_path),
-            "VERDAFORGE_OUTPUT_DIR": job["sfs_output_dir"],
-            "VERDAFORGE_WORK_DIR": str(job_dir / "work"),
-            "VERDAFORGE_GPU_HOURLY_USD": str(job["gpu_hourly_usd"]),
+            "MOMENTUM_CALLBACK_URL": BASE_URL,
+            "MOMENTUM_WORKER_TOKEN": w_tok,
+            "MOMENTUM_TRAIN_FILE": str(train_path),
+            "MOMENTUM_VAL_FILE": str(val_path),
+            "MOMENTUM_OUTPUT_DIR": job["sfs_output_dir"],
+            "MOMENTUM_WORK_DIR": str(job_dir / "work"),
+            "MOMENTUM_GPU_HOURLY_USD": str(job["gpu_hourly_usd"]),
         }
     )
     with log_path.open("w", encoding="utf-8") as lf:
@@ -157,7 +157,7 @@ def main() -> None:
                     json={
                         "status": "idle",
                         "env_ready": True,
-                        "sfs_mounted": os.environ.get("VERDAFORGE_SFS_MOUNTED") == "1",
+                        "sfs_mounted": os.environ.get("MOMENTUM_SFS_MOUNTED") == "1",
                         "idle_seconds": int(now - idle_since),
                         "message": "Worker standing by with PyTorch loaded.",
                     },

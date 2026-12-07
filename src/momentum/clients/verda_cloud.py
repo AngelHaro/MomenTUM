@@ -540,7 +540,7 @@ class VerdaCloudClient:
             created = await self._request(
                 "POST",
                 "/ssh-keys",
-                json_body={"name": "verdaforge-auto", "key": pub_key},
+                json_body={"name": "momentum-auto", "key": pub_key},
             )
             kid = self._extract_uuid(created)
             if kid:

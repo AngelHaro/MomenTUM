@@ -7,7 +7,7 @@ from fastapi import Request
 from momentum.clients.creem import CreemClient
 from momentum.clients.verda_cloud import VerdaCloudClient
 from momentum.config import Settings
-from momentum.pipeline.orchestrator import VerdaForgeOrchestrator
+from momentum.pipeline.orchestrator import MomentumOrchestrator
 from momentum.storage import RunStore
 
 
@@ -15,7 +15,7 @@ def get_app_settings(request: Request) -> Settings:
     return request.app.state.settings
 
 
-def get_orchestrator(request: Request) -> VerdaForgeOrchestrator:
+def get_orchestrator(request: Request) -> MomentumOrchestrator:
     return request.app.state.orchestrator
 
 

@@ -10,7 +10,7 @@ The verified deployment on 4 December 2026 uses branch `feature/pipeline-optimiz
 | Public API and worker callbacks | `https://box-node-aa26a7fc03dc05ec-8000.on.boat.dev`, port 8000 |
 | Checkout return destination | `FRONTEND_BASE_URL=https://momentum-bp6.pages.dev` |
 | Active release at verification | `/home/user/MomenTUM-release-39262b7` with subsequent patches. The directory suffix predates those patches. |
-| Persistent database and archives | `/home/user/MomenTUM/data/verdaforge.db` and `/home/user/MomenTUM/data/runs/` |
+| Persistent database and archives | `/home/user/MomenTUM/data/momentum.db` and `/home/user/MomenTUM/data/runs/` |
 | Python environment | `/home/user/MomenTUM/.venv` |
 | Verified training configuration | Verda FIN-01, A100 SXM 40 GB, `VERDA_CUDA_IMAGE=24.04.cuda12.9.docker` |
 
@@ -33,7 +33,7 @@ curl -fsS http://127.0.0.1:8000/health
 curl -fsS http://127.0.0.1:8000/api/v1/workers/warm
 python3 - <<'PY'
 import sqlite3
-db = sqlite3.connect("file:/home/user/MomenTUM/data/verdaforge.db?mode=ro", uri=True)
+db = sqlite3.connect("file:/home/user/MomenTUM/data/momentum.db?mode=ro", uri=True)
 for row in db.execute("""SELECT run_id, status, json_extract(payload_json, '$.progress.heartbeat')
                          FROM runs WHERE status NOT IN ('completed','failed')"""):
     print(*row)
@@ -99,7 +99,7 @@ if (old / ".env").exists():
         dst.write((old / ".env").read_bytes())
 subprocess.run([str(new / ".venv/bin/python"), "-c", "from momentum.main import app"],
                cwd=new, env=candidate_env, check=True)
-with sqlite3.connect(old / "data/verdaforge.db") as src, sqlite3.connect(new / "pre-switch.sqlite") as dst:
+with sqlite3.connect(old / "data/momentum.db") as src, sqlite3.connect(new / "pre-switch.sqlite") as dst:
     os.chmod(new / "pre-switch.sqlite", 0o600)
     src.backup(dst)
 warm = json.load(urlopen("http://127.0.0.1:8000/api/v1/workers/warm", timeout=5))["warm_worker"]

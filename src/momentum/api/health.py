@@ -15,7 +15,7 @@ from momentum.clients.verda_cloud import (
     VerdaCloudError,
 )
 from momentum.config import Settings
-from momentum.pipeline.orchestrator import VerdaForgeOrchestrator
+from momentum.pipeline.orchestrator import MomentumOrchestrator
 
 router = APIRouter(tags=["health"])
 
@@ -29,7 +29,7 @@ async def healthcheck() -> dict[str, str]:
 async def system_status(
     settings: Settings = Depends(get_app_settings),
     verda_cloud: VerdaCloudClient = Depends(get_verda_cloud),
-    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+    orchestrator: MomentumOrchestrator = Depends(get_orchestrator),
 ) -> dict[str, Any]:
     fast_model, strong_model = settings.active_llm_models
     verda_balance_usd: float | None = None

@@ -1,4 +1,4 @@
-/* VerdaForge (Neon-attempt) — Kimi Planning Chat, Sample I/O Confirmation, Live CREEM Checkout & Verda SSE Client */
+/* MomenTUM (Neon-attempt) — Kimi Planning Chat, Sample I/O Confirmation, Live CREEM Checkout & Verda SSE Client */
 
 (() => {
   const PRESETS = {

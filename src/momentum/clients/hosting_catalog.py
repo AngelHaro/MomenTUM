@@ -8,7 +8,7 @@ TIERS = {
     "max_accuracy": ("Big", 50, Decimal("0.004")),
 }
 PREVIOUS_TRAINING_PRICES = {"lean": 50, "balanced": 100, "max_accuracy": 200}
-REQUEST_METER = "verdaforge-api-requests-v1"
+REQUEST_METER = "momentum-api-requests-v1"
 
 
 def meter_definition(key: str, name: str, event: str, unit: str) -> dict:
@@ -30,8 +30,8 @@ def training_product(tier: str, quoted_price: float | None = None) -> dict:
         price = PREVIOUS_TRAINING_PRICES[tier]
         version = "v1"
     return {
-        "external_id": f"verdaforge-training-{tier}-{version}",
-        "name": f"VerdaForge {label} training",
+        "external_id": f"momentum-training-{tier}-{version}",
+        "name": f"MomenTUM {label} training",
         "description": "One-time fine-tuning with downloadable model weights.",
         "billing_type": "onetime",
         "currency": "USD",
@@ -41,11 +41,11 @@ def training_product(tier: str, quoted_price: float | None = None) -> dict:
     }
 
 
-TRAINING_METER = "verdaforge-completed-training-v1"
+TRAINING_METER = "momentum-completed-training-v1"
 METERS = [
-    meter_definition(REQUEST_METER, "VerdaForge API requests", "api_call", "requests"),
+    meter_definition(REQUEST_METER, "MomenTUM API requests", "api_call", "requests"),
     meter_definition(
-        TRAINING_METER, "VerdaForge completed training", "vf_training_completed", "models"
+        TRAINING_METER, "MomenTUM completed training", "vf_training_completed", "models"
     ),
 ]
 
@@ -54,8 +54,8 @@ def hosted_product(tier: str) -> dict:
     label, _, request_dollars = TIERS[tier]
     training_dollars = PREVIOUS_TRAINING_PRICES[tier]
     return {
-        "external_id": f"verdaforge-hosted-{tier}-v1",
-        "name": f"VerdaForge {label} — training and hosted API",
+        "external_id": f"momentum-hosted-{tier}-v1",
+        "name": f"MomenTUM {label} — training and hosted API",
         "description": (
             f"Card setup today. First monthly invoice includes ${training_dollars} once for completed "
             f"training. Hosting is ${request_dollars} per successful request with a $1 monthly minimum."

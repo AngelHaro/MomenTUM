@@ -86,7 +86,7 @@ export function init(root, core) {
   const STAGE_HINTS = {
     edit: [[0, "Saving your examples…"]],
     brief: [
-      [0, "Analyzing your task & traffic profile with Kimi K3.1 Pro…"],
+      [0, "Analyzing your task & traffic profile…"],
       [4, "Designing strict Input → Output schema & 3 sample pairs…"],
       [10, "Running quality checks on examples…"],
     ],
@@ -96,7 +96,7 @@ export function init(root, core) {
       [11, "Finalizing 3 fixed-price quotes…"],
     ],
     chat: [
-      [0, "Updating examples & plan with Kimi K3.1 Pro…"],
+      [0, "Updating examples & plan…"],
       [6, "Regenerating refined Input → Output pairs…"],
     ],
     checkout: [[0, "Creating your CREEM checkout…"]],

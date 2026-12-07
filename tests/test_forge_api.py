@@ -1,4 +1,4 @@
-"""End-to-end FastAPI tests for VerdaForge Neon-attempt: Kimi planning, Sample I/O, CREEM checkout/webhook, live Verda worker early-stop, weights download, and managed Verda deploy."""
+"""End-to-end FastAPI tests for MomenTUM Neon-attempt: Kimi planning, Sample I/O, CREEM checkout/webhook, live Verda worker early-stop, weights download, and managed Verda deploy."""
 
 from __future__ import annotations
 
@@ -134,7 +134,7 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path, scenario: s
     cfg = Settings(
         creem_sandbox_api_key="creem_test_key_abc",
         creem_sandbox_webhook_secret="fixture-secret",
-        database_path=str(tmp_path / "verdaforge.db"),
+        database_path=str(tmp_path / "momentum.db"),
         runs_dir=str(tmp_path / "runs"),
         llm_provider="verda",
         verda_inference_base_url="https://inference.test/v1",

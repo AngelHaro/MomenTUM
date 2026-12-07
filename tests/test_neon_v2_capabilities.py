@@ -469,7 +469,7 @@ async def test_creem_three_account_splits_and_monthly_recurring_subscription(
         verda_inference_base_url="https://inference.test/v1",
         creem_verda_recipient="settlements@verda.com",
         creem_boat_recipient="settlements@boat.dev",
-        creem_us_account_label="VerdaForge (Merchant)",
+        creem_us_account_label="MomenTUM (Merchant)",
     )
     register_inference_response()
     app = create_app(settings=cfg)

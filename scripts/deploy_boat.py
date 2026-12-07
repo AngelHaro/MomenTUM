@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deploy and expose VerdaForge (Neon-attempt) on a Boat Cloud Sandbox VM with live HTTPS PUBLIC_BASE_URL."""
+"""Deploy and expose MomenTUM (Neon-attempt) on a Boat Cloud Sandbox VM with live HTTPS PUBLIC_BASE_URL."""
 
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ async def deploy(repo_url: str, branch: str, name: str, port: int, ttl_seconds: 
             ".venv/bin/pip install -e ."
         )
         print(
-            f"Cloning branch '{branch}' & installing VerdaForge inside Boat sandbox...",
+            f"Cloning branch '{branch}' & installing MomenTUM inside Boat sandbox...",
             file=sys.stderr,
         )
         res = await boat.run_command(sandbox_id, setup_cmd, timeout_seconds=300)
@@ -98,7 +98,7 @@ async def deploy(repo_url: str, branch: str, name: str, port: int, ttl_seconds: 
             f"cd ~/MomenTUM && PYTHONPATH=src .venv/bin/uvicorn momentum.main:app "
             f"--host 0.0.0.0 --port {port}"
         )
-        print(f"Starting VerdaForge uvicorn on port {port}...", file=sys.stderr)
+        print(f"Starting MomenTUM uvicorn on port {port}...", file=sys.stderr)
         await boat.run_command(sandbox_id, start_cmd, env=runtime_env, detached=True)
 
         health_cmd = (
@@ -131,10 +131,10 @@ async def deploy(repo_url: str, branch: str, name: str, port: int, ttl_seconds: 
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Deploy VerdaForge to a Boat sandbox.")
+    parser = argparse.ArgumentParser(description="Deploy MomenTUM to a Boat sandbox.")
     parser.add_argument("--repo", default="https://github.com/JuliGH6/MomenTUM.git")
     parser.add_argument("--branch", default="new-site-frontend-test-payment-and-API")
-    parser.add_argument("--name", default="verdaforge")
+    parser.add_argument("--name", default="momentum")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--ttl", type=int, default=7200)
     args = parser.parse_args()

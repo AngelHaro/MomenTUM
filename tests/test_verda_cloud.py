@@ -49,7 +49,7 @@ async def test_verda_cloud_oauth_and_container_deploy() -> None:
     try:
         payload = build_vllm_deployment_payload(
             deployment_name="vf-saas-triage",
-            model_path_or_id="/mnt/one/verdaforge/run_1/merged",
+            model_path_or_id="/mnt/one/momentum/run_1/merged",
             served_model_name="saas-triage",
             gpu=VERDA_GPU_CATALOG["L40S"],
             min_replicas=0,

@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, ValidationError
 from momentum.api.agents import GrantRequest
 from momentum.api.deps import get_creem, get_orchestrator, get_store
 from momentum.clients.creem import CreemClient, CreemError
-from momentum.pipeline.orchestrator import VerdaForgeOrchestrator
+from momentum.pipeline.orchestrator import MomentumOrchestrator
 from momentum.storage import RunStore
 
 router = APIRouter(prefix="/api/v1/billing", tags=["billing"])
@@ -19,7 +19,7 @@ router = APIRouter(prefix="/api/v1/billing", tags=["billing"])
 
 class CreateCreditAccountRequest(BaseModel):
     customer_id: str
-    name: str = "VerdaForge GPU Budget Wallet"
+    name: str = "MomenTUM GPU Budget Wallet"
     unit_label: str = "gpu_credits"
     initial_credits: int = Field(default=0, ge=0)
 
@@ -78,7 +78,7 @@ async def creem_webhook(
     creem_signature: str | None = Header(default=None, alias="creem-signature"),
     creem: CreemClient = Depends(get_creem),
     store: RunStore = Depends(get_store),
-    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+    orchestrator: MomentumOrchestrator = Depends(get_orchestrator),
 ) -> dict[str, Any]:
     """Receive LIVE CREEM one-time & monthly recurring subscription webhooks and settle splits."""
     raw_body = await request.body()

@@ -36,7 +36,7 @@ from momentum.pipeline.pricing import TRAINING_PRICES_USD, compute_fixed_pricing
 from momentum.schemas import UsageProfile  # noqa: E402
 
 TIERS = {"lean": "Small", "balanced": "Medium", "max_accuracy": "Big"}
-# Tier ceilings of the run's Verda budget, as in VerdaForgeOrchestrator._start_paid_run.
+# Tier ceilings of the run's Verda budget, as in MomentumOrchestrator._start_paid_run.
 TIER_CEILINGS_USD = {"lean": 30, "balanced": 70, "max_accuracy": 150}
 # Agent token costs per tier, as in planner_agent._build_three_options.
 TOKEN_COST_USD = {"lean": 0.15, "balanced": 0.28, "max_accuracy": 0.45}

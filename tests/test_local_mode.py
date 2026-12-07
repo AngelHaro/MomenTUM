@@ -162,16 +162,16 @@ async def test_local_checkout_and_worker_complete_a_run(tmp_path: Path, monkeypa
             assert len(spawned) == 1
             env = spawned[0]["env"]
             assert spawned[0]["args"][1:] == ("-m", "momentum.pipeline.worker_daemon")
-            assert env["VERDAFORGE_CALLBACK_URL"] == "http://127.0.0.1:8000"
-            assert env["VERDAFORGE_BASE_MODEL"] == "HuggingFaceTB/SmolLM2-135M-Instruct"
-            assert env["VERDAFORGE_MAX_STEPS"] == "7"
-            assert "VERDAFORGE_SHUTDOWN_ON_EXIT" not in env
+            assert env["MOMENTUM_CALLBACK_URL"] == "http://127.0.0.1:8000"
+            assert env["MOMENTUM_BASE_MODEL"] == "HuggingFaceTB/SmolLM2-135M-Instruct"
+            assert env["MOMENTUM_MAX_STEPS"] == "7"
+            assert "MOMENTUM_SHUTDOWN_ON_EXIT" not in env
 
             # The daemon's first poll receives the job, exactly as on a Verda VM.
             poll = (
                 await client.post(
                     f"/api/v1/workers/{worker.worker_id}/poll",
-                    headers={"Authorization": f"Bearer {env['VERDAFORGE_WORKER_SECRET']}"},
+                    headers={"Authorization": f"Bearer {env['MOMENTUM_WORKER_SECRET']}"},
                     json={"status": "idle", "env_ready": True},
                 )
             ).json()
@@ -276,7 +276,7 @@ def test_bootstrap_embeds_the_shared_worker_daemon() -> None:
         worker_id="w1", worker_secret="s", callback_base_url="https://x"
     )
     assert daemon in script
-    assert "export VERDAFORGE_SHUTDOWN_ON_EXIT=1" in script
+    assert "export MOMENTUM_SHUTDOWN_ON_EXIT=1" in script
     assert script.rstrip().endswith(
-        "exec /opt/verdaforge/venv/bin/python /opt/verdaforge/worker_daemon.py"
+        "exec /opt/momentum/venv/bin/python /opt/momentum/worker_daemon.py"
     )

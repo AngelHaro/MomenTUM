@@ -175,12 +175,12 @@ def _build_three_options(
     keenable_cost = 0.0 if seed_audit.is_sufficient else 0.65
     labels = {"lean": "Small", "balanced": "Medium", "max_accuracy": "Big"}
     if not isinstance(kimi_proposals, list) or len(kimi_proposals) != 3:
-        raise LLMError("Kimi must supply three pricing proposals.")
+        raise LLMError("The planning model must supply three pricing proposals.")
     prop_by_id = {
         p["option_id"]: p for p in kimi_proposals if isinstance(p, dict) and "option_id" in p
     }
     if set(prop_by_id) != set(labels):
-        raise LLMError("Kimi returned invalid pricing tiers.")
+        raise LLMError("The planning model returned invalid pricing tiers.")
 
     options: list[PlanOption] = []
     for oid, label in labels.items():
@@ -203,7 +203,7 @@ def _build_three_options(
             "max_device_batch_size",
         }
         if not required.issubset(ov) or any(ov[k] is None for k in required):
-            raise LLMError(f"Kimi returned an incomplete {oid} proposal.")
+            raise LLMError(f"The planning model returned an incomplete {oid} proposal.")
         model_id = ov["model_id"]
         if model_id not in SLM_BY_ID:
             raise LLMError(f"Unknown proposed model: {model_id}")
@@ -215,10 +215,10 @@ def _build_three_options(
         gpu = VERDA_GPU_CATALOG["A100_40GB"]
         target_examples = ov.get("target_dataset_examples")
         if type(target_examples) is not int or not 60 <= target_examples <= 120:
-            raise LLMError("Kimi proposed an invalid dataset size.")
+            raise LLMError("The planning model proposed an invalid dataset size.")
         batch_ceiling = ov["max_device_batch_size"]
         if batch_ceiling not in (4, 8):
-            raise LLMError("Kimi proposed an invalid batch size.")
+            raise LLMError("The planning model proposed an invalid batch size.")
 
         use_spot = bool(ov["use_spot_for_pilot"])
         est_hours = float(ov["estimated_gpu_hours"])
@@ -277,7 +277,7 @@ def _build_three_options(
         )
     picks = [oid for oid, proposal in prop_by_id.items() if proposal.get("recommended") is True]
     if len(picks) != 1:
-        raise LLMError("Kimi must recommend exactly one tier.")
+        raise LLMError("The planning model must recommend exactly one tier.")
     selected = picks[0]
     best = next(option for option in options if option.option_id == selected)
     best.recommended = True
@@ -333,7 +333,7 @@ class KimiPlannerAgent:
         if provider != "verda" and not (
             self._settings.local_compute or self._settings.local_checkout
         ):
-            raise LLMError("Verda inference is required to generate Kimi examples.")
+            raise LLMError("Verda inference is required to generate the examples.")
         seed_preview = [
             {"user": s.user[:220], "assistant": s.assistant[:220]} for s in seed_samples[:4]
         ]
@@ -354,7 +354,7 @@ class KimiPlannerAgent:
         task_spec = self._parse_task_spec(raw.get("task_spec"))
         parsed_io = self._parse_sample_io(raw.get("sample_io_pairs"))
         if len(parsed_io) != 3:
-            raise LLMError("Kimi did not return three complete sample pairs.")
+            raise LLMError("The planning model did not return three complete sample pairs.")
         sample_io = parsed_io
         clarifying_questions = raw.get("clarifying_questions")
         assistant_msg = raw.get("assistant_message")
@@ -363,7 +363,7 @@ class KimiPlannerAgent:
             or not clarifying_questions
             or not assistant_msg
         ):
-            raise LLMError("Incomplete intake response from Kimi.")
+            raise LLMError("Incomplete intake response from the planning model.")
 
         return PlanningSession(
             session_id=session_id,
@@ -432,7 +432,7 @@ class KimiPlannerAgent:
             session.task_spec = self._parse_task_spec(raw.get("task_spec"))
             parsed_io = self._parse_sample_io(raw.get("sample_io_pairs"))
             if len(parsed_io) != 3:
-                raise LLMError("Kimi must supply three examples.")
+                raise LLMError("The planning model must supply three examples.")
             session.sample_io_pairs = parsed_io
         if raw.get("io_confirmed") is True or should_confirm:
             should_confirm = True
@@ -440,7 +440,7 @@ class KimiPlannerAgent:
             kimi_proposals = raw["option_proposals"]
         assistant_reply = str(raw.get("assistant_message") or "").strip()
         if not assistant_reply:
-            raise LLMError("Kimi returned no reply.")
+            raise LLMError("The planning model returned no reply.")
 
         # Allow budget adjustments mentioned in chat (e.g. "under $15")
         budget_match = re.search(r"\$\s*(\d+(?:\.\d{1,2})?)", user_message)
@@ -469,11 +469,11 @@ class KimiPlannerAgent:
     @staticmethod
     def _parse_task_spec(raw: Any) -> TaskSpec:
         if not isinstance(raw, dict) or not set(TaskSpec.model_fields).issubset(raw):
-            raise LLMError("Kimi returned an incomplete task specification.")
+            raise LLMError("The planning model returned an incomplete task specification.")
         try:
             return TaskSpec.model_validate(raw)
         except ValueError as exc:
-            raise LLMError("Kimi returned an invalid task specification.") from exc
+            raise LLMError("The planning model returned an invalid task specification.") from exc
 
     @staticmethod
     def _parse_sample_io(raw: Any) -> list[SampleIOPair]:

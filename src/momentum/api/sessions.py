@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from momentum.api.deps import get_orchestrator, get_store
 from momentum.clients.creem import CreemError
-from momentum.pipeline.orchestrator import VerdaForgeOrchestrator
+from momentum.pipeline.orchestrator import MomentumOrchestrator
 from momentum.schemas import (
     CreateSessionRequest,
     CreateSubscriptionRequest,
@@ -31,7 +31,7 @@ def _public_origin(request: Request) -> str:
 @router.post("", response_model=PlanningSession)
 async def create_planning_session(
     payload: CreateSessionRequest,
-    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+    orchestrator: MomentumOrchestrator = Depends(get_orchestrator),
 ) -> PlanningSession:
     """Start a hybrid planning session: Kimi audits seed data, asks clarifying questions, and proposes Sample I/O."""
     return await orchestrator.create_session(payload)
@@ -66,7 +66,7 @@ async def get_session(
 async def chat_planning_session(
     session_id: str,
     payload: SessionChatRequest,
-    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+    orchestrator: MomentumOrchestrator = Depends(get_orchestrator),
 ) -> PlanningSession:
     """Converse with Kimi to refine Sample I/O pairs, confirm format, or negotiate the 3 priced options."""
     try:
@@ -82,7 +82,7 @@ async def chat_planning_session(
 @router.post("/{session_id}/confirm-io", response_model=PlanningSession)
 async def confirm_sample_io(
     session_id: str,
-    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+    orchestrator: MomentumOrchestrator = Depends(get_orchestrator),
 ) -> PlanningSession:
     """Confirm the proposed Sample Input -> Output format and generate the 3 fixed-price Verda options."""
     try:
@@ -99,7 +99,7 @@ async def confirm_sample_io(
 async def update_sample_io(
     session_id: str,
     payload: UpdateSampleIORequest,
-    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+    orchestrator: MomentumOrchestrator = Depends(get_orchestrator),
 ) -> PlanningSession:
     """Save sample Input -> Output pairs edited directly by the user."""
     try:
@@ -117,7 +117,7 @@ async def create_creem_checkout_for_option(
     session_id: str,
     payload: SessionCheckoutRequest,
     request: Request,
-    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+    orchestrator: MomentumOrchestrator = Depends(get_orchestrator),
 ) -> PlanningSession:
     """Create a LIVE CREEM Checkout session (with Boat/Verda/Us split) for the selected fixed-price option."""
     try:
@@ -139,7 +139,7 @@ async def create_creem_checkout_for_option(
 @router.get("/{session_id}/checkout/status", response_model=PlanningSession)
 async def check_creem_checkout_status(
     session_id: str,
-    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+    orchestrator: MomentumOrchestrator = Depends(get_orchestrator),
 ) -> PlanningSession:
     """Verify live CREEM checkout payment status and unlock Verda training once paid."""
     try:
@@ -157,9 +157,9 @@ async def create_monthly_subscription_checkout(
     session_id: str,
     payload: CreateSubscriptionRequest,
     request: Request,
-    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+    orchestrator: MomentumOrchestrator = Depends(get_orchestrator),
 ) -> PlanningSession:
-    """Create a recurring monthly CREEM subscription checkout (auto-split across Verda, Boat, and VerdaForge)."""
+    """Create a recurring monthly CREEM subscription checkout (auto-split across Verda, Boat, and MomenTUM)."""
     try:
         return await orchestrator.create_session_subscription_checkout(
             session_id=session_id,
@@ -176,7 +176,7 @@ async def create_monthly_subscription_checkout(
 @router.get("/{session_id}/subscribe/status", response_model=PlanningSession)
 async def check_monthly_subscription_status(
     session_id: str,
-    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+    orchestrator: MomentumOrchestrator = Depends(get_orchestrator),
 ) -> PlanningSession:
     """Verify live CREEM monthly recurring subscription status."""
     try:

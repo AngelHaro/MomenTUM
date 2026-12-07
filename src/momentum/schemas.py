@@ -165,7 +165,7 @@ class AccountSplitAllocation(BaseModel):
     boat_account: str = "settlements@boat.dev"
     boat_amount_usd: float = 0.0
     boat_pct: int = 0
-    us_account: str = "VerdaForge (Merchant)"
+    us_account: str = "MomenTUM (Merchant)"
     us_amount_usd: float = 0.0
     us_pct: int = 100
     creem_fee_usd: float = 0.0

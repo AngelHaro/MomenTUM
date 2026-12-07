@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Live Web Functional Test Suite for VerdaForge (Neon-v2).
+"""Live Web Functional Test Suite for MomenTUM (Neon-v2).
 
 Exercises EVERY product capability end-to-end against a live deployed web URL:
 1. Web UI & Assets: GET /, /static/site/app.js, /wizard, /studio, /api/v1/status
@@ -290,7 +290,7 @@ async def run_suite(base_url: str, *, release_gpu_at_end: bool = False) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Run live web functional test suite against VerdaForge."
+        description="Run live web functional test suite against MomenTUM."
     )
     parser.add_argument(
         "--base-url",

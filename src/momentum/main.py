@@ -21,7 +21,7 @@ from momentum.clients.llm import LLMClient, LLMError
 from momentum.clients.verda_cloud import VerdaCloudClient
 from momentum.config import Settings, get_settings
 from momentum.marketplace import MarketplaceStore
-from momentum.pipeline.orchestrator import VerdaForgeOrchestrator
+from momentum.pipeline.orchestrator import MomentumOrchestrator
 from momentum.storage import RunStore
 
 logging.basicConfig(
@@ -64,7 +64,7 @@ def create_app(
         app.state.verda_cloud = verda_cloud
         app.state.creem = creem
         app.state.store = store
-        app.state.orchestrator = VerdaForgeOrchestrator(
+        app.state.orchestrator = MomentumOrchestrator(
             settings=cfg,
             keenable=keenable,
             hf=hf,

@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     public_base_url: str = "http://localhost:8000"
     frontend_base_url: str = ""
     cors_origins: list[str] = Field(default_factory=lambda: ["*"])
-    database_path: str = "data/verdaforge.db"
+    database_path: str = "data/momentum.db"
     runs_dir: str = "data/runs"
 
     # Keenable Web Search & Fetch (live keyed via KEENABLE_API_KEY or live keyless /public)
@@ -107,7 +107,7 @@ class Settings(BaseSettings):
     creem_credits_per_verify: int = 1
     creem_verda_recipient: str = "settlements@verda.com"
     creem_boat_recipient: str = "settlements@boat.dev"
-    creem_us_account_label: str = "VerdaForge (Merchant)"
+    creem_us_account_label: str = "MomenTUM (Merchant)"
     creem_enable_splits: bool = True
 
     # Pricing & Unit Economics (fixed upfront marked-up price + monthly recurring; never negative)

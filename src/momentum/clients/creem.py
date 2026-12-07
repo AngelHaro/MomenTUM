@@ -115,7 +115,7 @@ class CreemClient:
         verda_pct: int,
         boat_recipient: str,
         boat_pct: int,
-        description: str = "VerdaForge multi-party split (Verda + Boat + VerdaForge)",
+        description: str = "MomenTUM multi-party split (Verda + Boat + MomenTUM)",
         api_key: str | None = None,
         use_test_sandbox: bool = False,
     ) -> dict[str, Any]:
@@ -237,7 +237,7 @@ class CreemClient:
             product_id=product_id,
             verda_pct=verda_pct,
             boat_pct=boat_pct,
-            description="VerdaForge hosting and training revenue split",
+            description="MomenTUM hosting and training revenue split",
             api_key=api_key,
             is_test=sandbox,
         )
@@ -491,7 +491,7 @@ class CreemClient:
         self,
         *,
         customer_id: str,
-        name: str = "verdaforge_credits",
+        name: str = "momentum_credits",
         unit_label: str = "gpu_credits",
     ) -> dict[str, Any]:
         url = f"{self._base_url()}/v1/customer-credits/accounts"

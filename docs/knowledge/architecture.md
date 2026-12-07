@@ -9,7 +9,7 @@ MomenTUM is one FastAPI application (`src/momentum`) that serves the website and
                          │  api/billing    Creem webhook, ledger
                          │  api/agents     Marketplace buyer API (/v1/*)
                          ▼
-                 VerdaForgeOrchestrator (pipeline/orchestrator.py)
+                 MomentumOrchestrator (pipeline/orchestrator.py)
           ┌──────────────┼────────────────┬───────────────────┐
           ▼              ▼                ▼                   ▼
    KimiPlannerAgent   DataCurator     job queue ◀──poll── worker daemon ──runs──▶ train_slm.py
@@ -76,4 +76,4 @@ One page per stage, with its contract and rules:
 - [2.5 Delivery](spec/2.5-delivery.md)
 - [2.6 Marketplace API](spec/2.6-marketplace-api.md)
 
-The names `VerdaForge` (in classes, prompts and `VERDAFORGE_*` variables) and `Kimi` (in the planner) are from the first hours of the hackathon, before the product was named MomenTUM.
+In the first hours of the hackathon the product was called VerdaForge; the code was renamed to MomenTUM after the event, and the old name survives only in the historical documents. `Kimi` is the model served by Verda that planned, extracted and supervised in the cloud.

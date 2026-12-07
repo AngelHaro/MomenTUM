@@ -105,7 +105,7 @@ class WarmWorkerState:
     process: asyncio.subprocess.Process | None = None  # local mode only
 
 
-class VerdaForgeOrchestrator:
+class MomentumOrchestrator:
     """Coordinates Kimi planning, live CREEM checkout, real-data curation, warm Verda GPU reuse, and vLLM deployments."""
 
     def __init__(
@@ -479,10 +479,10 @@ class VerdaForgeOrchestrator:
             session.subscription_creem_mode = None
         else:
             checkout = await self._creem.create_option_checkout(
-                title=f"VerdaForge: {session.task_spec.title} ({option.label})",
+                title=f"MomenTUM: {session.task_spec.title} ({option.label})",
                 description=(
                     f"Fixed-price SLM fine-tuning ({option.model_id} on Verda {option.training_gpu}). "
-                    f"Auto-split across Verda, Boat, and VerdaForge."
+                    f"Auto-split across Verda, Boat, and MomenTUM."
                 ),
                 amount_usd=option.pricing.fixed_customer_price_usd,
                 success_url=success_url,
@@ -581,10 +581,10 @@ class VerdaForgeOrchestrator:
         frontend_origin = self._settings.frontend_base_url or public_origin
         success_url = f"{frontend_origin.rstrip('/')}/?session_id={session.session_id}&sub_paid=1"
         sub_chk = await self._creem.create_monthly_subscription_checkout(
-            title=f"VerdaForge Hosting: {session.task_spec.title} ({option.label})",
+            title=f"MomenTUM Hosting: {session.task_spec.title} ({option.label})",
             description=(
                 f"Monthly managed vLLM Serverless Container on Verda ({option.serving_gpu}) + Boat API gateway. "
-                f"Auto-split to Verda, Boat, and VerdaForge."
+                f"Auto-split to Verda, Boat, and MomenTUM."
             ),
             monthly_amount_usd=monthly_usd,
             success_url=success_url,
@@ -916,7 +916,7 @@ class VerdaForgeOrchestrator:
         run_id = session_id if marketplace else f"run_{uuid.uuid4().hex[:10]}"
         worker_token = f"vfw_{secrets.token_urlsafe(24)}"
         sfs_mount = self._settings.verda_sfs_mount_path.rstrip("/")
-        sfs_out = f"{sfs_mount}/verdaforge/{run_id}"
+        sfs_out = f"{sfs_mount}/momentum/{run_id}"
 
         run = FineTuneRun(
             run_id=run_id,
@@ -1414,7 +1414,7 @@ class VerdaForgeOrchestrator:
                     chosen_spot,
                 ) = await self._verda.provision_training_instance_with_fallback(
                     hostname=f"vf-{worker_id}".replace("_", "-"),
-                    description=f"VerdaForge Warm GPU Worker ({worker_id})",
+                    description=f"MomenTUM Warm GPU Worker ({worker_id})",
                     preferred_gpu=preferred_gpu,
                     preferred_spot=preferred_spot,
                     min_vram_gb=min_vram_gb,
@@ -1467,16 +1467,16 @@ class VerdaForgeOrchestrator:
             env = {
                 **os.environ,
                 "PYTHONPATH": str(Path(__file__).resolve().parents[2]),
-                "VERDAFORGE_CALLBACK_URL": callback_base,
-                "VERDAFORGE_WORKER_ID": worker_id,
-                "VERDAFORGE_WORKER_SECRET": worker_secret,
-                "VERDAFORGE_MAX_IDLE_SECONDS": str(
+                "MOMENTUM_CALLBACK_URL": callback_base,
+                "MOMENTUM_WORKER_ID": worker_id,
+                "MOMENTUM_WORKER_SECRET": worker_secret,
+                "MOMENTUM_MAX_IDLE_SECONDS": str(
                     max(300, self._settings.verda_keep_warm_seconds + 180)
                 ),
-                "VERDAFORGE_TRAIN_PYTHON": self._settings.local_train_python or sys.executable,
-                "VERDAFORGE_JOB_ROOT": str(job_root),
-                "VERDAFORGE_BASE_MODEL": self._settings.local_base_model,
-                "VERDAFORGE_MAX_STEPS": str(self._settings.local_max_steps),
+                "MOMENTUM_TRAIN_PYTHON": self._settings.local_train_python or sys.executable,
+                "MOMENTUM_JOB_ROOT": str(job_root),
+                "MOMENTUM_BASE_MODEL": self._settings.local_base_model,
+                "MOMENTUM_MAX_STEPS": str(self._settings.local_max_steps),
             }
             if self._settings.hf_token:
                 env["HF_TOKEN"] = self._settings.hf_token
@@ -1723,7 +1723,7 @@ class VerdaForgeOrchestrator:
                 reasoning=raw["reasoning"],
                 new_hyperparams=new_hp,
             )
-        raise LLMError("Invalid training directive from Kimi.")
+        raise LLMError("Invalid training directive from the supervising model.")
 
     async def process_worker_artifact_upload(
         self,

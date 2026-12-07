@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from momentum.api.deps import get_orchestrator, get_store, get_verda_cloud
 from momentum.clients.creem import CreemError
 from momentum.clients.verda_cloud import VerdaCloudClient, VerdaCloudError
-from momentum.pipeline.orchestrator import VerdaForgeOrchestrator
+from momentum.pipeline.orchestrator import MomentumOrchestrator
 from momentum.schemas import ChatCompletionRequest, DeployRequest, VerdaDeployment
 from momentum.storage import HostingAccessError, RunStore
 
@@ -21,7 +21,7 @@ async def deploy_run_on_verda(
     run_id: str,
     payload: DeployRequest,
     request: Request,
-    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+    orchestrator: MomentumOrchestrator = Depends(get_orchestrator),
 ) -> VerdaDeployment:
     """Managed one-click LIVE deploy to Verda Serverless Containers (vLLM + SFS weights) -> Endpoint + API Key."""
     proto = request.headers.get("x-forwarded-proto") or request.url.scheme
@@ -121,7 +121,7 @@ async def deployed_chat_completions(
     payload: ChatCompletionRequest,
     authorization: str | None = Header(default=None),
     store: RunStore = Depends(get_store),
-    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+    orchestrator: MomentumOrchestrator = Depends(get_orchestrator),
 ) -> dict[str, Any]:
     """OpenAI-compatible managed gateway: validates scoped customer API key and forwards to LIVE Verda vLLM container."""
     dep = await store.get_deployment(deployment_id)

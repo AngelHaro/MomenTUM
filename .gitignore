@@ -228,7 +228,7 @@ data/*.db
 *.sqlite3
 
 
-# VerdaForge runtime runs & SQLite DB
+# MomenTUM runtime runs & SQLite DB
 data/
 
 docs/sphinx/_build/

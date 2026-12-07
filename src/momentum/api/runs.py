@@ -23,7 +23,7 @@ from starlette.concurrency import run_in_threadpool
 
 from momentum.api.deps import get_orchestrator, get_store
 from momentum.pipeline.mac_export import export_state
-from momentum.pipeline.orchestrator import VerdaForgeOrchestrator
+from momentum.pipeline.orchestrator import MomentumOrchestrator
 from momentum.schemas import (
     EarlyStopDirective,
     FineTuneRun,
@@ -64,7 +64,7 @@ async def start_paid_training_run(
     session_id: str,
     request: Request,
     retry_failed_run: str | None = None,
-    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+    orchestrator: MomentumOrchestrator = Depends(get_orchestrator),
 ) -> FineTuneRun:
     """Kick off strict real-data curation + live Verda GPU training after CREEM payment is confirmed."""
     try:
@@ -84,7 +84,7 @@ async def start_paid_training_run(
 @router.get("/api/v1/runs/{run_id}/stream")
 async def stream_run_progress(
     run_id: str,
-    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+    orchestrator: MomentumOrchestrator = Depends(get_orchestrator),
 ) -> StreamingResponse:
     """Live SSE stream of Data Curation & Verda GPU progress bars, ETAs, telemetry, and Kimi early-stop decisions."""
 
@@ -121,7 +121,7 @@ async def list_runs(
 async def get_run(
     run_id: str,
     request: Request,
-    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+    orchestrator: MomentumOrchestrator = Depends(get_orchestrator),
     store: RunStore = Depends(get_store),
 ) -> FineTuneRun:
     run = await store.get_run(run_id)
@@ -139,7 +139,7 @@ async def mac_export_status(
     run_id: str,
     request: Request,
     store: RunStore = Depends(get_store),
-    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+    orchestrator: MomentumOrchestrator = Depends(get_orchestrator),
 ) -> MacExport:
     run = await store.get_run(run_id)
     if not run:
@@ -159,7 +159,7 @@ async def download_mac_export(
     run_id: str,
     request: Request,
     store: RunStore = Depends(get_store),
-    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+    orchestrator: MomentumOrchestrator = Depends(get_orchestrator),
 ) -> FileResponse:
     run = await store.get_run(run_id)
     if not run:
@@ -196,7 +196,7 @@ async def worker_download_dataset(
     split: str = Query(default="train"),
     authorization: str | None = Header(default=None),
     store: RunStore = Depends(get_store),
-    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+    orchestrator: MomentumOrchestrator = Depends(get_orchestrator),
 ) -> FileResponse:
     run = await store.get_run(run_id)
     if run is None:
@@ -214,7 +214,7 @@ async def worker_post_telemetry(
     run_id: str,
     payload: LiveTelemetryPayload,
     authorization: str | None = Header(default=None),
-    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+    orchestrator: MomentumOrchestrator = Depends(get_orchestrator),
 ) -> EarlyStopDirective:
     """Receive live loss/accuracy telemetry from the Verda GPU and return Kimi's early-stop directive."""
     try:
@@ -236,7 +236,7 @@ async def worker_upload_artifacts(
     completion: str | None = Form(None),
     store: RunStore = Depends(get_store),
     authorization: str | None = Header(default=None),
-    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+    orchestrator: MomentumOrchestrator = Depends(get_orchestrator),
 ) -> dict[str, Any]:
     """Receive the real LoRA adapter weights ZIP uploaded from the Verda GPU VM."""
     stored = await store.get_run(run_id)
@@ -266,7 +266,7 @@ async def worker_upload_artifacts(
 async def download_model_weights(
     run_id: str,
     store: RunStore = Depends(get_store),
-    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+    orchestrator: MomentumOrchestrator = Depends(get_orchestrator),
 ) -> FileResponse:
     run = await store.get_run(run_id)
     if run is None:
@@ -287,7 +287,7 @@ async def download_model_weights(
 async def download_curated_dataset(
     run_id: str,
     store: RunStore = Depends(get_store),
-    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+    orchestrator: MomentumOrchestrator = Depends(get_orchestrator),
 ) -> FileResponse:
     run = await store.get_run(run_id)
     if run is None:
@@ -312,7 +312,7 @@ async def poll_warm_worker_jobs(
     worker_id: str,
     payload: dict[str, Any],
     authorization: str | None = Header(default=None),
-    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+    orchestrator: MomentumOrchestrator = Depends(get_orchestrator),
 ) -> dict[str, Any]:
     """Authenticated long-lived Verda GPU daemon heartbeat & next-job dispatch."""
     try:
@@ -327,14 +327,14 @@ async def poll_warm_worker_jobs(
 
 @router.get("/api/v1/workers/warm")
 async def get_warm_worker_status(
-    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+    orchestrator: MomentumOrchestrator = Depends(get_orchestrator),
 ) -> dict[str, Any]:
     return {"warm_worker": orchestrator.get_warm_worker_info()}
 
 
 @router.delete("/api/v1/workers/warm")
 async def release_warm_worker(
-    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+    orchestrator: MomentumOrchestrator = Depends(get_orchestrator),
 ) -> dict[str, Any]:
     released = await orchestrator.release_warm_worker()
     return {"released": released}
