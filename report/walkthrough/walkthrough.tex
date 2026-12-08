@@ -1,0 +1,154 @@
+% MomenTUM — plain-language walkthrough of the code (Spanish). Build: cd report/walkthrough && latexmk walkthrough.tex
+% Numbers come from ../generated/values.tex (report/scripts/make_artifacts.py).
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{babel}
+\babelprovide[import,main]{spanish}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{siunitx}
+\sisetup{output-decimal-marker={,}}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc}
+\usepackage{enumitem}
+\setlist{itemsep=1pt,topsep=3pt}
+\usepackage[hidelinks]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+\crefname{figure}{figura}{figuras}\Crefname{figure}{Figura}{Figuras}
+\crefname{table}{tabla}{tablas}\Crefname{table}{Tabla}{Tablas}
+\crefname{equation}{ecuación}{ecuaciones}\Crefname{equation}{Ecuación}{Ecuaciones}
+\crefname{section}{sección}{secciones}\Crefname{section}{Sección}{Secciones}
+\setlength{\emergencystretch}{2em}
+\usepackage{tabularx}
+\addto\captionsspanish{\renewcommand{\tablename}{Tabla}}
+
+\graphicspath{{../generated/}}
+\input{../generated/values.tex}
+
+\newcommand{\idea}[1]{\par\smallskip\noindent\fcolorbox{black!25}{black!4}{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule}{\small #1}}\par\smallskip}
+
+\title{Cómo funciona el código de MomenTUM\\\large Recorrido por la arquitectura, en lenguaje llano}
+\author{Ángel Haro Solís\\\small Technical University of Munich}
+\date{Diciembre de 2026 \\ \small Código \texttt{\ValGitCommit}, \url{https://github.com/AngelHaro/MomenTUM}}
+
+\begin{document}
+\maketitle
+
+\section{Qué hace el programa}
+MomenTUM recibe la descripción de una tarea en lenguaje natural (``clasifica estos correos de soporte'') y, si el cliente quiere, un fichero con ejemplos; propone cómo entrenar un modelo pequeño para esa tarea, cobra, prepara los datos, entrena el modelo en una máquina con GPU (o en el propio portátil) vigilado por un agente, y entrega un ZIP con los pesos. Todo es una sola aplicación en Python (\texttt{src/momentum/}) que sirve a la vez la web y la API, más un \emph{worker}: un proceso aparte que entrena.
+
+\idea{\textbf{API}: el conjunto de direcciones (\emph{endpoints}) a las que la web, el worker o un programa externo envían peticiones HTTP, por ejemplo \texttt{POST /api/v1/sessions} para crear una sesión. La web es solo una cara amable de esa API.}
+
+\section{Las piezas y cómo se conectan}
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    box/.style={draw, rounded corners=2pt, align=center, font=\small, minimum height=9mm, minimum width=23mm, inner sep=3pt},
+    ext/.style={box, dashed},
+    arr/.style={-{Stealth[length=2mm]}, semithick},
+    lab/.style={font=\scriptsize, fill=white, inner sep=1pt}]
+  \node[box] (web) at (0,0) {Web\\\scriptsize navegador};
+  \node[box] (api) at (4.2,0) {API (FastAPI)\\\scriptsize \texttt{api/}};
+  \node[ext] (pay) at (8.6,0) {Cobro\\\scriptsize Creem o local};
+  \node[box] (orch) at (4.2,-2) {Orquestador\\\scriptsize dirige cada run};
+  \node[box] (db) at (0,-2) {SQLite y\\\scriptsize carpetas de runs};
+  \node[box] (plan) at (0.6,-4) {Planificador\\\scriptsize agente LLM};
+  \node[box] (cur) at (4.2,-4) {Curador\\\scriptsize prepara datos};
+  \node[box] (queue) at (8.0,-4) {Cola de trabajos};
+  \node[box] (worker) at (8.0,-6) {Worker\\\scriptsize VM Verda o local};
+  \node[box] (script) at (4.2,-6) {\texttt{train\_slm.py}\\\scriptsize entrena LoRA};
+  \draw[arr] (web) -- node[lab, above=1pt] {HTTP} (api);
+  \draw[arr] (api) -- (pay);
+  \draw[arr] (api) -- (orch);
+  \draw[arr] (orch) -- (db);
+  \draw[arr] (orch) -- (plan);
+  \draw[arr] (orch) -- (cur);
+  \draw[arr] (orch) -- (queue);
+  \draw[arr] (worker) -- node[lab, right] {pregunta} (queue);
+  \draw[arr] (worker) -- node[lab, below] {ejecuta} (script);
+  \node[font=\scriptsize, anchor=west] at (2.45,-5.3) {telemetría, ZIP};
+  \draw[arr] (script.west) -| (2.4,-2.25) -- ($(orch.south west)+(0,0.2)$);
+\end{tikzpicture}
+\caption{Piezas de MomenTUM. Las cajas discontinuas son servicios externos. El worker solo hace llamadas salientes: pregunta a la API si hay trabajo, y el script le envía la telemetría y el ZIP, que el orquestador guarda.}
+\label{fig:arch}
+\end{figure}
+
+\subsection*{Web}
+Páginas HTML y JavaScript en \texttt{frontend/site/}, que \texttt{scripts/build\_site.py} une en un único fichero que la aplicación sirve en \texttt{http://127.0.0.1:8000}. Guía al cliente por seis pasos (descripción, ejemplos, plan, pago, entrenamiento, entrega) y pinta en directo la barra de progreso y las curvas de \emph{loss}, que recibe por un canal que el servidor mantiene abierto (\emph{server-sent events}).
+
+\subsection*{API}
+\texttt{src/momentum/api/}: \texttt{sessions.py} para la planificación y el pago, \texttt{runs.py} para seguir un entrenamiento, descargar el ZIP y hablar con el worker, \texttt{billing.py} para los avisos de pago de Creem (\emph{webhooks}: llamadas que Creem hace a nuestra API cuando se completa un pago) y \texttt{agents.py} para que otros programas compren modelos sin pasar por la web. Cada endpoint comprueba la petición y delega en el orquestador o el planificador.
+
+\subsection*{Planificador}
+\texttt{KimiPlannerAgent} (\texttt{pipeline/planner\_agent.py:287}). Envía la descripción a un LLM (Kimi en el evento, Qwen local en el portátil, a través de \texttt{clients/llm.py:80}) y le exige un JSON con la especificación de la tarea y tres ejemplos de entrada y salida (\texttt{start\_session}, línea 323). Cuando el cliente los confirma, propone tres planes con modelo, tamaño de datos e hiperparámetros (\texttt{\_build\_three\_options}, línea 165). Si al JSON le falta un campo, se rechaza: no se rellena con valores por defecto.
+
+\subsection*{Cobro}
+\texttt{pipeline/pricing.py:80} calcula el precio fijo de cada plan y \texttt{clients/creem.py} abre la página de pago de Creem. En modo local un botón confirma el pago sin cobrar nada. El entrenamiento solo empieza con el pago confirmado.
+
+\subsection*{Orquestador}
+\texttt{MomentumOrchestrator} (\texttt{pipeline/orchestrator.py:108}), el director de orquesta. Tras el pago lanza el run como una \emph{tarea asíncrona}, un trabajo que sigue en segundo plano mientras la API atiende otras peticiones (\texttt{\_execute\_live\_run\_pipeline}, línea 963): curación, conseguir un worker, encolar cada intento, recibir la telemetría, decidir un reentrenamiento y cerrar el run.
+
+\subsection*{Curador}
+\texttt{DataCurator.curate\_strict\_real} (\texttt{pipeline/curator.py:418}). Junta las filas del cliente, de datasets públicos de Hugging Face y de páginas web encontradas con Keenable; solo acepta filas con el formato exacto de los ejemplos confirmados, quita duplicados, exige una cita de la página para cada fila sacada de la web y separa entrenamiento y validación. Si con las filas del cliente basta, no busca en la web.
+
+\subsection*{Worker y cola de trabajos}
+El worker (\texttt{pipeline/worker\_daemon.py:139}) es un bucle: cada uno a tres segundos pregunta a la API si hay trabajo (\texttt{handle\_worker\_poll}, \texttt{orchestrator.py:233}); si lo hay, recibe el script de entrenamiento y la dirección de los datos, lo ejecuta y vuelve a preguntar. En la nube corre en una máquina virtual de Verda con una A100; en local, el orquestador lo arranca como un proceso más del portátil (\texttt{\_acquire\_local\_worker}, línea 1444). Es el mismo fichero en los dos casos.
+
+\subsection*{Script de entrenamiento}
+\texttt{generate\_live\_training\_script} (\texttt{pipeline/trainer.py:18}) escribe, para cada intento, un programa Python completo con el modelo, los hiperparámetros y los datos del plan. Usa las librerías TRL y PEFT para entrenar un adaptador LoRA; cada dos pasos envía la \emph{loss} a la API y obedece la respuesta (\texttt{MomentumLiveCallback}, línea 168). Al final sube el adaptador en un ZIP.
+
+\subsection*{Supervisor}
+\texttt{\_process\_worker\_telemetry} (\texttt{orchestrator.py:1532}) recibe cada informe, suma el coste y, a partir de una fracción de los pasos planificados, pregunta a un LLM (\texttt{\_consult\_kimi\_supervisor}, línea 1698) si seguir, parar o reentrenar con otros hiperparámetros. La respuesta vuelve al script dentro de la misma llamada.
+
+\subsection*{Empaquetado y almacenamiento}
+\texttt{ArtifactPackager.save\_uploaded\_weights} (\texttt{trainer.py:701}) comprueba que el ZIP subido sea de verdad un adaptador LoRA y le añade los datos, el script y una ficha con instrucciones de uso (\texttt{pipeline/model\_card.py}). El estado vive en SQLite (\texttt{storage.py:26}): sesiones, runs y cobros, guardados como JSON; los datos y el ZIP final, en \texttt{data/runs/<run>/}.
+
+\subsection*{Modos}
+Tres ajustes de \texttt{config.py} eligen cada dependencia por separado: qué LLM planifica (\texttt{LLM\_PROVIDER}), cómo se cobra (\texttt{CHECKOUT\_PROVIDER}) y dónde se entrena (\texttt{COMPUTE\_PROVIDER}). En el evento eran Kimi, Creem y Verda; en el portátil, Qwen con Ollama, cobro simulado y un proceso local.
+
+\section{Un caso real, paso a paso}
+La versión v3 del informe, en el portátil:
+\begin{enumerate}
+  \item El cliente escribe ``clasifica correos de soporte en categoría y prioridad'' y sube \ValLapRows{} ejemplos. La web llama a \texttt{POST /api/v1/sessions}.
+  \item El planificador (Qwen2.5-7B) devuelve la especificación y tres ejemplos en el formato del fichero; el cliente los confirma y el agente propone tres planes.
+  \item El cliente pulsa el pago local; la sesión queda pagada y el orquestador lanza el run.
+  \item El curador acepta las \ValLapRows{} filas sin buscar en la web y las separa en \ValLapTrain{} de entrenamiento y \ValLapVal{} de validación.
+  \item El orquestador arranca el worker local y encola el intento 1 con su script.
+  \item El script entrena SmolLM2-135M con LoRA durante \ValRunThreeSteps{} pasos; la \emph{loss} baja de \num{\ValRunThreeFirstLoss} a \num{\ValRunThreeTrainLoss} y la web dibuja la curva en directo.
+  \item Al no alcanzar el objetivo de acierto, el orquestador lanza el segundo y último intento, y cierra el run con su ZIP de \ValLapZipMB~MB.
+  \item Sobre \ValTestRows{} correos nuevos, el modelo responde en JSON válido el \ValEvThreeValid\,\% de las veces, acierta la categoría en el \ValEvThreeCat\,\% y tarda \num{\ValEvThreeLatency}~s por respuesta.
+\end{enumerate}
+
+\section{Decisiones que importan}
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}p{0.33\linewidth}X@{}}
+\toprule
+Decisión & Por qué \\
+\midrule
+Rechazar cualquier respuesta incompleta de un LLM o proveedor & Se cobra antes de entrenar: no se puede entrenar con un plan que nadie aprobó ni con datos inventados. \\
+El worker pregunta; nunca recibe conexiones & Una GPU en cualquier sitio, o el propio portátil, sirve sin abrir puertos; por eso el mismo worker vale en local y en la nube. \\
+Un script nuevo por intento & Cada intento lleva sus hiperparámetros escritos; el ZIP incluye el script exacto para reproducirlo. \\
+Entregar un adaptador LoRA, no un modelo entero & Pesa decenas de MB en vez de gigas y el modelo base es público. \\
+SQLite con JSON & Una sola máquina, sin servidor de base de datos que mantener; suficiente para el volumen de un hackathon. \\
+Modo local completo & El producto funciona sin cuentas de patrocinadores, para cualquiera que clone el repositorio. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Preguntas que te pueden hacer}
+\begin{description}[leftmargin=0pt, itemsep=3pt]
+  \item[¿Por qué no usar directamente un LLM grande?] Porque se paga por cada llamada y los datos salen de la empresa; el modelo especializado corre en su máquina y responde en menos de un segundo.
+  \item[¿Qué pasa si el LLM planificador se equivoca?] Su respuesta se valida campo a campo; si no cumple el contrato, el paso se detiene con un error en lugar de seguir.
+  \item[¿Cómo escala a muchos clientes?] Cada run es una tarea independiente y cada worker atiende un trabajo; más clientes significa más workers. SQLite sería lo primero que cambiar por una base de datos de servidor.
+  \item[¿Qué recibe exactamente el cliente?] Un ZIP con el adaptador, los datos, el script y una ficha que explica cómo usarlo en Python, en Ollama o detrás de una API.
+  \item[¿Cómo sabéis que funciona?] Por una venta real en el evento, \ValTestsTotal{} tests automáticos, un entrenamiento real en integración continua y la evaluación sobre \ValTestRows{} correos del informe.
+\end{description}
+
+\end{document}
