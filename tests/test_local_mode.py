@@ -346,6 +346,6 @@ async def test_supervisor_cannot_order_a_retrain_before_half_the_steps(
             url = f"/api/v1/runs/{run_id}/worker/telemetry"
             early = (await client.post(url, headers=auth, json=point(10))).json()
             assert early["action"] == "continue"
-            assert "deferred" in early["reasoning"]
+            assert "not consulted" in early["reasoning"]
             half = (await client.post(url, headers=auth, json=point(20))).json()
             assert half["action"] == "stop_early_retrain"

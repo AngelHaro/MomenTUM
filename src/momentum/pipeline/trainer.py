@@ -86,8 +86,13 @@ HEADERS = {{"Authorization": f"Bearer {{WORKER_TOKEN}}", "Content-Type": "applic
 START_TS = time.monotonic()
 
 
+# The backend answers each point with the supervisor's directive; a local model on a busy CPU
+# can take minutes, so local mode raises this wait.
+TELEMETRY_TIMEOUT = float(os.environ.get("MOMENTUM_TELEMETRY_TIMEOUT", "25"))
+
+
 def post_telemetry(payload: dict) -> dict:
-    with httpx.Client(timeout=25.0) as client:
+    with httpx.Client(timeout=TELEMETRY_TIMEOUT) as client:
         resp = client.post(
             f"{{CALLBACK_BASE_URL}}/api/v1/runs/{{RUN_ID}}/worker/telemetry",
             headers=HEADERS, json=payload,
@@ -188,7 +193,7 @@ class MomentumLiveCallback(TrainerCallback):
         if eval_loss is not None and "model" in kwargs:
             eval_acc, fmt_comp = evaluate_val_accuracy(kwargs["model"], self.tokenizer, VAL_FILE)
 
-        directive = post_telemetry(
+        report = (
             {{
                 **batch_metrics(self.trainer),
                 "step": step,
@@ -207,6 +212,13 @@ class MomentumLiveCallback(TrainerCallback):
                 "message": f"Step {{step}}/{{total_steps}} · train_loss={{self.last_train_loss:.3f}}",
             }}
         )
+        try:
+            directive = post_telemetry(report)
+        except httpx.HTTPError as exc:
+            # A lost progress report must not end the run: the next one carries the directive
+            # again, and the backend fails attempts whose heartbeat goes stale.
+            print(f"Telemetry not delivered at step {{step}}: {{exc!r}}", flush=True)
+            return control
         action = directive["action"]
         if action not in {{"continue", "stop_early_success", "stop_early_retrain", "stop_budget_cap"}}:
             raise ValueError("Invalid training directive")

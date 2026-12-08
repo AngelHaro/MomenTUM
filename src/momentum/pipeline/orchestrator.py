@@ -1477,6 +1477,7 @@ class MomentumOrchestrator:
                 "MOMENTUM_JOB_ROOT": str(job_root),
                 "MOMENTUM_BASE_MODEL": self._settings.local_base_model,
                 "MOMENTUM_MAX_STEPS": str(self._settings.local_max_steps),
+                "MOMENTUM_TELEMETRY_TIMEOUT": "300",
             }
             if self._settings.hf_token:
                 env["HF_TOKEN"] = self._settings.hf_token
@@ -1637,20 +1638,27 @@ class MomentumOrchestrator:
             and telemetry.eval_loss is not None
             and telemetry.eval_accuracy is not None
         ):
-            directive = await self._consult_kimi_supervisor(
-                run=run,
-                telemetry=telemetry,
-                verda_cap=verda_cap,
-            )
             # Early evaluation points of a short run are expected to be poor; a retrain ordered
-            # there throws away the attempt before it could learn. Success and the budget cap
-            # still apply at any step.
+            # there throws away the attempt before it could learn. Before that share of the
+            # steps only reaching the target stops the run, which needs no model call.
             min_step = self._settings.supervisor_min_progress * telemetry.total_steps
-            if directive.action == "stop_early_retrain" and telemetry.step < min_step:
+            target = run.task_spec.target_accuracy
+            if telemetry.step >= min_step:
+                directive = await self._consult_kimi_supervisor(
+                    run=run,
+                    telemetry=telemetry,
+                    verda_cap=verda_cap,
+                )
+            elif telemetry.eval_accuracy >= target:
+                directive = EarlyStopDirective(
+                    action="stop_early_success",
+                    reasoning=f"Validation accuracy {telemetry.eval_accuracy:.0%} reached the target {target:.0%}.",
+                )
+            else:
                 directive = EarlyStopDirective(
                     action="continue",
                     reasoning=(
-                        f"Retrain deferred: step {telemetry.step} of {telemetry.total_steps} is "
+                        f"Supervisor not consulted: step {telemetry.step} of {telemetry.total_steps} is "
                         f"before {self._settings.supervisor_min_progress:.0%} of the planned steps."
                     ),
                 )
