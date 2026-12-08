@@ -21,5 +21,6 @@ Every command runs from the repository root with the project environment active 
 | Record the local run the report quotes (needs `train`) | `python report/scripts/record_local_run.py` |
 | Report numbers, tables and figures (needs `report`) | `python report/scripts/make_artifacts.py` |
 | Report PDF (in `report/build/`) | `cd report && latexmk main.tex` |
+| Technical primer of the report, in Spanish (in `report/primer/build/`) | `cd report/primer && latexmk primer.tex` |
 
 Definition of done: tests, lint, format check and the docs build pass; the integration test passes after changes to training, the worker or local mode.

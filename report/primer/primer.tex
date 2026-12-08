@@ -1,0 +1,170 @@
+% MomenTUM — technical primer for the report (Spanish). Build: cd report/primer && latexmk primer.tex
+% Numbers come from ../generated/values.tex (report/scripts/make_artifacts.py); run that first.
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{babel}
+\babelprovide[import,main]{spanish}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{siunitx}
+\sisetup{output-decimal-marker={,}}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc}
+\usepackage{enumitem}
+\setlist{itemsep=1pt,topsep=3pt}
+\usepackage[hidelinks]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+\crefname{figure}{figura}{figuras}\Crefname{figure}{Figura}{Figuras}
+\crefname{table}{tabla}{tablas}\Crefname{table}{Tabla}{Tablas}
+\crefname{equation}{ecuación}{ecuaciones}\Crefname{equation}{Ecuación}{Ecuaciones}
+\crefname{section}{sección}{secciones}\Crefname{section}{Sección}{Secciones}
+\setlength{\emergencystretch}{2em}
+\addto\captionsspanish{\renewcommand{\tablename}{Tabla}}
+
+\graphicspath{{../generated/}}
+\input{../generated/values.tex}
+
+\newcommand{\idea}[1]{\par\smallskip\noindent\fcolorbox{black!25}{black!4}{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule}{\small #1}}\par\smallskip}
+
+\title{Guía técnica del informe de MomenTUM\\\large Modelos de lenguaje, fine-tuning, LoRA y métricas, desde cero}
+\author{Ángel Haro Solís\\\small Technical University of Munich}
+\date{Diciembre de 2026 \\ \small Complemento de \textit{MomenTUM: Task-Specific Small Language Models as a Product}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Esta guía explica, para un lector con formación de ingeniería pero sin experiencia en aprendizaje automático, los conceptos técnicos que usa el informe de MomenTUM: qué es un modelo de lenguaje, qué significa entrenarlo, qué miden la \emph{loss} de entrenamiento y la de validación, en qué consiste el fine-tuning, cómo LoRA y QLoRA lo abaratan, y cómo se interpretan las métricas de la evaluación. Cada sección remite a la ecuación o tabla del informe a la que corresponde, y los números citados son los del propio informe.
+\end{abstract}
+
+\section{Qué es un modelo de lenguaje}\label{sec:llm}
+Un modelo de lenguaje grande (LLM) es una función con muchos \emph{parámetros}, también llamados \emph{pesos}: números organizados en matrices que transforman vectores capa tras capa. SmolLM2-135M tiene 135 millones; Qwen2.5-7B, unos 7\,600 millones, 56 veces más.
+
+El modelo hace una sola cosa: \textbf{predecir el siguiente fragmento de texto}. El texto se divide en \emph{tokens}, trozos de palabra de un vocabulario $V$ de decenas de miles de entradas. Dada una secuencia de tokens, el modelo devuelve una distribución de probabilidad sobre todo el vocabulario para el token siguiente. Para generar una respuesta se elige un token, se añade a la secuencia y se repite; la evaluación del informe elige siempre el más probable (\emph{greedy decoding}).
+
+\idea{Un LLM no ``sabe'' respuestas: asigna probabilidades al siguiente token. Todo lo demás (conversar, clasificar, devolver JSON) es encadenar esa predicción.}
+
+\section{Qué es entrenar: la función de pérdida}\label{sec:loss}
+Entrenar es ajustar los pesos para que el modelo asigne probabilidad alta al token correcto en los ejemplos de entrenamiento. Es un problema de optimización, y la función objetivo es la \emph{loss}. El informe usa la entropía cruzada (su ecuación de la \emph{loss}):
+\begin{equation}
+  \mathcal{L} = -\frac{1}{T}\sum_{t=1}^{T} \log p_\theta\bigl(y_t \mid y_{<t}\bigr),
+  \label{eq:ce}
+\end{equation}
+donde $y_t$ es el token correcto en la posición $t$, $y_{<t}$ los anteriores, $\theta$ los pesos y $T$ el número de tokens. Cada término es la ``sorpresa'' del modelo ante el token correcto:
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+Probabilidad dada al token correcto & 100\,\% & 50\,\% & 6\,\% \\
+Contribución $-\log p$ & 0 & 0,69 & 2,8 \\
+\bottomrule
+\end{tabular}
+\end{center}
+Una regla útil: $e^{-\mathcal{L}}$ es aproximadamente la probabilidad media asignada al token correcto. En la versión v3 la \emph{loss} de entrenamiento pasa de \num{\ValRunThreeFirstLoss} en el primer registro a \num{\ValRunThreeTrainLoss} al final: de un 7\,\% a más de un 50\,\% de probabilidad media para el token correcto.
+
+Un modelo que no sabe nada reparte la probabilidad por igual entre los $|V|$ tokens; su \emph{loss} es $\ln|V|$. El informe la usa como referencia en la ejecución con un modelo aleatorio.
+
+\section{Cómo se minimiza: descenso de gradiente}\label{sec:gd}
+Como en cualquier optimización numérica, se itera:
+\begin{enumerate}
+  \item Se pasa un \emph{lote} (\emph{batch}) de ejemplos por el modelo y se calcula $\mathcal{L}$.
+  \item Se calcula el gradiente $\nabla_\theta \mathcal{L}$ con \emph{backpropagation}, que es la regla de la cadena aplicada a toda la red.
+  \item Se actualizan los pesos: $\theta \leftarrow \theta - \eta\,\nabla_\theta \mathcal{L}$, con $\eta$ la tasa de aprendizaje (\emph{learning rate}).
+\end{enumerate}
+Cada iteración es un \emph{paso de optimización}; los ``40 pasos'' del informe son 40 iteraciones. Con \ValLapTrain{} filas y un lote efectivo de 16 (4 ejemplos por 4 pasos de acumulación), tres pasos recorren todos los datos una vez (una \emph{época}), y 40 pasos son unas 13 épocas. La tasa de aprendizaje, $\eta = 2\times10^{-4}$, empieza pequeña (\emph{warmup}), sube y decae suavemente hasta casi cero (\emph{cosine schedule}).
+
+\section{Entrenamiento, validación y test}\label{sec:split}
+Los datos se dividen (ecuación de \emph{split} del informe): \ValLapTrain{} filas para entrenar y \ValLapVal{} para validar, que el modelo nunca usa para aprender.
+\begin{itemize}
+  \item \textbf{Loss de entrenamiento}: \cref{eq:ce} sobre los datos con los que aprende.
+  \item \textbf{Loss de validación}: la misma medida sobre datos que no ha visto; indica si \emph{generaliza}.
+  \item \textbf{Test}: un tercer conjunto, los \ValTestRows{} mensajes de la evaluación final, que no interviene en ninguna decisión durante el entrenamiento.
+\end{itemize}
+Si la \emph{loss} de entrenamiento baja y la de validación sube, el modelo memoriza en lugar de aprender (\emph{overfitting}). En v3 bajan juntas (\num{\ValRunThreeTrainLoss} y \num{\ValRunThreeEvalLoss}, \cref{fig:loss}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.72\linewidth]{fig_laptop_loss}
+\caption{Loss de entrenamiento y de validación de las tres versiones (figura del informe). Más pasos, menor \emph{loss}; las dos curvas de cada versión van juntas.}
+\label{fig:loss}
+\end{figure}
+
+\section{Fine-tuning}\label{sec:ft}
+Entrenar un modelo desde cero cuesta millones. El \emph{fine-tuning} parte de un modelo ya entrenado, que ya domina el idioma, y lo ajusta con pocos ejemplos para especializarlo en una tarea: aquí, leer un correo y devolver \texttt{\{"category": \dots, "priority": \dots\}}. Por eso el modelo base, sin ajustar, devuelve JSON válido solo en el \ValEvBaseValid\,\% de los mensajes, porque contesta como un asistente de chat, mientras que el ajustado durante 40 pasos lo hace en el \ValEvThreeValid\,\%.
+
+\section{LoRA: ajustar sin tocar los pesos originales}\label{sec:lora}
+Ajustar todos los pesos exige guardar gradientes y estado del optimizador para cada uno, varias veces la memoria del modelo. LoRA (\emph{Low-Rank Adaptation}) congela cada matriz original $W_0 \in \mathbb{R}^{d\times k}$ y le suma una corrección de rango bajo (ecuación de LoRA del informe):
+\begin{equation}
+  h = W_0\,x + \frac{\alpha}{r}\,B A\,x, \qquad B \in \mathbb{R}^{d\times r},\quad A \in \mathbb{R}^{r\times k},\quad r \ll \min(d,k).
+  \label{eq:lora}
+\end{equation}
+Solo se entrenan $A$ y $B$ (\cref{fig:lora}). Para una matriz de $576\times576$, el tamaño de las proyecciones de atención $W_q$ y $W_o$ de SmolLM2-135M, $W_0$ tiene \num{331776} números y, con $r = 16$, $A$ y $B$ juntas tienen $2\cdot576\cdot16 = \num{18432}$, unas 18 veces menos.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    mat/.style={draw, thick, minimum width=16mm, minimum height=16mm, align=center, font=\small},
+    thin/.style={draw, thick, fill=blue!8, align=center, font=\small},
+    arr/.style={-{Stealth[length=2mm]}, semithick}]
+  \node[font=\small] (x) at (0,0) {$x$};
+  \node[mat, fill=black!6] (W) at (2.4,0.9) {$W_0$\\\scriptsize congelada};
+  \node[thin, minimum width=4mm, minimum height=16mm] (A) at (1.9,-1.1) {};
+  \node[font=\small] at (1.9,-2.15) {$A$};
+  \node[thin, minimum width=16mm, minimum height=4mm] (B) at (3.3,-1.1) {};
+  \node[font=\small] at (3.3,-1.55) {$B$};
+  \node[draw, circle, inner sep=1pt, font=\small] (sum) at (5.2,0) {$+$};
+  \node[font=\small] (h) at (6.4,0) {$h$};
+  \draw[arr] (x) |- (W.west);
+  \draw[arr] (x) |- (A.west);
+  \draw[arr] (A) -- (B);
+  \draw[arr] (W.east) -| (sum);
+  \draw[arr] (B.east) -| node[pos=0.75, right, font=\scriptsize] {$\times\,\alpha/r$} (sum);
+  \draw[arr] (sum) -- (h);
+  \node[font=\scriptsize, text=blue!60!black, align=left] at (4.9,-2.0) {entrenadas: $r(d+k)$ números};
+\end{tikzpicture}
+\caption{LoRA. La entrada pasa por la matriz original congelada y, en paralelo, por dos matrices estrechas que se entrenan; sus salidas se suman.}
+\label{fig:lora}
+\end{figure}
+
+La hipótesis es que el cambio que necesita el modelo para especializarse se describe con pocas direcciones, igual que una descomposición en valores singulares truncada o los primeros modos de vibración de una estructura capturan casi todo su comportamiento.
+\begin{itemize}
+  \item $r$, el rango: la capacidad de la corrección (16 o 32 en el informe).
+  \item $\alpha$: un factor de escala; los planes usan $\alpha = 2r$.
+  \item \emph{Dropout} de $0{,}05$: durante el entrenamiento se anula al azar un 5\,\% de las entradas del adaptador, para que no memorice.
+\end{itemize}
+Lo que entrega MomenTUM son solo las matrices $A$ y $B$ de cada capa, el \emph{adaptador} de unos \ValLapZipMB~MB comprimido con el resto del archivo. Para usarlo hace falta también el modelo base, que aporta $W_0$.
+
+\section{QLoRA: el modelo base en 4 bits}\label{sec:qlora}
+Aunque $W_0$ esté congelada, hay que tenerla en la memoria de la GPU: un modelo de 7B en 16 bits ocupa unos 15~GB. QLoRA guarda $W_0$ en 4 bits, con un formato (\emph{NormalFloat}) cuyos niveles están repartidos según la distribución típica de los pesos, y la descomprime a 16 bits solo para cada operación. Ocupa cuatro veces menos y permite entrenar un 7B en una A100 de 40~GB. En el portátil, sin GPU, el adaptador se entrena sobre pesos en precisión completa.
+
+\section{Métricas de la evaluación}\label{sec:metrics}
+\begin{itemize}
+  \item \textbf{JSON válido}: la respuesta se interpreta como un objeto JSON con las dos claves.
+  \item \textbf{Acierto por campo}: porcentaje de categorías correctas y, por separado, de prioridades.
+  \item \textbf{Ambos} (ecuación de \emph{accuracy} del informe): acierto solo si coinciden la categoría y la prioridad a la vez; es la métrica más exigente.
+  \item \textbf{Intervalo de Wilson al 95\,\%}: con $n = \ValTestRows$ mensajes, un porcentaje medido tiene una incertidumbre grande. Para $k$ aciertos, con $\hat p = k/n$ y $z = 1{,}96$,
+  \begin{equation}
+    \frac{\hat p + \frac{z^2}{2n} \pm z\sqrt{\frac{\hat p(1-\hat p)}{n} + \frac{z^2}{4n^2}}}{1 + \frac{z^2}{n}},
+  \end{equation}
+  un intervalo que se comporta bien con pocos datos y con porcentajes cerca de 0 o 100. Que v2 (\ValEvTwoExact\,\%) y v3 (\ValEvThreeExact\,\%) tengan intervalos casi superpuestos significa que no se distinguen.
+  \item \textbf{Latencia}: segundos por respuesta; v3 tarda \num{\ValEvThreeLatency}~s, \num{\ValEvSpeedup} veces menos que Qwen2.5-7B.
+\end{itemize}
+
+\idea{\textbf{Por qué la loss baja mucho y el acierto menos.} \Cref{eq:ce} promedia sobre todos los tokens: el prompt del sistema, el correo y la respuesta. La respuesta son unos 12 tokens de unos 60, así que buena parte de la mejora viene de predecir texto que el modelo ya tiene delante. Restringir la \emph{loss} a los tokens de la respuesta, una de las mejoras propuestas en el informe, concentra el entrenamiento en la etiqueta.}
+
+\section{Las demás ecuaciones del informe}\label{sec:others}
+\begin{itemize}
+  \item \textbf{Split}: cuántas filas van a validación según el total; con menos de 8 filas no se entrena.
+  \item \textbf{Presupuesto} $\beta$: el gasto máximo de GPU de un run, el menor entre el techo del plan y el presupuesto del cliente, menos lo ya gastado; al alcanzar el 90\,\% el run se detiene. En local el cómputo no cuesta nada.
+  \item \textbf{Supervisor}: en cada punto de evaluación el script envía la \emph{loss} y la precisión al backend, y un LLM responde \emph{continuar}, \emph{parar} (objetivo alcanzado) o \emph{reentrenar} con otros hiperparámetros. Antes de una fracción de los pasos planificados no se le consulta.
+\end{itemize}
+
+\section{Resumen}
+Se parte de un modelo pequeño que ya domina el idioma, se congelan sus pesos y se le añaden matrices de rango bajo (LoRA); estas se ajustan por descenso de gradiente para minimizar la entropía cruzada sobre los ejemplos del cliente, se vigila con la \emph{loss} de validación que no memorice, y al final se mide sobre ejemplos nuevos si hace bien la tarea: formato, acierto por campo, incertidumbre y velocidad.
+
+\end{document}

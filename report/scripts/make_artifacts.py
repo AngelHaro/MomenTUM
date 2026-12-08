@@ -341,6 +341,7 @@ def build_laptop_runs() -> None:
         key = WORD[label]
         values[f"Run{key}Steps"] = str(steps)
         values[f"Run{key}TrainLoss"] = f"{train_loss:.2f}"
+        values[f"Run{key}FirstLoss"] = f"{log['train_logs'][0]['loss']:.2f}"
         values[f"Run{key}EvalLoss"] = f"{eval_loss:.2f}"
         start = "10" if run["supervisor_min_progress"] is None else f"{run['supervisor_min_progress'] * 40:.0f}"
         rows.append(
