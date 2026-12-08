@@ -239,4 +239,4 @@ report/build/
 !report/data/
 
 # Models downloaded from the site
-*-weights.zip
+*weights*.zip
