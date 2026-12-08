@@ -228,6 +228,7 @@ async def test_local_checkout_and_worker_complete_a_run(tmp_path: Path, monkeypa
                     zf.read(n).decode() for n in zf.namelist() if n.endswith("MODEL_CARD.md")
                 )
             assert "Base model: HuggingFaceTB/SmolLM2-135M-Instruct" in card
+            assert "## How to use it" in card and "PeftModel.from_pretrained" in card
 
             assert (await client.delete("/api/v1/workers/warm")).json()["released"] is True
 

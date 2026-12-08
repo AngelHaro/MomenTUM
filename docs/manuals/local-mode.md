@@ -80,7 +80,7 @@ With the default model and 40 steps a laptop CPU finishes an attempt in a few mi
 
 ## Use the delivered model
 
-The ZIP contains `adapter/` (LoRA weights, tokenizer, `base_revision.json`), `train_slm.py`, `dataset/` and `MODEL_CARD.md`.
+The ZIP contains `adapter/` (LoRA weights, tokenizer, `base_revision.json`), `train_slm.py`, `dataset/` and `MODEL_CARD.md`, which also explains how to run the model in Python, as a local GGUF model or behind vLLM.
 
 ```python
 from peft import PeftModel

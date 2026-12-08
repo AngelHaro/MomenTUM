@@ -1,0 +1,12 @@
+\section{Using the delivered model}\label{sec:usage}
+
+The customer receives a ZIP archive, not a running service. It holds a LoRA adapter, the dataset it was trained on, the exact training script and a model card. The adapter is a small set of weight matrices, tens of megabytes, that specialises a public base model in the customer's task; the base model is downloaded separately from Hugging Face, and the card names it together with the commit it was trained on, so that the pair can always be reassembled.
+
+The model card explains how to run the adapter in three ways, from the simplest to the most permanent:
+\begin{itemize}[nosep]
+  \item \emph{In a script.} A few lines of Python with the Transformers and PEFT libraries load the base model, add the adapter and process inputs. This is the way to try the model or to run it over a batch of files; \texttt{scripts/evaluate\_model.py} uses it.
+  \item \emph{As a local model.} Merging the adapter into the base model gives an ordinary model folder, which can be converted to the GGUF format and run in Ollama, LM Studio or llama.cpp on a laptop or an office server, like any other local model.
+  \item \emph{As an API.} Inference servers such as vLLM load the base model and serve the adapter on top of it, so that the company's software can call the model over HTTP. Managed hosting of this kind on Verda is the product's next step.
+\end{itemize}
+
+In all three cases the model does one thing: it receives one input, such as a support email, and answers in the format agreed during planning, such as \texttt{\{"category": "billing", "priority": "high"\}}, with the same system prompt it was trained with. It does not hold a conversation and does not need one. Because it runs on the company's own hardware, the inputs never leave it, and each answer costs a fraction of a second of local computation instead of a paid call to a hosted model. The weights belong to the customer: they can be kept, versioned and retrained, since the archive carries the data and the script that produced them.

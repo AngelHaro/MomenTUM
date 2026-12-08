@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from momentum.clients.verda_cloud import SLM_BY_ID
+from momentum.pipeline.model_card import build_model_card
 from momentum.schemas import DatasetSample, FineTuneRun, Hyperparams
 
 
@@ -736,6 +737,8 @@ class ArtifactPackager:
                             raise ValueError("Invalid adapter archive path.")
                         if info.filename in required and info.file_size == 0:
                             raise ValueError("Empty adapter configuration or weights.")
+                        if info.filename == "adapter/README.md":
+                            continue  # PEFT's empty template; the model card replaces it
                         with (
                             source.open(info) as src,
                             out.open(
@@ -751,18 +754,28 @@ class ArtifactPackager:
                     base_model = str(
                         config.get("base_model_name_or_path") or run.selected_option.model_id
                     )
-                    out.writestr(
-                        f"{run.task_spec.slug}/MODEL_CARD.md",
-                        f"# {run.task_spec.title}\nBase model: {base_model}\n",
-                    )
-                    included.append("MODEL_CARD.md")
                     out.writestr(f"{run.task_spec.slug}/train_slm.py", train_script_code)
                     included.append("train_slm.py")
+                    rows: dict[str, int] = {}
                     for split in ("train", "val"):
                         dataset = self.get_dataset_path(run.run_id, split)
                         if dataset:
                             out.write(dataset, f"{run.task_spec.slug}/dataset/{split}.jsonl")
                             included.append(f"dataset/{split}.jsonl")
+                            with open(dataset, encoding="utf-8") as fh:
+                                rows["training" if split == "train" else "validation"] = sum(
+                                    1 for line in fh if line.strip()
+                                )
+                    card = build_model_card(
+                        run,
+                        base_model=base_model,
+                        revision=config.get("revision"),
+                        lora_rank=config.get("r"),
+                        rows=rows,
+                    )
+                    out.writestr(f"{run.task_spec.slug}/MODEL_CARD.md", card)
+                    out.writestr(f"{run.task_spec.slug}/adapter/README.md", card)
+                    included.append("MODEL_CARD.md")
             except zipfile.BadZipFile as exc:
                 raise ValueError("Unreadable adapter ZIP.") from exc
             candidate.replace(final_zip)
