@@ -9,5 +9,6 @@ The contributions described here are:
   \item an end-to-end pipeline, from brief to delivered adapter, in which every agent's output is validated against a contract and the run stops when it is not met (\cref{sec:methods,sec:implementation});
   \item a curation method that keeps only rows in the confirmed format and accepts a web-derived row only together with a quoted excerpt of its source (\cref{sec:methods});
   \item training supervised in flight by an agent and a budget rule, with at most one retrain (\cref{sec:methods});
-  \item a local mode in which the same code runs on one machine with a local model, a simulated checkout and a worker process, verified by a real training run in continuous integration (\cref{sec:validation}).
+  \item a local mode in which the same code runs on one machine with a local model, a simulated checkout and a worker process, verified by a real training run in continuous integration (\cref{sec:validation});
+  \item a held-out evaluation of models delivered by the pipeline on a laptop, against their base model and a 7B general model (\cref{sec:evaluation}).
 \end{itemize}

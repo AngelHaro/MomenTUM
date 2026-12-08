@@ -1,0 +1,2786 @@
+{
+ "source": "scripts/evaluate_model.py",
+ "test_set": "examples\\support-tickets-test.jsonl",
+ "n_test": 45,
+ "system_prompt_for_base_and_llm": "Classify customer support emails into JSON with 'category' (billing, technical, or account) and 'priority' (low, normal, or high).",
+ "max_new_tokens": 48,
+ "machine": {
+  "os": "Windows",
+  "python": "3.13.17",
+  "torch": "2.15.0+cpu",
+  "device": "cpu"
+ },
+ "deliveries": [
+  {
+   "zip": "weights-v1.zip",
+   "base_model": "HuggingFaceTB/SmolLM2-135M-Instruct",
+   "revision": "12fd25f77366fa6b3b4b768ec3050bf629380bac",
+   "lora_r": 32,
+   "system_prompt": "Classify customer support emails into JSON with 'category' (billing, technical or account) and 'priority' (low, normal or high)."
+  },
+  {
+   "zip": "customer-support-email-classification-weights-v2.zip",
+   "base_model": "HuggingFaceTB/SmolLM2-135M-Instruct",
+   "revision": "12fd25f77366fa6b3b4b768ec3050bf629380bac",
+   "lora_r": 32,
+   "system_prompt": "Classify customer support emails into JSON with 'category' (billing, technical or account) and 'priority' (low, normal or high)."
+  },
+  {
+   "zip": "weights-v3.zip",
+   "base_model": "HuggingFaceTB/SmolLM2-135M-Instruct",
+   "revision": "12fd25f77366fa6b3b4b768ec3050bf629380bac",
+   "lora_r": 16,
+   "system_prompt": "Classify customer support emails into JSON with 'category' (billing, technical, or account) and 'priority' (low, normal, or high)."
+  }
+ ],
+ "results": [
+  {
+   "model": "adapter:weights-v1.zip",
+   "n": 45,
+   "valid_json": 0.2,
+   "exact": 0.022222222222222223,
+   "exact_ci95": [
+    0.003933598839322985,
+    0.11566681882004809
+   ],
+   "mean_latency_s": 2.2904444444444443,
+   "category_accuracy": 0.1111111111111111,
+   "priority_accuracy": 0.022222222222222223,
+   "lora_r": 32,
+   "train_rows": 48
+  },
+  {
+   "model": "adapter:customer-support-email-classification-weights-v2.zip",
+   "n": 45,
+   "valid_json": 0.9111111111111111,
+   "exact": 0.15555555555555556,
+   "exact_ci95": [
+    0.07745423442616177,
+    0.2878390899329197
+   ],
+   "mean_latency_s": 0.9241333333333333,
+   "category_accuracy": 0.3333333333333333,
+   "priority_accuracy": 0.35555555555555557,
+   "lora_r": 32,
+   "train_rows": 48
+  },
+  {
+   "model": "adapter:weights-v3.zip",
+   "n": 45,
+   "valid_json": 1.0,
+   "exact": 0.13333333333333333,
+   "exact_ci95": [
+    0.06257148711032211,
+    0.2617730194654742
+   ],
+   "mean_latency_s": 0.7674666666666667,
+   "category_accuracy": 0.4888888888888889,
+   "priority_accuracy": 0.24444444444444444,
+   "lora_r": 16,
+   "train_rows": 48
+  },
+  {
+   "model": "base:HuggingFaceTB/SmolLM2-135M-Instruct",
+   "n": 45,
+   "valid_json": 0.022222222222222223,
+   "exact": 0.0,
+   "exact_ci95": [
+    0.0,
+    0.07865159987608598
+   ],
+   "mean_latency_s": 1.6458666666666666,
+   "category_accuracy": 0.022222222222222223,
+   "priority_accuracy": 0.0
+  },
+  {
+   "model": "llm:qwen2.5:7b-instruct",
+   "n": 45,
+   "valid_json": 0.9333333333333333,
+   "exact": 0.4222222222222222,
+   "exact_ci95": [
+    0.2896870237520024,
+    0.5669921140064997
+   ],
+   "mean_latency_s": 2.4099333333333335,
+   "category_accuracy": 0.8666666666666667,
+   "priority_accuracy": 0.4666666666666667
+  }
+ ],
+ "predictions": {
+  "adapter:weights-v1.zip": [
+   {
+    "input": "Which payment methods do you accept besides cards?",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "I accept a variety of payment methods beyond cards. Here are some of them:\n\n1. Credit/Debit Cards: I accept credit cards, which are a standard payment method.\n\n2. PayPal: I accept PayPal credit",
+    "parsed": null,
+    "seconds": 3.495
+   },
+   {
+    "input": "Can you rename our workspace to our new brand name?",
+    "expected": {
+     "category": "account",
+     "priority": "low"
+    },
+    "answer": "I'm sorry for the confusion, but as an AI, I don't have the ability to change the name of a workspace. I'm designed to handle tasks that require manual input, such as formatting emails.",
+    "parsed": null,
+    "seconds": 3.177
+   },
+   {
+    "input": "The upload button does nothing when I click it in Firefox.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "The upload button does nothing when you click it in Firefox.",
+    "parsed": null,
+    "seconds": 0.789
+   },
+   {
+    "input": "Can we get one invoice for all our workspaces?",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "I'm sorry for the inconvenience, but as an AI, I don't have the ability to access or process customer support emails. I recommend using a customer support email service like Support.io or Support.com. These services allow you to",
+    "parsed": null,
+    "seconds": 2.647
+   },
+   {
+    "input": "The time zone in the scheduler is one hour off.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"low\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "seconds": 1.073
+   },
+   {
+    "input": "I keep getting logged out of every device at the same time.",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "To log out of your device, you can use the following steps:\n\n1. Open your web browser.\n2. Go to the device's settings page.\n3. Click on \"Settings\".\n4. Under \"Security\",",
+    "parsed": null,
+    "seconds": 2.671
+   },
+   {
+    "input": "The password reset link says it is invalid.",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "The password reset link says it is invalid.",
+    "parsed": null,
+    "seconds": 0.603
+   },
+   {
+    "input": "Webhooks to our server stopped arriving yesterday at noon.",
+    "expected": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "answer": "```python\nimport datetime\n\ndef get_webhook_data(url):\n    try:\n        data = datetime.datetime.now()\n        data = data.strftime(\"%Y-%m-%d %H:%M:%S\")",
+    "parsed": null,
+    "seconds": 2.681
+   },
+   {
+    "input": "My subscription renewed even though I turned off auto-renew.",
+    "expected": {
+     "category": "billing",
+     "priority": "high"
+    },
+    "answer": "The email was sent to the 'billing' category, with a 'category' of 'billing'.",
+    "parsed": null,
+    "seconds": 1.359
+   },
+   {
+    "input": "How can I update the card that is used for payments?",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "To update the card that is used for payments, you can use the following code:\n\n```python\nclass Payment:\n    def __init__(self, card, amount, status):\n        self.card = card\n        self.amount",
+    "parsed": null,
+    "seconds": 2.836
+   },
+   {
+    "input": "The trial ended and you charged me without any warning email.",
+    "expected": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "answer": "The trial ended and I charged you without any warning email.",
+    "parsed": null,
+    "seconds": 0.843
+   },
+   {
+    "input": "Charts are not printing correctly to PDF.",
+    "expected": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "answer": "```python\nimport requests\n\ndef get_chart_data(chart_url):\n    try:\n        chart_response = requests.get(chart_url)\n        if chart_response.status_code == 200",
+    "parsed": null,
+    "seconds": 2.757
+   },
+   {
+    "input": "Three identical payments were taken from my bank this morning.",
+    "expected": {
+     "category": "billing",
+     "priority": "high"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"low\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "seconds": 1.134
+   },
+   {
+    "input": "Our production integration returns 401 errors since your update.",
+    "expected": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "answer": "The error message indicates that the customer support email is not available for the billing or technical support status.",
+    "parsed": null,
+    "seconds": 1.239
+   },
+   {
+    "input": "I want to change the owner email of our organisation account.",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "To change the owner email of our organisation account, you can use the following steps:\n\n1. Log in to your account.\n2. Click on the 'Account' tab.\n3. Click on the 'Change Account' button",
+    "parsed": null,
+    "seconds": 2.727
+   },
+   {
+    "input": "Please give our new intern read-only access.",
+    "expected": {
+     "category": "account",
+     "priority": "low"
+    },
+    "answer": "```python\nimport json\n\nclass CustomerSupport:\n    def __init__(self, category, priority):\n        self.category = category\n        self.priority = priority\n\n    def get_category(self):\n        return self.category\n\n   ",
+    "parsed": null,
+    "seconds": 2.737
+   },
+   {
+    "input": "All my projects show an error message and I cannot open any of them.",
+    "expected": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "answer": "The error message you're receiving is likely due to the following reasons:\n\n1. **Billing**: The error message indicates that the billing system is not working properly.\n2. **Technical**: The error message is related to the technical",
+    "parsed": null,
+    "seconds": 2.718
+   },
+   {
+    "input": "I paid for the annual plan but my account still shows the free tier.",
+    "expected": {
+     "category": "billing",
+     "priority": "high"
+    },
+    "answer": "To categorize customer support emails into JSON with 'category' (billing, technical or account) and 'priority' (low, normal or high), you can use the following code:\n\n```\n{\n  \"category\": \"b",
+    "parsed": null,
+    "seconds": 2.73
+   },
+   {
+    "input": "I want a refund for the month I did not use the service.",
+    "expected": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "answer": "Here's a JSON format with the required fields:\n\n```json\n{\n  \"category\": \"billing\",\n  \"priority\": \"low\"\n}\n```\n\nAnd here's the JSON with the required fields:\n",
+    "parsed": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "seconds": 2.798
+   },
+   {
+    "input": "Is there a desktop app for Linux?",
+    "expected": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "answer": "Yes, there are several desktop apps for Linux that can help you manage your Linux system. Here are a few popular ones:\n\n1. **Linux Mint**: This is a popular desktop app for Linux that allows you to manage your system,",
+    "parsed": null,
+    "seconds": 2.696
+   },
+   {
+    "input": "The iOS app crashes when I take a photo inside it.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "The iOS app crashes when I take a photo inside it.\n\nCategory: Billing\nPriority: Normal\n\nThe iOS app crashes when I take a photo inside it.",
+    "parsed": null,
+    "seconds": 2.271
+   },
+   {
+    "input": "The amount in my bank does not match the invoice total.",
+    "expected": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "answer": "The amount in my bank does not match the invoice total.",
+    "parsed": null,
+    "seconds": 0.826
+   },
+   {
+    "input": "Where can I see who has access to our workspace?",
+    "expected": {
+     "category": "account",
+     "priority": "low"
+    },
+    "answer": "To view who has access to our workspace, you can use the following methods:\n\n1. **Google Chrome**: Go to the Google Chrome browser and open the \"Settings\" or \"Privacy\" section. Click on \"Privacy\"",
+    "parsed": null,
+    "seconds": 2.877
+   },
+   {
+    "input": "How do I leave a team I was invited to?",
+    "expected": {
+     "category": "account",
+     "priority": "low"
+    },
+    "answer": "To leave a team you were invited to, you can use the following steps:\n\n1. **Check the team's status**: If the team is still active, you can check their status by using the `status` field in the `",
+    "parsed": null,
+    "seconds": 2.866
+   },
+   {
+    "input": "Could you explain the difference between the Pro and Team prices?",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "Sure, here's a breakdown of the Pro and Team prices:\n\n**Pro:**\n\n- Pro: $100\n- Pro: $150\n- Pro: $200\n- Pro: $",
+    "parsed": null,
+    "seconds": 2.852
+   },
+   {
+    "input": "The spell checker underlines correct German words.",
+    "expected": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "answer": "The spell checker underlines correct German words.",
+    "parsed": null,
+    "seconds": 0.644
+   },
+   {
+    "input": "Attachments larger than 5 MB fail to upload.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "```python\nimport requests\n\ndef get_customer_support_email(email):\n    url = f\"https://api.gmail.com/v1/support/email/{email}\"\n    response = requests.get(",
+    "parsed": null,
+    "seconds": 2.858
+   },
+   {
+    "input": "Everything is down for our company, nobody can access the service.",
+    "expected": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"low\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "seconds": 1.171
+   },
+   {
+    "input": "The page layout is broken on my small laptop screen.",
+    "expected": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "answer": "I'm sorry for the inconvenience, but as an AI, I don't have the ability to access or interact with the user's device. I recommend using a web browser or mobile app to navigate to the page.",
+    "parsed": null,
+    "seconds": 2.619
+   },
+   {
+    "input": "Your invoice lists 12 users but we only have 9.",
+    "expected": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "answer": "Here's a JSON classification of customer support emails:\n\n```json\n{\n  \"category\": \"billing\",\n  \"priority\": \"low\"\n}\n```\n\nAnd here's a JSON classification of customer support emails:",
+    "parsed": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "seconds": 2.848
+   },
+   {
+    "input": "Is VAT included in the price shown on the pricing page?",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "No, VAT is not included in the price shown on the pricing page. The price is calculated based on the total cost of the product, not the VAT rate.",
+    "parsed": null,
+    "seconds": 2.051
+   },
+   {
+    "input": "Reports take more than two minutes to load.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "```python\nimport requests\n\ndef get_response(url):\n    response = requests.get(url)\n    if response.status_code == 200:\n        return response.json()\n    else:\n        return {",
+    "parsed": null,
+    "seconds": 2.858
+   },
+   {
+    "input": "Someone changed the email on my account without my permission.",
+    "expected": {
+     "category": "account",
+     "priority": "high"
+    },
+    "answer": "The email was sent to the 'billing' category, with a 'category' of 'billing'.",
+    "parsed": null,
+    "seconds": 1.405
+   },
+   {
+    "input": "The receipt has my old company name on it, please fix it.",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "Here's the corrected receipt:\n\n```json\n{\n  \"category\": \"billing\",\n  \"priority\": \"low\"\n}\n```\n\nAlternatively, you can also use the following format for the receipt:\n\n",
+    "parsed": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "seconds": 2.893
+   },
+   {
+    "input": "I cannot sign in with Google anymore.",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "I'm sorry for the inconvenience, but as an AI, I don't have access to personal data unless it's shared with me in the course of our conversation. I'm unable to access your account or provide assistance with your account. If",
+    "parsed": null,
+    "seconds": 2.874
+   },
+   {
+    "input": "I received a login code I never asked for, is someone trying to get in?",
+    "expected": {
+     "category": "account",
+     "priority": "high"
+    },
+    "answer": "I'm sorry for any confusion, but as a text-based system, I don't support login codes. I'm designed to handle any type of text input, including login codes. If you're trying to get in, please provide a",
+    "parsed": null,
+    "seconds": 2.88
+   },
+   {
+    "input": "How do I set a profile picture?",
+    "expected": {
+     "category": "account",
+     "priority": "low"
+    },
+    "answer": "To set a profile picture, you can use the following code:\n\n```python\nimport requests\n\nurl = 'https://api.github.com/users'\nresponse = requests.get(url)\n\n# Get",
+    "parsed": null,
+    "seconds": 2.962
+   },
+   {
+    "input": "I was promised a 20% discount by your sales team but it is not on my bill.",
+    "expected": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "answer": "I'm sorry for the misunderstanding, but as a text-based AI, I don't have the ability to process or analyze customer support emails. I recommend checking your billing or account information to confirm the status of your payment. If you're",
+    "parsed": null,
+    "seconds": 2.786
+   },
+   {
+    "input": "Your system charged my card after I deleted my account.",
+    "expected": {
+     "category": "billing",
+     "priority": "high"
+    },
+    "answer": "JSON:\n\n```json\n{\n  \"category\": \"billing\",\n  \"priority\": \"low\"\n}\n```",
+    "parsed": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "seconds": 1.716
+   },
+   {
+    "input": "My account shows sessions from devices I do not own.",
+    "expected": {
+     "category": "account",
+     "priority": "high"
+    },
+    "answer": "Here's a JSON string with the categories and priority of the customer support emails:\n\n```json\n{\n  \"category\": \"billing\",\n  \"priority\": \"low\"\n}\n```\n\nYou can use this string",
+    "parsed": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "seconds": 2.841
+   },
+   {
+    "input": "I changed my phone and now the authenticator app has no codes.",
+    "expected": {
+     "category": "account",
+     "priority": "high"
+    },
+    "answer": "To modify the authenticator app to include a code, you can follow these steps:\n\n1. Open the authenticator app and navigate to the \"Settings\" or \"Account\" section.\n2. Click on \"Account\" and then",
+    "parsed": null,
+    "seconds": 2.824
+   },
+   {
+    "input": "Can I reactivate the account I closed last month?",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "Yes, you can reactivate the account you closed last month. You can do this by following these steps:\n\n1. Log in to your account.\n2. Click on the \"Account\" icon in the top right corner of the",
+    "parsed": null,
+    "seconds": 2.872
+   },
+   {
+    "input": "The sync between my phone and the website stopped working.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "The following JSON object contains the information about the customer support email:\n\n```json\n{\n  \"category\": \"billing\",\n  \"priority\": \"low\"\n}\n```\n\nTo classify the customer support email, you",
+    "parsed": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "seconds": 3.071
+   },
+   {
+    "input": "Please close the account of a colleague who passed away.",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "I'm sorry for any inconvenience this may cause.",
+    "parsed": null,
+    "seconds": 0.747
+   },
+   {
+    "input": "Copy and paste from Excel loses the formatting.",
+    "expected": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "answer": "Here's the corrected Excel code:\n\n```excel\n=IF(ISNUMBER(A1), \"Billing\", \"Technical\")\n=IF(ISNUMBER(A1), \"Normal\", \"High\")\n=IF(",
+    "parsed": null,
+    "seconds": 2.748
+   }
+  ],
+  "adapter:customer-support-email-classification-weights-v2.zip": [
+   {
+    "input": "Which payment methods do you accept besides cards?",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 0.787
+   },
+   {
+    "input": "Can you rename our workspace to our new brand name?",
+    "expected": {
+     "category": "account",
+     "priority": "low"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 0.762
+   },
+   {
+    "input": "The upload button does nothing when I click it in Firefox.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"low\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "seconds": 1.026
+   },
+   {
+    "input": "Can we get one invoice for all our workspaces?",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 0.779
+   },
+   {
+    "input": "The time zone in the scheduler is one hour off.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 0.751
+   },
+   {
+    "input": "I keep getting logged out of every device at the same time.",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 0.772
+   },
+   {
+    "input": "The password reset link says it is invalid.",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"low\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "seconds": 0.991
+   },
+   {
+    "input": "Webhooks to our server stopped arriving yesterday at noon.",
+    "expected": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"low\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "seconds": 0.785
+   },
+   {
+    "input": "My subscription renewed even though I turned off auto-renew.",
+    "expected": {
+     "category": "billing",
+     "priority": "high"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 0.779
+   },
+   {
+    "input": "How can I update the card that is used for payments?",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "To update the card that is used for payments, you can use the following code:\n\n```python\nclass Payment:\n    def __init__(self, card, amount):\n        self.card = card\n        self.amount = amount",
+    "parsed": null,
+    "seconds": 2.476
+   },
+   {
+    "input": "The trial ended and you charged me without any warning email.",
+    "expected": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 0.757
+   },
+   {
+    "input": "Charts are not printing correctly to PDF.",
+    "expected": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"low\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "seconds": 1.005
+   },
+   {
+    "input": "Three identical payments were taken from my bank this morning.",
+    "expected": {
+     "category": "billing",
+     "priority": "high"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 0.769
+   },
+   {
+    "input": "Our production integration returns 401 errors since your update.",
+    "expected": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 1.164
+   },
+   {
+    "input": "I want to change the owner email of our organisation account.",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "{\n  \"category\": \"account\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "seconds": 1.154
+   },
+   {
+    "input": "Please give our new intern read-only access.",
+    "expected": {
+     "category": "account",
+     "priority": "low"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 0.918
+   },
+   {
+    "input": "All my projects show an error message and I cannot open any of them.",
+    "expected": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 0.856
+   },
+   {
+    "input": "I paid for the annual plan but my account still shows the free tier.",
+    "expected": {
+     "category": "billing",
+     "priority": "high"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 0.857
+   },
+   {
+    "input": "I want a refund for the month I did not use the service.",
+    "expected": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 1.114
+   },
+   {
+    "input": "Is there a desktop app for Linux?",
+    "expected": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "answer": "No, there is no desktop app for Linux.",
+    "parsed": null,
+    "seconds": 0.677
+   },
+   {
+    "input": "The iOS app crashes when I take a photo inside it.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 1.111
+   },
+   {
+    "input": "The amount in my bank does not match the invoice total.",
+    "expected": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 0.835
+   },
+   {
+    "input": "Where can I see who has access to our workspace?",
+    "expected": {
+     "category": "account",
+     "priority": "low"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 0.853
+   },
+   {
+    "input": "How do I leave a team I was invited to?",
+    "expected": {
+     "category": "account",
+     "priority": "low"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 0.854
+   },
+   {
+    "input": "Could you explain the difference between the Pro and Team prices?",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "The Pro and Team prices are the same.",
+    "parsed": null,
+    "seconds": 0.652
+   },
+   {
+    "input": "The spell checker underlines correct German words.",
+    "expected": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "answer": "Billing, technical, account.",
+    "parsed": null,
+    "seconds": 0.51
+   },
+   {
+    "input": "Attachments larger than 5 MB fail to upload.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"low\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "seconds": 1.121
+   },
+   {
+    "input": "Everything is down for our company, nobody can access the service.",
+    "expected": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"low\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "seconds": 0.839
+   },
+   {
+    "input": "The page layout is broken on my small laptop screen.",
+    "expected": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 0.847
+   },
+   {
+    "input": "Your invoice lists 12 users but we only have 9.",
+    "expected": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"low\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "seconds": 0.863
+   },
+   {
+    "input": "Is VAT included in the price shown on the pricing page?",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 0.845
+   },
+   {
+    "input": "Reports take more than two minutes to load.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 0.855
+   },
+   {
+    "input": "Someone changed the email on my account without my permission.",
+    "expected": {
+     "category": "account",
+     "priority": "high"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"low\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "seconds": 1.241
+   },
+   {
+    "input": "The receipt has my old company name on it, please fix it.",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"low\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "seconds": 1.115
+   },
+   {
+    "input": "I cannot sign in with Google anymore.",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 0.869
+   },
+   {
+    "input": "I received a login code I never asked for, is someone trying to get in?",
+    "expected": {
+     "category": "account",
+     "priority": "high"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 0.847
+   },
+   {
+    "input": "How do I set a profile picture?",
+    "expected": {
+     "category": "account",
+     "priority": "low"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 0.845
+   },
+   {
+    "input": "I was promised a 20% discount by your sales team but it is not on my bill.",
+    "expected": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 0.841
+   },
+   {
+    "input": "Your system charged my card after I deleted my account.",
+    "expected": {
+     "category": "billing",
+     "priority": "high"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 0.887
+   },
+   {
+    "input": "My account shows sessions from devices I do not own.",
+    "expected": {
+     "category": "account",
+     "priority": "high"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 0.861
+   },
+   {
+    "input": "I changed my phone and now the authenticator app has no codes.",
+    "expected": {
+     "category": "account",
+     "priority": "high"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"low\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "seconds": 0.846
+   },
+   {
+    "input": "Can I reactivate the account I closed last month?",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "{\"category\": \"account\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "seconds": 0.784
+   },
+   {
+    "input": "The sync between my phone and the website stopped working.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 1.101
+   },
+   {
+    "input": "Please close the account of a colleague who passed away.",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 1.147
+   },
+   {
+    "input": "Copy and paste from Excel loses the formatting.",
+    "expected": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"low\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "seconds": 0.838
+   }
+  ],
+  "adapter:weights-v3.zip": [
+   {
+    "input": "Which payment methods do you accept besides cards?",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "{\"category\": \"account\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "seconds": 0.738
+   },
+   {
+    "input": "Can you rename our workspace to our new brand name?",
+    "expected": {
+     "category": "account",
+     "priority": "low"
+    },
+    "answer": "{\"category\": \"account\", \"priority\": \"high\"}",
+    "parsed": {
+     "category": "account",
+     "priority": "high"
+    },
+    "seconds": 0.748
+   },
+   {
+    "input": "The upload button does nothing when I click it in Firefox.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "seconds": 0.754
+   },
+   {
+    "input": "Can we get one invoice for all our workspaces?",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"high\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "seconds": 0.739
+   },
+   {
+    "input": "The time zone in the scheduler is one hour off.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"high\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "seconds": 0.745
+   },
+   {
+    "input": "I keep getting logged out of every device at the same time.",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "seconds": 0.738
+   },
+   {
+    "input": "The password reset link says it is invalid.",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"low\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "seconds": 0.74
+   },
+   {
+    "input": "Webhooks to our server stopped arriving yesterday at noon.",
+    "expected": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "seconds": 0.732
+   },
+   {
+    "input": "My subscription renewed even though I turned off auto-renew.",
+    "expected": {
+     "category": "billing",
+     "priority": "high"
+    },
+    "answer": "{\"category\": \"account\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "seconds": 0.748
+   },
+   {
+    "input": "How can I update the card that is used for payments?",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "seconds": 0.733
+   },
+   {
+    "input": "The trial ended and you charged me without any warning email.",
+    "expected": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "seconds": 0.737
+   },
+   {
+    "input": "Charts are not printing correctly to PDF.",
+    "expected": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "seconds": 0.728
+   },
+   {
+    "input": "Three identical payments were taken from my bank this morning.",
+    "expected": {
+     "category": "billing",
+     "priority": "high"
+    },
+    "answer": "{\"category\": \"account\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "seconds": 0.776
+   },
+   {
+    "input": "Our production integration returns 401 errors since your update.",
+    "expected": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "seconds": 0.819
+   },
+   {
+    "input": "I want to change the owner email of our organisation account.",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "{\"category\": \"account\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "seconds": 0.774
+   },
+   {
+    "input": "Please give our new intern read-only access.",
+    "expected": {
+     "category": "account",
+     "priority": "low"
+    },
+    "answer": "{\"category\": \"account\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "seconds": 0.789
+   },
+   {
+    "input": "All my projects show an error message and I cannot open any of them.",
+    "expected": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"high\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "seconds": 0.743
+   },
+   {
+    "input": "I paid for the annual plan but my account still shows the free tier.",
+    "expected": {
+     "category": "billing",
+     "priority": "high"
+    },
+    "answer": "{\"category\": \"account\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "seconds": 0.758
+   },
+   {
+    "input": "I want a refund for the month I did not use the service.",
+    "expected": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "seconds": 0.738
+   },
+   {
+    "input": "Is there a desktop app for Linux?",
+    "expected": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "seconds": 0.741
+   },
+   {
+    "input": "The iOS app crashes when I take a photo inside it.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "{\"category\": \"account\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "seconds": 0.742
+   },
+   {
+    "input": "The amount in my bank does not match the invoice total.",
+    "expected": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "answer": "{\"category\": \"account\", \"priority\": \"low\"}",
+    "parsed": {
+     "category": "account",
+     "priority": "low"
+    },
+    "seconds": 0.759
+   },
+   {
+    "input": "Where can I see who has access to our workspace?",
+    "expected": {
+     "category": "account",
+     "priority": "low"
+    },
+    "answer": "{\"category\": \"account\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "seconds": 0.759
+   },
+   {
+    "input": "How do I leave a team I was invited to?",
+    "expected": {
+     "category": "account",
+     "priority": "low"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"high\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "seconds": 0.753
+   },
+   {
+    "input": "Could you explain the difference between the Pro and Team prices?",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"low\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "seconds": 0.812
+   },
+   {
+    "input": "The spell checker underlines correct German words.",
+    "expected": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "answer": "{\"category\": \"account\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "seconds": 0.746
+   },
+   {
+    "input": "Attachments larger than 5 MB fail to upload.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"high\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "seconds": 0.768
+   },
+   {
+    "input": "Everything is down for our company, nobody can access the service.",
+    "expected": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "seconds": 0.833
+   },
+   {
+    "input": "The page layout is broken on my small laptop screen.",
+    "expected": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "seconds": 0.793
+   },
+   {
+    "input": "Your invoice lists 12 users but we only have 9.",
+    "expected": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"low\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "seconds": 0.795
+   },
+   {
+    "input": "Is VAT included in the price shown on the pricing page?",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "{\"category\": \"billing\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 0.88
+   },
+   {
+    "input": "Reports take more than two minutes to load.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"high\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "seconds": 0.784
+   },
+   {
+    "input": "Someone changed the email on my account without my permission.",
+    "expected": {
+     "category": "account",
+     "priority": "high"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "seconds": 0.781
+   },
+   {
+    "input": "The receipt has my old company name on it, please fix it.",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"high\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "seconds": 0.772
+   },
+   {
+    "input": "I cannot sign in with Google anymore.",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "seconds": 0.762
+   },
+   {
+    "input": "I received a login code I never asked for, is someone trying to get in?",
+    "expected": {
+     "category": "account",
+     "priority": "high"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "seconds": 0.768
+   },
+   {
+    "input": "How do I set a profile picture?",
+    "expected": {
+     "category": "account",
+     "priority": "low"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "seconds": 0.754
+   },
+   {
+    "input": "I was promised a 20% discount by your sales team but it is not on my bill.",
+    "expected": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"low\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "seconds": 0.802
+   },
+   {
+    "input": "Your system charged my card after I deleted my account.",
+    "expected": {
+     "category": "billing",
+     "priority": "high"
+    },
+    "answer": "{\"category\": \"account\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "seconds": 0.811
+   },
+   {
+    "input": "My account shows sessions from devices I do not own.",
+    "expected": {
+     "category": "account",
+     "priority": "high"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "seconds": 0.761
+   },
+   {
+    "input": "I changed my phone and now the authenticator app has no codes.",
+    "expected": {
+     "category": "account",
+     "priority": "high"
+    },
+    "answer": "{\"category\": \"account\", \"priority\": \"low\"}",
+    "parsed": {
+     "category": "account",
+     "priority": "low"
+    },
+    "seconds": 0.782
+   },
+   {
+    "input": "Can I reactivate the account I closed last month?",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "{\"category\": \"account\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "seconds": 0.764
+   },
+   {
+    "input": "The sync between my phone and the website stopped working.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "seconds": 0.775
+   },
+   {
+    "input": "Please close the account of a colleague who passed away.",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "{\"category\": \"account\", \"priority\": \"low\"}",
+    "parsed": {
+     "category": "account",
+     "priority": "low"
+    },
+    "seconds": 0.799
+   },
+   {
+    "input": "Copy and paste from Excel loses the formatting.",
+    "expected": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "answer": "{\"category\": \"technical\", \"priority\": \"normal\"}",
+    "parsed": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "seconds": 0.763
+   }
+  ],
+  "base:HuggingFaceTB/SmolLM2-135M-Instruct": [
+   {
+    "input": "Which payment methods do you accept besides cards?",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "I accept a wide range of payment methods, including credit cards, debit cards, and mobile payment methods like Apple Pay and Google Pay. I also accept some payment methods like PayPal and Venmo, but I'm not a direct payment processor",
+    "parsed": null,
+    "seconds": 1.745
+   },
+   {
+    "input": "Can you rename our workspace to our new brand name?",
+    "expected": {
+     "category": "account",
+     "priority": "low"
+    },
+    "answer": "I'm sorry for the confusion, but as an AI, I don't have the ability to change the name of a workspace. I suggest you update your workspace's name to your brand name.",
+    "parsed": null,
+    "seconds": 1.492
+   },
+   {
+    "input": "The upload button does nothing when I click it in Firefox.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "The upload button in Firefox does not trigger when you click it. To trigger the upload button, you need to use the `onclick` event of the button. Here's an example of how you can do it:\n\n```jav",
+    "parsed": null,
+    "seconds": 1.79
+   },
+   {
+    "input": "Can we get one invoice for all our workspaces?",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "I'm sorry for the misunderstanding, but as an AI, I don't have the ability to access or process customer support emails. However, I can guide you on how to get one invoice for all your workspaces.\n\nTo do",
+    "parsed": null,
+    "seconds": 1.805
+   },
+   {
+    "input": "The time zone in the scheduler is one hour off.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "To format the time zone in the scheduler, you can use the `timezone` property of the `datetime` object. Here's how you can do it:\n\n```python\nfrom datetime import datetime\n\n# Create a datetime object",
+    "parsed": null,
+    "seconds": 1.781
+   },
+   {
+    "input": "I keep getting logged out of every device at the same time.",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "The issue you're experiencing is likely due to the way your device is configured. Here are a few possible reasons why you're getting logged out:\n\n1. **Device configuration**: Your device is configured to use a specific device name, such",
+    "parsed": null,
+    "seconds": 1.795
+   },
+   {
+    "input": "The password reset link says it is invalid.",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "To validate the password reset link, you can use the following steps:\n\n1. Check the email's domain and domain name. If the email is from a domain that is not your own, it's likely invalid.\n2. Check",
+    "parsed": null,
+    "seconds": 1.814
+   },
+   {
+    "input": "Webhooks to our server stopped arriving yesterday at noon.",
+    "expected": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "answer": "To troubleshoot the issue, let's analyze the data:\n\n- The \"billing\" category is currently \"low\" (0.000000), indicating that the customer is not receiving any email notifications.\n",
+    "parsed": null,
+    "seconds": 1.781
+   },
+   {
+    "input": "My subscription renewed even though I turned off auto-renew.",
+    "expected": {
+     "category": "billing",
+     "priority": "high"
+    },
+    "answer": "To resolve this issue, you need to identify the reason for the subscription renewal and the reason for the auto-renew. Here are some steps to follow:\n\n1. **Check the subscription settings**: Ensure that the subscription settings are set to",
+    "parsed": null,
+    "seconds": 1.824
+   },
+   {
+    "input": "How can I update the card that is used for payments?",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "To update the card that is used for payments, you can use the following code:\n\n```python\nclass Payment:\n    def __init__(self, card, amount, status):\n        self.card = card\n        self.amount",
+    "parsed": null,
+    "seconds": 1.771
+   },
+   {
+    "input": "The trial ended and you charged me without any warning email.",
+    "expected": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "answer": "I'm sorry for the inconvenience, but as a text-based AI, I don't have the ability to access or respond to emails. I recommend contacting the customer support team at the company or their customer service department for assistance. They can",
+    "parsed": null,
+    "seconds": 1.654
+   },
+   {
+    "input": "Charts are not printing correctly to PDF.",
+    "expected": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "answer": "To fix the chart printing issue, follow these steps:\n\n1. **Check the chart's dimensions**: Ensure the chart is properly sized and centered in the document. If the chart is too large or too small, adjust the dimensions to fit",
+    "parsed": null,
+    "seconds": 1.644
+   },
+   {
+    "input": "Three identical payments were taken from my bank this morning.",
+    "expected": {
+     "category": "billing",
+     "priority": "high"
+    },
+    "answer": "Here's a JSON string with the three payment types:\n\n```json\n{\n  \"type\": \"payment\",\n  \"category\": \"billing\",\n  \"priority\": \"low\"\n}\n```\n\nYou can use",
+    "parsed": {
+     "type": "payment",
+     "category": "billing",
+     "priority": "low"
+    },
+    "seconds": 1.652
+   },
+   {
+    "input": "Our production integration returns 401 errors since your update.",
+    "expected": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "answer": "The error message indicates that the production integration failed due to a mismatch between the expected and actual status of the update. Specifically, the error message states that the production integration returned 401 errors since your update.\n\nTo resolve this",
+    "parsed": null,
+    "seconds": 1.673
+   },
+   {
+    "input": "I want to change the owner email of our organisation account.",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "To change the owner email of your organisation account, you can use the following steps:\n\n1. Log into your account.\n2. Click on the 'Account' tab.\n3. Click on the 'Change Account' button.",
+    "parsed": null,
+    "seconds": 1.658
+   },
+   {
+    "input": "Please give our new intern read-only access.",
+    "expected": {
+     "category": "account",
+     "priority": "low"
+    },
+    "answer": "We're going to implement a read-only access mechanism for our new interns. This will allow them to only access the data they need, without having to navigate the entire system.\n\nHere's how it works:\n\n*",
+    "parsed": null,
+    "seconds": 1.596
+   },
+   {
+    "input": "All my projects show an error message and I cannot open any of them.",
+    "expected": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "answer": "The error message you're seeing is likely due to a mismatch between the expected format of your project's documentation and the actual format of the emails. Here's a step-by-step guide to help you resolve this issue:\n\n1.",
+    "parsed": null,
+    "seconds": 1.634
+   },
+   {
+    "input": "I paid for the annual plan but my account still shows the free tier.",
+    "expected": {
+     "category": "billing",
+     "priority": "high"
+    },
+    "answer": "To resolve this issue, you need to update your account information. Here's how you can do it:\n\n1. Open your account settings.\n2. Click on the \"Account\" tab.\n3. Click on the \"Account",
+    "parsed": null,
+    "seconds": 1.715
+   },
+   {
+    "input": "I want a refund for the month I did not use the service.",
+    "expected": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "answer": "To create a refund policy, you can use the following JSON format:\n\n```json\n{\n  \"category\": \"Billing\",\n  \"priority\": \"Normal\",\n  \"billing_date\": \"2023-",
+    "parsed": null,
+    "seconds": 1.618
+   },
+   {
+    "input": "Is there a desktop app for Linux?",
+    "expected": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "answer": "Yes, there are several desktop apps for Linux that can help you manage your Linux system. Here are a few popular ones:\n\n1. **Linux Mint**: This is a popular desktop app for Linux that allows you to manage your system,",
+    "parsed": null,
+    "seconds": 1.641
+   },
+   {
+    "input": "The iOS app crashes when I take a photo inside it.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "The iOS app crashes when you take a photo inside it because the camera is not properly configured. Here are some steps to troubleshoot this issue:\n\n1. **Check the Camera Settings**: Ensure that the camera is set to the correct settings",
+    "parsed": null,
+    "seconds": 1.625
+   },
+   {
+    "input": "The amount in my bank does not match the invoice total.",
+    "expected": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "answer": "To resolve this issue, you need to identify the discrepancy between the invoice and the customer's account. Here are some steps you can take:\n\n1. Review the invoice: Check if the invoice includes the customer's account number and the amount",
+    "parsed": null,
+    "seconds": 1.605
+   },
+   {
+    "input": "Where can I see who has access to our workspace?",
+    "expected": {
+     "category": "account",
+     "priority": "low"
+    },
+    "answer": "To view access to your workspace, you can use the following methods:\n\n1. **Google Chrome**: Go to the Google Chrome browser and open the \"Accessibility\" section. You can then click on the \"Accessibility\" tab.",
+    "parsed": null,
+    "seconds": 1.63
+   },
+   {
+    "input": "How do I leave a team I was invited to?",
+    "expected": {
+     "category": "account",
+     "priority": "low"
+    },
+    "answer": "To leave a team you were invited to, you'll need to provide a clear and concise summary of your role, responsibilities, and expectations. Here's a suggested approach:\n\nWhen you're ready to leave, send a formal email to",
+    "parsed": null,
+    "seconds": 1.645
+   },
+   {
+    "input": "Could you explain the difference between the Pro and Team prices?",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "The Pro and Team prices are two different pricing models used by various companies to cater to different customer needs.\n\nThe Pro price is a premium pricing model, where the company offers a higher price for a customer who has a higher level of",
+    "parsed": null,
+    "seconds": 1.716
+   },
+   {
+    "input": "The spell checker underlines correct German words.",
+    "expected": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "answer": "The spell checker underlines correct German words.",
+    "parsed": null,
+    "seconds": 0.389
+   },
+   {
+    "input": "Attachments larger than 5 MB fail to upload.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "I'm sorry for the inconvenience, but as an AI, I don't have the ability to upload large files. I recommend using a file explorer or a web browser to access the files. If you need to upload large files, you can",
+    "parsed": null,
+    "seconds": 1.681
+   },
+   {
+    "input": "Everything is down for our company, nobody can access the service.",
+    "expected": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "answer": "I'm sorry for the inconvenience, but as a text-based AI, I don't have the ability to access or respond to emails. I recommend checking your company's support email or contacting their customer service directly for assistance.",
+    "parsed": null,
+    "seconds": 1.577
+   },
+   {
+    "input": "The page layout is broken on my small laptop screen.",
+    "expected": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "answer": "To fix this issue, you need to adjust the layout of your webpage. Here are some steps to follow:\n\n1. Open your web browser and navigate to the webpage you want to fix.\n2. Click on the \"Page\"",
+    "parsed": null,
+    "seconds": 1.631
+   },
+   {
+    "input": "Your invoice lists 12 users but we only have 9.",
+    "expected": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "answer": "To categorize customer support emails, we need to break down the list into categories and prioritize them based on the number of users.\n\nHere's a possible categorization of customer support emails:\n\n1. **Billing and billing**: 1",
+    "parsed": null,
+    "seconds": 1.601
+   },
+   {
+    "input": "Is VAT included in the price shown on the pricing page?",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "No, VAT is not included in the price shown on the pricing page. The price is calculated based on the total cost of the product, not the VAT rate. The VAT rate is calculated based on the total cost of the product, not",
+    "parsed": null,
+    "seconds": 1.648
+   },
+   {
+    "input": "Reports take more than two minutes to load.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "I'm sorry for the inconvenience, but as an AI, I don't have the ability to access or process data. I'm unable to provide real-time responses or provide assistance with reports. I recommend contacting the customer support team or the",
+    "parsed": null,
+    "seconds": 1.642
+   },
+   {
+    "input": "Someone changed the email on my account without my permission.",
+    "expected": {
+     "category": "account",
+     "priority": "high"
+    },
+    "answer": "To classify customer support emails into JSON with 'category' (billing, technical, or account) and 'priority' (low, normal, or high), you can use the following code:\n\n```python\nimport json\n\n",
+    "parsed": null,
+    "seconds": 1.619
+   },
+   {
+    "input": "The receipt has my old company name on it, please fix it.",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "I'm sorry for the inconvenience, but as an AI, I don't have the ability to access or modify sensitive information. I recommend contacting the customer support team at the company you're trying to contact. They can help you resolve the issue",
+    "parsed": null,
+    "seconds": 1.654
+   },
+   {
+    "input": "I cannot sign in with Google anymore.",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "I'm sorry for the inconvenience, but as an AI, I don't have access to personal data unless it's shared with me in the course of our conversation. I'm unable to access your account or provide assistance with your account. If",
+    "parsed": null,
+    "seconds": 1.666
+   },
+   {
+    "input": "I received a login code I never asked for, is someone trying to get in?",
+    "expected": {
+     "category": "account",
+     "priority": "high"
+    },
+    "answer": "To determine if someone is trying to get in, we need to analyze the login code and its content. Here's a step-by-step process:\n\n1. **Verify the login code**: Check if the code matches the one",
+    "parsed": null,
+    "seconds": 1.653
+   },
+   {
+    "input": "How do I set a profile picture?",
+    "expected": {
+     "category": "account",
+     "priority": "low"
+    },
+    "answer": "To set a profile picture, you can use the following code:\n\n```python\nimport requests\n\nurl = 'https://api.github.com/users/1234567890'\nresponse",
+    "parsed": null,
+    "seconds": 1.655
+   },
+   {
+    "input": "I was promised a 20% discount by your sales team but it is not on my bill.",
+    "expected": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "answer": "I apologize for the inconvenience. It's always best to inform your sales team about any changes or cancellations before they occur. If you're unable to receive the discount, please let your sales team know and they can work with you to find",
+    "parsed": null,
+    "seconds": 1.623
+   },
+   {
+    "input": "Your system charged my card after I deleted my account.",
+    "expected": {
+     "category": "billing",
+     "priority": "high"
+    },
+    "answer": "To categorize customer support emails into JSON with 'category' (billing, technical, or account) and 'priority' (low, normal, or high), you can use the following code:\n\n```\n{\n  \"category\":",
+    "parsed": null,
+    "seconds": 1.674
+   },
+   {
+    "input": "My account shows sessions from devices I do not own.",
+    "expected": {
+     "category": "account",
+     "priority": "high"
+    },
+    "answer": "To categorize customer support emails into JSON with 'category' (billing, technical, or account) and 'priority' (low, normal, or high), you can use the following code:\n\n```\n{\n  \"category\":",
+    "parsed": null,
+    "seconds": 1.675
+   },
+   {
+    "input": "I changed my phone and now the authenticator app has no codes.",
+    "expected": {
+     "category": "account",
+     "priority": "high"
+    },
+    "answer": "The authenticator app is designed to work with various phone numbers, but it doesn't have a built-in code generator. To create a code, you'll need to use a third-party code generator or a third-party code library",
+    "parsed": null,
+    "seconds": 1.677
+   },
+   {
+    "input": "Can I reactivate the account I closed last month?",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "Yes, you can reactivate the account you closed last month. To do this, you will need to provide the following information:\n\n1. The account number: This is the unique identifier for your account.\n2. The account name",
+    "parsed": null,
+    "seconds": 1.709
+   },
+   {
+    "input": "The sync between my phone and the website stopped working.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "The issue you're experiencing is likely due to the fact that your phone is not connected to the internet. To troubleshoot this, try the following steps:\n\n1. **Check your internet connection**: Ensure that your phone is connected to the",
+    "parsed": null,
+    "seconds": 1.645
+   },
+   {
+    "input": "Please close the account of a colleague who passed away.",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "I'm sorry for any inconvenience this may cause. I'm currently working on a project that involves a colleague who passed away. I apologize for any inconvenience this may cause. I'll be taking care of this situation as soon as possible.",
+    "parsed": null,
+    "seconds": 1.667
+   },
+   {
+    "input": "Copy and paste from Excel loses the formatting.",
+    "expected": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "answer": "Here's the corrected Excel code:\n\n```excel\n=IF(A2=$A$1,IF(A2=$A$2,IF(A2=$A$3,IF(A2=",
+    "parsed": null,
+    "seconds": 1.674
+   }
+  ],
+  "llm:qwen2.5:7b-instruct": [
+   {
+    "input": "Which payment methods do you accept besides cards?",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 12.027
+   },
+   {
+    "input": "Can you rename our workspace to our new brand name?",
+    "expected": {
+     "category": "account",
+     "priority": "low"
+    },
+    "answer": "{\n  \"category\": \"account\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "seconds": 1.419
+   },
+   {
+    "input": "The upload button does nothing when I click it in Firefox.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "{\n  \"category\": \"technical\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "seconds": 1.619
+   },
+   {
+    "input": "Can we get one invoice for all our workspaces?",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 2.041
+   },
+   {
+    "input": "The time zone in the scheduler is one hour off.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "{\n  \"category\": \"technical\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "seconds": 2.227
+   },
+   {
+    "input": "I keep getting logged out of every device at the same time.",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "{\n  \"category\": \"technical\",\n  \"priority\": \"high\"\n}",
+    "parsed": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "seconds": 1.956
+   },
+   {
+    "input": "The password reset link says it is invalid.",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "{\n  \"category\": \"technical\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "seconds": 1.866
+   },
+   {
+    "input": "Webhooks to our server stopped arriving yesterday at noon.",
+    "expected": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "answer": "{\n  \"category\": \"technical\",\n  \"priority\": \"high\"\n}",
+    "parsed": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "seconds": 1.896
+   },
+   {
+    "input": "My subscription renewed even though I turned off auto-renew.",
+    "expected": {
+     "category": "billing",
+     "priority": "high"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 2.015
+   },
+   {
+    "input": "How can I update the card that is used for payments?",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 1.906
+   },
+   {
+    "input": "The trial ended and you charged me without any warning email.",
+    "expected": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"high\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "high"
+    },
+    "seconds": 1.96
+   },
+   {
+    "input": "Charts are not printing correctly to PDF.",
+    "expected": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "answer": "{\n  \"category\": \"technical\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "seconds": 1.876
+   },
+   {
+    "input": "Three identical payments were taken from my bank this morning.",
+    "expected": {
+     "category": "billing",
+     "priority": "high"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"high\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "high"
+    },
+    "seconds": 1.839
+   },
+   {
+    "input": "Our production integration returns 401 errors since your update.",
+    "expected": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "answer": "{\n  \"category\": \"technical\",\n  \"priority\": \"high\"\n}",
+    "parsed": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "seconds": 2.068
+   },
+   {
+    "input": "I want to change the owner email of our organisation account.",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "{\n  \"category\": \"account\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "seconds": 1.871
+   },
+   {
+    "input": "Please give our new intern read-only access.",
+    "expected": {
+     "category": "account",
+     "priority": "low"
+    },
+    "answer": "{\n  \"category\": \"account\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "seconds": 1.705
+   },
+   {
+    "input": "All my projects show an error message and I cannot open any of them.",
+    "expected": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "answer": "{\n  \"category\": \"technical\",\n  \"priority\": \"high\"\n}",
+    "parsed": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "seconds": 1.816
+   },
+   {
+    "input": "I paid for the annual plan but my account still shows the free tier.",
+    "expected": {
+     "category": "billing",
+     "priority": "high"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 1.859
+   },
+   {
+    "input": "I want a refund for the month I did not use the service.",
+    "expected": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 1.948
+   },
+   {
+    "input": "Is there a desktop app for Linux?",
+    "expected": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "answer": "{\n  \"category\": \"technical\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "seconds": 1.861
+   },
+   {
+    "input": "The iOS app crashes when I take a photo inside it.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "{\n  \"category\": \"technical\",\n  \"priority\": \"high\"\n}",
+    "parsed": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "seconds": 2.008
+   },
+   {
+    "input": "The amount in my bank does not match the invoice total.",
+    "expected": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 1.823
+   },
+   {
+    "input": "Where can I see who has access to our workspace?",
+    "expected": {
+     "category": "account",
+     "priority": "low"
+    },
+    "answer": "{\n  \"category\": \"account\",\n  \"priority\": \"normal\"\n}\n\nThis email is seeking information about workspace access, which relates to account management rather than billing or technical issues. The priority is set to normal as it is an informational",
+    "parsed": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "seconds": 4.762
+   },
+   {
+    "input": "How do I leave a team I was invited to?",
+    "expected": {
+     "category": "account",
+     "priority": "low"
+    },
+    "answer": "Based on the content of the email, this query seems to be related to account management since it involves leaving a team, which is typically an account-related action. The priority could be considered normal as it is a routine administrative task.\n\nHere is",
+    "parsed": null,
+    "seconds": 4.891
+   },
+   {
+    "input": "Could you explain the difference between the Pro and Team prices?",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 1.937
+   },
+   {
+    "input": "The spell checker underlines correct German words.",
+    "expected": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "answer": "Based on the content of the email, it seems the issue is related to a technical problem with a spell checker, possibly for a non-English language. Given the categories provided, I would classify this as:\n\n```json\n{\n  \"",
+    "parsed": null,
+    "seconds": 4.825
+   },
+   {
+    "input": "Attachments larger than 5 MB fail to upload.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "{\n  \"category\": \"technical\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "seconds": 1.848
+   },
+   {
+    "input": "Everything is down for our company, nobody can access the service.",
+    "expected": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "answer": "{\n  \"category\": \"technical\",\n  \"priority\": \"high\"\n}",
+    "parsed": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "seconds": 1.883
+   },
+   {
+    "input": "The page layout is broken on my small laptop screen.",
+    "expected": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "answer": "{\n  \"category\": \"technical\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "seconds": 1.793
+   },
+   {
+    "input": "Your invoice lists 12 users but we only have 9.",
+    "expected": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 1.993
+   },
+   {
+    "input": "Is VAT included in the price shown on the pricing page?",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 2.008
+   },
+   {
+    "input": "Reports take more than two minutes to load.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "{\n  \"category\": \"technical\",\n  \"priority\": \"high\"\n}",
+    "parsed": {
+     "category": "technical",
+     "priority": "high"
+    },
+    "seconds": 1.887
+   },
+   {
+    "input": "Someone changed the email on my account without my permission.",
+    "expected": {
+     "category": "account",
+     "priority": "high"
+    },
+    "answer": "{\n  \"category\": \"account\",\n  \"priority\": \"high\"\n}",
+    "parsed": {
+     "category": "account",
+     "priority": "high"
+    },
+    "seconds": 1.891
+   },
+   {
+    "input": "The receipt has my old company name on it, please fix it.",
+    "expected": {
+     "category": "billing",
+     "priority": "low"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 1.976
+   },
+   {
+    "input": "I cannot sign in with Google anymore.",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "{\n  \"category\": \"technical\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "seconds": 1.861
+   },
+   {
+    "input": "I received a login code I never asked for, is someone trying to get in?",
+    "expected": {
+     "category": "account",
+     "priority": "high"
+    },
+    "answer": "{\n  \"category\": \"account\",\n  \"priority\": \"high\"\n}",
+    "parsed": {
+     "category": "account",
+     "priority": "high"
+    },
+    "seconds": 2.019
+   },
+   {
+    "input": "How do I set a profile picture?",
+    "expected": {
+     "category": "account",
+     "priority": "low"
+    },
+    "answer": "{\n  \"category\": \"account\",\n  \"priority\": \"low\"\n}",
+    "parsed": {
+     "category": "account",
+     "priority": "low"
+    },
+    "seconds": 1.825
+   },
+   {
+    "input": "I was promised a 20% discount by your sales team but it is not on my bill.",
+    "expected": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "normal"
+    },
+    "seconds": 2.024
+   },
+   {
+    "input": "Your system charged my card after I deleted my account.",
+    "expected": {
+     "category": "billing",
+     "priority": "high"
+    },
+    "answer": "{\n  \"category\": \"billing\",\n  \"priority\": \"high\"\n}",
+    "parsed": {
+     "category": "billing",
+     "priority": "high"
+    },
+    "seconds": 1.894
+   },
+   {
+    "input": "My account shows sessions from devices I do not own.",
+    "expected": {
+     "category": "account",
+     "priority": "high"
+    },
+    "answer": "{\n  \"category\": \"account\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "seconds": 2.024
+   },
+   {
+    "input": "I changed my phone and now the authenticator app has no codes.",
+    "expected": {
+     "category": "account",
+     "priority": "high"
+    },
+    "answer": "{\n  \"category\": \"account\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "seconds": 2.092
+   },
+   {
+    "input": "Can I reactivate the account I closed last month?",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "{\n  \"category\": \"account\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "seconds": 2.399
+   },
+   {
+    "input": "The sync between my phone and the website stopped working.",
+    "expected": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "answer": "{\n  \"category\": \"technical\",\n  \"priority\": \"normal\"\n}",
+    "parsed": {
+     "category": "technical",
+     "priority": "normal"
+    },
+    "seconds": 1.899
+   },
+   {
+    "input": "Please close the account of a colleague who passed away.",
+    "expected": {
+     "category": "account",
+     "priority": "normal"
+    },
+    "answer": "{\n  \"category\": \"account\",\n  \"priority\": \"high\"\n}",
+    "parsed": {
+     "category": "account",
+     "priority": "high"
+    },
+    "seconds": 1.917
+   },
+   {
+    "input": "Copy and paste from Excel loses the formatting.",
+    "expected": {
+     "category": "technical",
+     "priority": "low"
+    },
+    "answer": "Based on the content of the email, it seems like the user is facing a technical issue related to how their data or information is being handled when copying and pasting from Excel. Therefore, we can classify this email under the 'technical'",
+    "parsed": null,
+    "seconds": 5.193
+   }
+  ]
+ }
+}

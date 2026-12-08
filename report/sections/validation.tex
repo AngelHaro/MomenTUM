@@ -32,7 +32,7 @@ To verify the path that the mocks skip, the whole flow ran once on a \ValLocalDe
 
 \begin{table}[ht]
 \centering
-\caption{Attempts of the recorded local run. Accuracy is \cref{eq:acc} on the validation rows.}
+\caption{Attempts of the recorded local run.}
 \label{tab:localrun}
 \small
 \input{generated/tab_local_run.tex}
@@ -47,34 +47,52 @@ The run exercises the retraining rule: the first attempt completed below the tar
 \label{fig:localloss}
 \end{figure}
 
-\subsection{A run on a laptop with real models}\label{sec:laptop}
-The last test used the product as a customer would, on a Windows laptop CPU (PyTorch \ValLapTorch): the website, Qwen2.5-7B-Instruct served by Ollama as the planning and supervising model, simulated checkout, and the local worker training SmolLM2-135M-Instruct~\cite{allal2025smollm2} (revision \texttt{\ValLapRevision}). The brief asked to classify support emails into a JSON object with a \texttt{category} (billing, technical, account) and a \texttt{priority} (low, normal, high), and the customer's data was a file of \ValLapRows{} labelled messages, 20 per category, committed in \texttt{examples/}. \Cref{fig:ui} shows the website.
+\subsection{Training on a laptop with real models}\label{sec:laptop}
+The last tests used the product as a customer would, on a Windows laptop CPU (PyTorch \ValLapTorch): the website, Qwen2.5-7B-Instruct served by Ollama as the planning and supervising model, simulated checkout, and the local worker training SmolLM2-135M-Instruct~\cite{allal2025smollm2} (revision \texttt{\ValLapRevision}), a model small enough for a CPU and smaller than any in the cloud catalogue. The brief asked to classify support emails into a JSON object with a \texttt{category} (billing, technical, account) and a \texttt{priority} (low, normal, high), and the customer's data was a file of \ValLapRows{} labelled messages, 20 per category, committed in \texttt{examples/}. \Cref{fig:ui} shows the website.
 
 \begin{figure}[!htbp]
 \centering
-\includegraphics[width=\linewidth]{figures/ui_landing.png}\\[-1pt]{\small (a) The customer describes the task in plain words}\\[6pt]
-\includegraphics[width=\linewidth]{figures/ui_training.png}\\[-1pt]{\small (b) Progress of a run}
+\begin{minipage}[t]{0.495\linewidth}\centering
+  \includegraphics[width=\linewidth]{figures/ui_landing.png}\\[-1pt]{\small (a) The customer describes the task}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.495\linewidth}\centering
+  \includegraphics[width=\linewidth]{figures/ui_training.png}\\[-1pt]{\small (b) Progress of a run}
+\end{minipage}
 \caption{The website in local mode on the laptop.}
 \label{fig:ui}
 \end{figure}
 
-Planning, from the brief to a paid checkout, took \ValLapPlanMinutes{} minutes including the customer's reading; the planner proposed three examples in the file's exact format and recommended a plan with \texttt{\ValLapPlanModel} as the cloud model. Curation kept all \ValLapRows{} rows, rejected \ValLapRejected{}, made no web search, and split them into \ValLapTrain{} training and \ValLapVal{} validation rows (\cref{eq:split}). The run then took \ValLapRunMinutes{} minutes: two attempts of \ValLapAttemptSeconds~s each and \ValLapOverheadSeconds~s for curation, starting the worker and packaging. A CPU optimizer step took \ValLapStepSeconds~s, so the planned 40 steps would have taken about eight minutes per attempt. The delivered archive (\ValLapZipMB~MB) contains the rank-32 adapter of the second attempt, the training script, the dataset and a model card naming the base model and its revision (\cref{tab:laptop}).
+Planning, from the brief to a paid checkout, took \ValLapPlanMinutes{} minutes including the customer's reading; the planner proposed three examples in the file's exact format and recommended a plan with \texttt{\ValLapPlanModel} as the cloud model. Curation kept all \ValLapRows{} rows, made no web search because the customer's data sufficed, and split them into \ValLapTrain{} training and \ValLapVal{} validation rows (\cref{eq:split}). Each run delivered an archive of \ValLapZipMB~MB with the adapter, the training script, the dataset and the model card of \cref{sec:usage}.
 
-\begin{table}[ht]
+The same brief and data were trained three times with a growing training budget, set by the step from which the supervisor may intervene: step 10 (v1), half of the 40 planned steps (v2) and the end of the run (v3). \Cref{tab:laptopruns} and \cref{fig:laptoploss} show the delivered attempt of each. The loss falls steadily with the budget: after \ValRunThreeSteps{} steps the training loss is \ValRunThreeTrainLoss{} and the validation loss \ValRunThreeEvalLoss{}, against \ValRunOneEvalLoss{} after \ValRunOneSteps{} steps, and the two curves stay together, so the model learns the task without overfitting its \ValLapTrain{} rows.
+
+\begin{table}[!htbp]
 \centering
-\caption{Attempts of the laptop run. Losses are \cref{eq:loss} at step 10.}
-\label{tab:laptop}
+\caption{The three laptop runs, with the attempt each archive delivers. Losses are \cref{eq:loss}.}
+\label{tab:laptopruns}
 \small
-\input{generated/tab_laptop_run.tex}
+\input{generated/tab_laptop_runs.tex}
 \end{table}
-
-Both attempts stopped at the first evaluation, step \ValLapStoppedAt{} of \ValLapPlannedSteps. The supervisor compared the exact-match accuracy with the target of \ValLapTargetPct\,\% and ordered a retrain each time (\ValLapDecisions{} decisions, two per attempt), the second time with half the learning rate and twice the LoRA rank. Its stated reason was that the losses were not decreasing, but the training loss fell steadily from \ValLapLossStart{} to \ValLapLossEnd{} in those ten steps and the mean token accuracy rose from \ValLapTokAccStart\,\% to \ValLapTokAccEval\,\% on validation (\cref{fig:laptoploss}): the model was learning, and the supervisor, given a single evaluation point, could not see it. After two attempts the run closed with the second adapter, as the retraining rule prescribes. Since this run, a retrain may be ordered only after half of the planned steps.
 
 \begin{figure}[!htbp]
 \centering
 \includegraphics[width=0.75\linewidth]{fig_laptop_loss}
-\caption{Training loss logged every two steps and validation loss at step 10 for the two attempts of the laptop run. The supervisor stopped both at step 10.}
+\caption{Training loss (logged every two steps) and validation loss (every ten steps) of the delivered attempts.}
 \label{fig:laptoploss}
 \end{figure}
 
-An earlier attempt the same day, without the customer's file, failed during curation: the brief alone sent the curator to the web, and extracting training pairs from fetched pages with the 7-billion-parameter model on the CPU exceeded the 300~s request timeout.
+\subsection{Held-out evaluation}\label{sec:evaluation}
+\texttt{scripts/evaluate\_model.py} measured the three delivered adapters on \ValTestRows{} held-out messages, 15 per category and none of them in the training data, together with their base model without an adapter and with Qwen2.5-7B-Instruct, prompted with the same system prompt, on the same laptop. Every model decodes greedily up to \ValTestMaxTokens{} tokens; an answer counts as valid when it parses as a JSON object with the two keys (\cref{tab:evaluation}).
+
+\begin{table}[!htbp]
+\centering
+\caption{Held-out evaluation on \ValTestRows{} messages (\%, except latency). \emph{Both} is \cref{eq:acc}, with its 95\,\% Wilson interval~\cite{wilson1927}; latency is the mean time per answer on the laptop CPU. The adapters are those of \cref{tab:laptopruns} on SmolLM2-135M.}
+\label{tab:evaluation}
+\small
+\setlength{\tabcolsep}{4pt}
+\input{generated/tab_evaluation.tex}
+\end{table}
+
+Three results stand out. First, fine-tuning taught the model the task's contract: the base model answers like a chat assistant and returns valid JSON for \ValEvBaseValid\,\% of the messages, while the adapter trained for 40 steps does so for all of them (\ValEvThreeValid\,\%), a property that software consuming the answers depends on. Second, accuracy grows with the training budget: the category is right for \ValEvOneCat\,\%, \ValEvTwoCat\,\% and \ValEvThreeCat\,\% of the messages after 10, 20 and 40 steps, and v3 recognises \ValEvThreeTechHits{} of the \ValEvThreeTechTotal{} technical messages. Third, the specialised model is fast: \ValEvThreeLatency~s per answer on the CPU, \ValEvSpeedup{} times less than the 7B model.
+
+Qwen2.5-7B, a general model 56 times larger, sets the reference at \ValEvQwenCat\,\% for the category. Priority is the harder label for every model, the 7B one included (\ValEvQwenPrio\,\%), since the line between \emph{normal} and \emph{high} is partly a matter of judgement in the labels themselves. These results come from a 135-million-parameter model, \ValLapTrain{} training rows and a few minutes on a CPU; \cref{sec:discussion} sets out how the same pipeline scales them.

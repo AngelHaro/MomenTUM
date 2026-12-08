@@ -12,7 +12,9 @@ starts with a comment naming its source, so every number in the PDF can be trace
 * the pricing code (``momentum.pipeline.pricing``) and the catalogues for prices and costs;
 * a pytest run of ``tests/`` for the test table;
 * ``scripts/benchmark_curator.py`` for the curation table;
-* ``report/data/local_run.json`` (written by ``record_local_run.py``) for the local run.
+* ``report/data/local_run.json`` (written by ``record_local_run.py``) for the local run;
+* ``report/data/laptop_run.json``, ``laptop_runs.json`` and ``evaluation.json`` for the laptop runs
+  and the held-out evaluation (``scripts/evaluate_model.py``).
 """
 
 from __future__ import annotations
@@ -42,6 +44,7 @@ TIER_CEILINGS_USD = {"lean": 30, "balanced": 70, "max_accuracy": 150}
 TOKEN_COST_USD = {"lean": 0.15, "balanced": 0.28, "max_accuracy": 0.45}
 KEENABLE_COST_USD = 0.65  # planner_agent._build_three_options, when the seed data is insufficient
 values: dict[str, str] = {}
+WORD = {"v1": "One", "v2": "Two", "v3": "Three"}  # LaTeX macro names take no digits
 
 
 def write(name: str, text: str, source: str) -> None:
@@ -320,19 +323,42 @@ def build_laptop_run() -> None:
     values["LapTokAccEval"] = f"{100 * logs[0]['eval_logs'][0]['eval_mean_token_accuracy']:.0f}"
     values["LapPlanPrice"] = f"{record['selected_option']['price_usd']:.0f}"
     values["LapPlanModel"] = record["selected_option"]["model_id"].replace("_", "\\_")
-    rows = []
-    for a, log in zip(attempts, logs, strict=True):
+
+
+def build_laptop_runs() -> None:
+    """Three laptop runs whose supervisor may intervene from step 10, 20 and 40 (laptop_runs.json)."""
+    record = json.loads((ROOT / "report" / "data" / "laptop_runs.json").read_text(encoding="utf-8"))
+    src = "report/data/laptop_runs.json (exported from the laptop's database and worker logs)"
+    rows, curves = [], []
+    for run in record["runs"]:
+        label = run["label"]
+        delivered = run["attempts"][-1]  # the archive holds the last attempt
+        log = run["logs"][f"{run['run_id']}_a{delivered['attempt_number']}"]
+        steps = max(p["step"] for p in delivered["loss_curve"])
+        train_loss = log["train_logs"][-1]["loss"]
+        eval_loss = log["eval_logs"][-1]["eval_loss"]
+        rank = delivered["hyperparams"]["lora_r"] if delivered.get("hyperparams") else None
+        key = WORD[label]
+        values[f"Run{key}Steps"] = str(steps)
+        values[f"Run{key}TrainLoss"] = f"{train_loss:.2f}"
+        values[f"Run{key}EvalLoss"] = f"{eval_loss:.2f}"
+        start = "10" if run["supervisor_min_progress"] is None else f"{run['supervisor_min_progress'] * 40:.0f}"
         rows.append(
-            f"{a['attempt_number']} ({a['phase']}) & {a['loss_curve'][0]['step']} of 40 & "
-            f"\\num{{{a['duration_sec']:.0f}}} & \\num{{{log['median_seconds_per_step']:.1f}}} & "
-            f"\\num{{{log['train_logs'][-1]['loss']:.2f}}} & \\num{{{a['final_eval_loss']:.2f}}} \\\\"
+            f"{label} & {start} & {steps} of 40 & {rank if rank else '--'} & "
+            f"\\num{{{log['train_logs'][0]['loss']:.2f}}} & \\num{{{train_loss:.2f}}} & "
+            f"\\num{{{eval_loss:.2f}}} \\\\"
         )
+        curves.append((label, [2 * (j + 1) for j in range(len(log["train_logs"]))],
+                       [d["loss"] for d in log["train_logs"]],
+                       [(e_step, e["eval_loss"]) for e_step, e in
+                        zip(range(10, 10 * len(log["eval_logs"]) + 1, 10), log["eval_logs"], strict=True)]))
     write(
-        "tab_laptop_run.tex",
+        "tab_laptop_runs.tex",
         table(
-            "lrrrrr",
-            "\\toprule\n Attempt & Steps & Duration (s) & s/step & Train loss & Eval loss "
-            "\\\\\n\\midrule\n" + "\n".join(rows) + "\n\\bottomrule\n",
+            "lrrrrrr",
+            "\\toprule\n Version & Supervisor from & Steps & Rank & "
+            "Train loss, start & Train loss, end & Eval loss \\\\\n\\midrule\n"
+            + "\n".join(rows) + "\n\\bottomrule\n",
         ),
         src,
     )
@@ -343,21 +369,66 @@ def build_laptop_run() -> None:
     import matplotlib.pyplot as plt
 
     fig, ax = plt.subplots(figsize=(5.2, 2.8))
-    for i, (log, style) in enumerate(zip(logs, ["o-", "s--"], strict=True), start=1):
-        steps = [2 * (j + 1) for j in range(len(log["train_logs"]))]  # logging_steps = 2
-        ax.plot(steps, [d["loss"] for d in log["train_logs"]], style, markersize=4,
-                label=f"train loss, attempt {i}")
-        ax.plot([10], [log["eval_logs"][0]["eval_loss"]], "x", markersize=7, color=f"C{i - 1}",
-                label=f"validation loss, attempt {i}")
-    ax.axvline(10, color="0.5", linewidth=0.8, linestyle=":")
-    ax.text(10.2, 2.7, "retrain ordered", fontsize=8, color="0.35")
-    ax.set_xlabel("optimizer step (of 40 planned)")
+    for i, (label, steps, losses, evals) in enumerate(curves):
+        ax.plot(steps, losses, "-", color=f"C{i}", linewidth=1.4, label=f"{label}: train loss")
+        ax.plot([e[0] for e in evals], [e[1] for e in evals], "o", color=f"C{i}", markersize=4,
+                label=f"{label}: validation loss")
+    ax.set_xlabel("optimizer step")
     ax.set_ylabel("cross-entropy (nats per token)")
-    ax.set_xlim(0, 14)
-    ax.legend(fontsize=7, frameon=False, loc="lower left")
+    ax.set_xlim(0, 41)
+    ax.legend(fontsize=7, frameon=False, ncol=2, loc="upper right")
     fig.tight_layout()
     fig.savefig(OUT / "fig_laptop_loss.pdf", bbox_inches="tight")
     plt.close(fig)
+
+
+def build_held_out_evaluation() -> None:
+    """Held-out comparison of the three adapters, their base model and Qwen2.5-7B (evaluation.json)."""
+    record = json.loads((ROOT / "report" / "data" / "evaluation.json").read_text(encoding="utf-8"))
+    src = "report/data/evaluation.json (scripts/evaluate_model.py on the laptop)"
+    n = record["n_test"]
+    values["TestRows"] = str(n)
+    values["TestMaxTokens"] = str(record["max_new_tokens"])
+    names = {
+        "adapter:weights-v1.zip": ("One", "adapter, 10 steps"),
+        "adapter:customer-support-email-classification-weights-v2.zip": ("Two", "adapter, 20 steps"),
+        "adapter:weights-v3.zip": ("Three", "adapter, 40 steps"),
+        "base:HuggingFaceTB/SmolLM2-135M-Instruct": ("Base", "SmolLM2-135M, no adapter"),
+        "llm:qwen2.5:7b-instruct": ("Qwen", "Qwen2.5-7B, prompted"),
+    }
+    pct = lambda x: f"{100 * x:.0f}"  # noqa: E731
+    rows = []
+    for res in record["results"]:
+        key, label = names[res["model"]]
+        if key in WORD.values():
+            label = f"{dict(zip(WORD.values(), WORD.keys()))[key]}: {label}"
+        lo, hi = res["exact_ci95"]
+        for metric, value in (("Valid", res["valid_json"]), ("Cat", res["category_accuracy"]),
+                              ("Prio", res["priority_accuracy"]), ("Exact", res["exact"])):
+            values[f"Ev{key}{metric}"] = pct(value)
+        values[f"Ev{key}Latency"] = f"{res['mean_latency_s']:.2f}"
+        cat_k = round(res["category_accuracy"] * n)
+        values[f"Ev{key}CatLow"] = f"{100 * wilson_lower(cat_k, n):.0f}"
+        rows.append(
+            f"{label} & {pct(res['valid_json'])} & {pct(res['category_accuracy'])} & "
+            f"{pct(res['priority_accuracy'])} & {pct(res['exact'])} ({pct(lo)}--{pct(hi)}) & "
+            f"\\num{{{res['mean_latency_s']:.2f}}} \\\\"
+        )
+    by = {names[r["model"]][0]: r for r in record["results"]}
+    values["EvSpeedup"] = f"{by['Qwen']['mean_latency_s'] / by['Three']['mean_latency_s']:.1f}"
+    preds = record["predictions"]["adapter:weights-v3.zip"]
+    tech = [r for r in preds if r["expected"]["category"] == "technical"]
+    values["EvThreeTechHits"] = str(sum((r["parsed"] or {}).get("category") == "technical" for r in tech))
+    values["EvThreeTechTotal"] = str(len(tech))
+    write(
+        "tab_evaluation.tex",
+        table(
+            "lrrrrr",
+            "\\toprule\n Model & Valid JSON & Category & Priority & Both (95\\,\\% CI) & Latency (s) "
+            "\\\\\n\\midrule\n" + "\n".join(rows) + "\n\\bottomrule\n",
+        ),
+        src,
+    )
 
 
 if __name__ == "__main__":
@@ -368,6 +439,8 @@ if __name__ == "__main__":
     build_curation()
     build_local_run()
     build_laptop_run()
+    build_laptop_runs()
+    build_held_out_evaluation()
     lines = [f"\\newcommand{{\\Val{k}}}{{{v}}}" for k, v in sorted(values.items())]
     write("values.tex", "\n".join(lines) + "\n", "the sources named in each build_* function")
     print(f"generated: {sorted(p.name for p in OUT.iterdir())}")
