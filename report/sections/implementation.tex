@@ -11,7 +11,7 @@ MomenTUM is one FastAPI application in Python that serves the website and the AP
     lab/.style={font=\scriptsize, fill=white, inner sep=1pt},
   ]
   \node[box] (site) at (0,0) {Website\\\scriptsize HTML, ES modules};
-  \node[box] (api) at (4.6,0) {FastAPI backend\\\scriptsize sessions, runs, billing};
+  \node[box] (api) at (4.6,0) {FastAPI backend\\\scriptsize Boat VM or localhost};
   \node[ext] (pay) at (9.6,0) {Checkout\\\scriptsize Creem or local};
   \node[box] (db) at (0,-2) {SQLite,\\\scriptsize run folders};
   \node[box] (orch) at (4.6,-2) {Orchestrator\\\scriptsize run pipeline};
@@ -42,6 +42,8 @@ MomenTUM is one FastAPI application in Python that serves the website and the AP
 \paragraph{The run.} Planning, example editing, plan selection and checkout are synchronous HTTP calls. Once a checkout is confirmed, the run continues as a background task in the backend: curation, acquisition of a worker, attempts, packaging. The browser follows it by polling or through server-sent events. Sessions, runs, the billing ledger and hosting periods are stored as JSON payloads in SQLite; datasets and the final archive live in a folder per run, from which the download is served independently of the worker.
 
 \paragraph{The worker protocol.} The worker polls the backend every one to three seconds with a secret. The answer is \emph{idle}, \emph{shutdown} or a job: the run identifier, the attempt and phase, a per-run token and the complete training script, generated for that attempt. The worker downloads the training and validation files, runs the script with the configured interpreter and reports failures. The script posts telemetry at each logging step and receives the supervisor's directive in the response; at the end it uploads the adapter archive together with a completion record, which includes the 40-character revision of the base model. The backend fails an attempt whose heartbeat is older than 900~s (240~s while packaging) or that exceeds its time or budget. On Verda the worker is a virtual machine with an A100 40~GB, whose start-up script installs PyTorch, TRL, PEFT and bitsandbytes once; it stays warm and is reused across retrains and runs.
+
+\paragraph{Deployment at the event.} Two sponsors provided the machines. The backend, with its database and run folders, ran on a Boat sandbox, an Ubuntu virtual machine with a public HTTPS address, deployed by \texttt{scripts/deploy\_boat.py}; the website was served from Cloudflare Pages. Training ran on Verda virtual machines, whose workers reach the backend through that public address, since they only make outgoing calls.
 
 \paragraph{Modes.} Three settings choose, independently, the inference provider (Verda's Kimi K3.1 Pro, any OpenAI-compatible server such as Ollama, or Anthropic), the checkout (Creem's test store or a simulated one) and the compute (a Verda virtual machine or a subprocess of the backend). The worker daemon is the same Python file in both compute modes: the Verda start-up script embeds it and local mode executes it, so the job queue, telemetry, early stopping and upload are one implementation. Without CUDA the generated script trains on full-precision weights, accepts a local model folder, bounds the number of steps and identifies a local base model by a SHA-1 of its files.
 
