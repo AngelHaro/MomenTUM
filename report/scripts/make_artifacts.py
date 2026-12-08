@@ -244,17 +244,15 @@ def build_local_run() -> None:
     values["LocalArchiveKB"] = f"{record['archive_bytes'] / 1024:.0f}"
     rows = []
     for i, a in enumerate(record["attempts"], start=1):
-        acc = a["final_eval_accuracy"]
         rows.append(
             f"{i} ({a['phase']}) & {a['status']} & \\num{{{a['duration_s']:.1f}}} & "
-            f"\\num{{{a['final_train_loss']:.3f}}} & \\num{{{a['final_eval_loss']:.3f}}} & "
-            f"{'--' if acc is None else f'{100 * acc:.0f}'} \\\\"
+            f"\\num{{{a['final_train_loss']:.3f}}} & \\num{{{a['final_eval_loss']:.3f}}} \\\\"
         )
     write(
         "tab_local_run.tex",
         table(
-            "lrrrrr",
-            "\\toprule\n Attempt & Status & Duration (s) & Train loss & Eval loss & Accuracy (\\%) "
+            "lrrrr",
+            "\\toprule\n Attempt & Status & Duration (s) & Train loss & Eval loss "
             "\\\\\n\\midrule\n" + "\n".join(rows) + "\n\\bottomrule\n",
         ),
         src,
@@ -324,18 +322,16 @@ def build_laptop_run() -> None:
     values["LapPlanModel"] = record["selected_option"]["model_id"].replace("_", "\\_")
     rows = []
     for a, log in zip(attempts, logs, strict=True):
-        hp_lr = log["train_logs"][1]["learning_rate"] if len(log["train_logs"]) > 1 else float("nan")
         rows.append(
             f"{a['attempt_number']} ({a['phase']}) & {a['loss_curve'][0]['step']} of 40 & "
             f"\\num{{{a['duration_sec']:.0f}}} & \\num{{{log['median_seconds_per_step']:.1f}}} & "
-            f"\\num{{{log['train_logs'][-1]['loss']:.2f}}} & \\num{{{a['final_eval_loss']:.2f}}} & "
-            f"{100 * a['final_eval_accuracy']:.0f} \\\\"
+            f"\\num{{{log['train_logs'][-1]['loss']:.2f}}} & \\num{{{a['final_eval_loss']:.2f}}} \\\\"
         )
     write(
         "tab_laptop_run.tex",
         table(
-            "lrrrrrr",
-            "\\toprule\n Attempt & Steps & Duration (s) & s/step & Train loss & Eval loss & Accuracy (\\%) "
+            "lrrrrr",
+            "\\toprule\n Attempt & Steps & Duration (s) & s/step & Train loss & Eval loss "
             "\\\\\n\\midrule\n" + "\n".join(rows) + "\n\\bottomrule\n",
         ),
         src,

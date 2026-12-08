@@ -50,15 +50,6 @@ MomenTUM is one FastAPI application in Python that serves the website and the AP
   \item \emph{Fail closed.} Each agent's answer is checked against a schema with ranges (three complete plans, one recommendation, catalogue models, dataset size, batch size), and a violation stops the step with an error. A product that charges before it trains must not train on a plan nobody approved.
   \item \emph{Evidence for web data.} Extracted pairs without a verifiable quotation are dropped, so a customer can trace any web row to its source.
   \item \emph{Pull-based workers.} Workers call the backend and never receive connections, which avoids exposing GPU machines and lets the same daemon run on a laptop.
-  \item \emph{Test payments.} The last branch at the event moved from live to test payments so that judges and visitors could go through checkout without being charged.
+  \item \emph{Test payments.} After the sale of \cref{sec:event}, the last branch at the event moved from live to test payments so that judges and visitors could go through checkout without being charged.
 \end{itemize}
 
-\paragraph{Pricing.} \Cref{tab:pricing} evaluates \cref{eq:margin} with the code's constants. The Small plan breaks even at \ValBreakEvenHoursSmall{} A100 hours, about \ValBreakEvenMinutesSmall{} minutes; the larger plans leave room for much longer runs.
-
-\begin{table}[ht]
-\centering
-\caption{Plan prices and the compute spend at which the quoted margin of \cref{eq:margin} reaches zero. Creem fees are the processing and split fees; the next column adds web data, agent tokens and the Boat job. The run ceiling is $c_{\mathrm{tier}}$ in \cref{eq:budget}.}
-\label{tab:pricing}
-\small
-\input{generated/tab_pricing.tex}
-\end{table}

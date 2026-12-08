@@ -49,10 +49,3 @@ Each evaluation point is sent to the backend, which answers with a directive tha
 \end{equation}
 its compute budget, with $c_{\mathrm{tier}}$ the tier ceiling (\$30, \$70, \$150), $b_{\mathrm{session}}$ the customer's budget and $S_{\mathrm{prev}}$ the spend of earlier runs of the same session. If $C \geq 0.9\,\beta$ the run stops. Otherwise a supervising agent reads the recent loss and accuracy curve and answers \emph{continue}, \emph{stop early} (target reached and loss stable) or \emph{retrain} (diverging or flat, with new hyperparameters). After an attempt completes, a second and last attempt runs on the same worker if the supervisor asked for it or if the final accuracy is below $a^\ast$, budget permitting.
 
-\subsection{Price and margin}
-The customer pays a fixed price $P$ per plan. With $c_V$ the compute cost, $c_D$ the web data cost, $c_T$ the agents' token cost, $c_B$ the hosting cost per job, and Creem's fee $f_p P + f_0$ and split fee $f_s P$, the quoted margin is
-\begin{equation}
-  m = P(1 - f_p - f_s) - f_0 - c_D - c_T - c_B - c_V ,
-  \label{eq:margin}
-\end{equation}
-with $f_p = \ValCreemPct\,\%$, $f_0 = \$\ValCreemFixed$, $f_s = \ValSplitPct\,\%$ and $c_B = \$\ValBoatJob$. The compute cost is the planner's estimate of GPU hours times the catalogue rate of an A100 40~GB, $r_{A} = \$\ValAHourly$ per hour on demand. Setting $m = 0$ gives the break-even compute $c_V^\ast$ and the break-even GPU time $h^\ast = c_V^\ast / r_A$ of each plan (\cref{tab:pricing}).
